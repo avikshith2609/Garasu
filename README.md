@@ -1,193 +1,89 @@
 <div align="center">
 
-<a href="https://komikku-app.github.io">
-  <img width=200px height=200px src="./.github/readme-images/app-icon.png"/>
-</a><br/>
-<a href="https://trendshift.io/repositories/13696" target="_blank"><img src="https://trendshift.io/api/badge/repositories/13696" alt="komikku-app%2Fkomikku | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
- <h1 align="center"> Komikku </h1>
+<img width=200px height=200px src="./.github/readme-images/app-icon.png"/>
 
-| Releases | Preview |
-|----------|---------|
-| <div align="center"> [![GitHub downloads](https://img.shields.io/github/downloads/komikku-app/komikku/latest/total?label=Latest%20Downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://github.com/komikku-app/komikku/releases/latest) [![GitHub downloads](https://img.shields.io/github/downloads/komikku-app/komikku/total?label=Total%20Downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://github.com/komikku-app/komikku/releases) [![Stable build](https://img.shields.io/github/actions/workflow/status/komikku-app/komikku/build_release.yml?labelColor=27303D&label=Stable&labelColor=06599d&color=043b69)](https://github.com/komikku-app/komikku/actions/workflows/build_release.yml) | <div align="center"> [![GitHub downloads](https://img.shields.io/github/downloads/komikku-app/komikku-preview/latest/total?label=Latest%20Downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://github.com/komikku-app/komikku-preview/releases/latest) [![GitHub downloads](https://img.shields.io/github/downloads/komikku-app/komikku-preview/total?label=Total%20Downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://github.com/komikku-app/komikku-preview/releases) [![Preview build](https://img.shields.io/github/actions/workflow/status/komikku-app/komikku-preview/build_app.yml?labelColor=27303D&label=Preview&labelColor=2c2c47&color=1c1c39)](https://github.com/komikku-app/komikku-preview/actions/workflows/build_app.yml) |
+<h1 align="center">Garasu ガラス</h1>
 
-*Requires Android 8.0 or higher.*
+A manga reader for Android with a Liquid Glass look and Tachimanga's layout.
 
-[![Discord](https://img.shields.io/discord/1242381704459452488.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/85jB7V5AJR)
-[![CI](https://img.shields.io/github/actions/workflow/status/komikku-app/komikku/build_push.yml?labelColor=27303D&label=CI)](https://github.com/komikku-app/komikku/actions/workflows/build_push.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/komikku-app/komikku?labelColor=27303D&color=0877d2)](/LICENSE)
-[![Translation status](https://img.shields.io/weblate/progress/komikku-app?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/komikku-app/)
+[![Build Garasu](https://img.shields.io/github/actions/workflow/status/avikshith2609/Garasu/garasu_build.yml?branch=garasu&labelColor=27303D&label=Build)](https://github.com/avikshith2609/Garasu/actions/workflows/garasu_build.yml)
+[![Latest release](https://img.shields.io/github/v/release/avikshith2609/Garasu?include_prereleases&labelColor=27303D&color=0D1117&label=Latest)](https://github.com/avikshith2609/Garasu/releases)
+[![License: Apache-2.0](https://img.shields.io/github/license/avikshith2609/Garasu?labelColor=27303D&color=0877d2)](/LICENSE)
+
+</div>
+
+*Garasu* (ガラス) is Japanese for glass. It's a fork of [Komikku](https://github.com/komikku-app/komikku)
+(itself based on Mihon and TachiyomiSY), so it keeps all of Komikku's sources, extensions, trackers and
+features, and dresses them in Liquid Glass with the layout of the iOS reader Tachimanga.
 
 ## Download
 
-[![Stable](https://img.shields.io/github/release/komikku-app/komikku.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://github.com/komikku-app/komikku/releases/latest)
-[![Preview](https://img.shields.io/github/v/release/komikku-app/komikku-preview.svg?maxAge=3600&label=Preview&labelColor=2c2c47&color=1c1c39)](https://github.com/komikku-app/komikku-preview/releases/latest)
+Get the newest build from [Releases](https://github.com/avikshith2609/Garasu/releases): for most phones and
+tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
 
-*Requires Android 8.0 or higher.*
+- Requires Android 8.0 or higher. The full Liquid Glass lens needs Android 13+; Android 12 gets frosted
+  glass without the lens, and older versions plain translucent surfaces.
+- Garasu is its own app (`app.garasu.beta`), so it installs alongside Komikku. Backups move between them
+  (Komikku: *More → Data and storage → Create backup*, then restore it in Garasu).
 
-[![Sponsor me on GitHub](https://custom-icon-badges.demolab.com/badge/-Sponsor-ea4aaa?style=for-the-badge&logo=heart&logoColor=white)](https://github.com/sponsors/cuong-tran "Sponsor me on GitHub")
+## What Garasu adds
 
-<div align="left">
-A free and open source manga reader which is based off TachiyomiSY & Mihon/Tachiyomi. This fork is meant to provide new & useful features while regularly take features/updates from Mihon or other forks like SY, J2K and Neko...
+### Liquid Glass
 
-![screenshots of app](./.github/readme-images/screens.png)
+- The same lens as [Prism Player](https://github.com/avikshith2609/NCP-Nuvio-Companion-Player-): what's behind
+  the glass blurred, bent at the edges like thick glass, with a colour fringe, vibrancy and a bright rim.
+- Glass top bars that the content scrolls under, glass sheets over a blurred app, round glass buttons and
+  segmented controls.
+- *More → Appearance → Liquid Glass* turns it off (plain translucent surfaces, lighter on older phones).
 
-<div align="left">
+### Tachimanga's layout
 
-## Features
+- **Floating glass tab bar** in Tachimanga's order: Library, Updates, History, Downloads, Browse, More.
+  Slide a finger along it and a drop of glass follows. On tablets it's a vertical capsule on the right.
+- **Downloads tab**: the download queue, and what's on the device by title, with chapter counts and sizes,
+  to open or delete.
+- **Reading insights** (*More → Reading insights*): reading time for 7 days, 30 days, this year or all time,
+  current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
+  most read series and a library overview.
+- **More** in rounded groups with coloured icons, with the settings categories right there.
+- **Reader** controls float on glass: a round back button, the chapter on a capsule, the page slider between
+  round previous/next buttons. On tablets the slider sits on the right-hand side.
 
-### Komikku's unique features:
-- `Suggestions` automatically showing source-website's recommendations / suggestions / related to current entry for all sources.
-- `Hidden categories` to hide yours things from *nosy* people.
-- `Auto theme color` based on each entry's cover for entry View & Reader.
-- `App custom theme` with `Color palettes` for endless color lover.
-- `Bulk-favorite` multiple entries all at once.
-- Source & Language icon on Library & various places. (Some language flags are not really accurate)
-- `Feed` now supports **all** sources, with more items (20 for now).
-- Fast browsing (for who with large library experiencing slow loading)
-- Grouped entries in Update tab (inspired by J2K).
-- Update notification with manga cover.
-- Auto `2-way sync` progress with trackers.
-- Chips for `Saved search` in source browse
-- `Panorama cover` showing wide cover in full.
-- `Merge multiple` library entries together at same time.
-- `Range-selection` for Migration.
-- Ability to `enable/disable repo`, with icon.
-- `Update Error` screen & migrating them away.
-- `to-be-updated` screen: which entries are going to be checked with smart-update?
-- `Search for sources` & Quick NSFW sources filter in Extensions, Browse & Migration screen.
-- `Feed` backup/restore/sync/re-order.
-- Long-click to add/remove single entry to/from library, everywhere.
-- Docking Read/Resume button to left/right.
-- In-app progress banner shows Library syncing / Backup restoring / Library updating progress.
-- Auto-install app update.
-- Configurable interval to refresh entries from downloaded storage.
-- Forked from SY so everything from SY.
-- Always up-to-date with Mihon & SY
-- More app themes & better UI, improvements...
+Everything else is Komikku's: see its [feature list](https://github.com/komikku-app/komikku#features).
 
+## Building
 
-<details>
-  <summary>Features from Mihon / Tachiyomi</summary>
+```bash
+./gradlew assemblePreview    # the APKs land in app/build/outputs/apk/preview/
+```
 
-#### All up-to-date features from Mihon / Tachiyomi (original), include:
+Every push runs [Build Garasu](.github/workflows/garasu_build.yml), which builds the APKs and publishes them as
+a release. The branches:
 
-* Online reading from a variety of sources
-* Local reading of downloaded content
-* A configurable reader with multiple viewers, reading directions and other settings.
-* Tracker support: [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.app/), [MangaUpdates](https://mangaupdates.com), [Shikimori](https://shikimori.io), [Bangumi](https://bgm.tv/)
-* Categories to organize your library
-* Light and dark themes
-* Schedule updating your library for new chapters
-* Create backups locally to read offline or to your desired cloud service
-* Continue reading button in library
+- `garasu`: the app.
+- `master`: Komikku as it was forked, to pull Komikku's updates from.
 
-</details>
+### Signing
 
-<details>
-  <summary>Features from Tachiyomi SY</summary>
+The CI signs builds with a key it keeps in its cache, so each build installs over the last one. GitHub drops
+caches unused for 7 days, which would change the key (and need an uninstall). To sign with a permanent key,
+add these repository secrets: `SIGNING_KEY` (the keystore, base64), `ALIAS`, `KEY_STORE_PASSWORD` and
+`KEY_PASSWORD`. The build uses them when they're there.
 
-#### All features from TachiyomiSY:
-* Feed tab, where you can easily view the latest entries or saved search from multiple sources at same time.
-* Automatic webtoon detection, allowing the reader to switch to webtoon mode automatically when viewing one
-* Manga recommendations, uses MAL and Anilist, as well as Neko Similar Manga for Mangadex manga (Thanks to Az, She11Shocked, Carlos, and Goldbattle)
-* Lewd filter, hide the lewd manga in your library when you want to
-* Tracking filter, filter your tracked manga so you can see them or see non-tracked manga, made by She11Shocked
-* Search tracking status in library, made by She11Shocked
-* Custom categories for sources, liked the pinned sources, but you can make your own versions and put any sources in them
-* Manga info edit
-* Manga Cover view + share and save
-* Dynamic Categories, view the library in multiple ways
-* Smart background for reading modes like LTR or Vertical, changes the background based on the page color
-* Force disable webtoon zoom
-* Hentai features enable/disable, in advanced settings
-* Quick clean titles
-* Source migration, migrate all your manga from one source to another
-* Saving searches
-* Autoscroll
-* Page preload customization
-* Customize image cache size
-* Batch import of custom sources and featured extensions
-* Advanced source settings page, searching, enable/disable all
-* Click tag for local search, long click tag for global search
-* Merge multiple of the same manga from different sources
-* Drag and drop library sorting
-* Library search engine, includes exclude, quotes as absolute, and a bunch of other ways to search
-* New E-Hentai/ExHentai features, such as language settings and watched list settings
-* Enhanced views for internal and integrated sources
-* Enhanced usability for internal and delegated sources
+## Credits
 
-Custom sources:
-* E-Hentai/ExHentai
-
-Additional features for some extensions, features include custom description, opening in app, batch add to library, and a bunch of other things based on the source:
-* 8Muses (EroMuse)
-* Mangadex
-* NHentai
-* Puruin
-* LANraragi
-
-</details>
-
-## Issues, Feature Requests and Contributing
-
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
-
-<details><summary>Issues</summary>
-
-[Website](https://komikku-app.github.io/)
-
-1. **Before reporting a new issue, take a look at the [FAQ](https://komikku-app.github.io/docs/faq/general), the [changelog](https://github.com/komikku-app/komikku/releases) and the already opened [issues](https://github.com/komikku-app/komikku/issues).**
-2. If you are unsure, ask here: [![Discord](https://img.shields.io/discord/1242381704459452488.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/85jB7V5AJR)
-
-</details>
-
-<details><summary>Bugs</summary>
-
-* Include version (More → About → Version)
- * If not latest, try updating, it may have already been solved
- * Preview version is equal to the number of commits as seen on the main page
-* Include steps to reproduce (if not obvious from description)
-* Include screenshot (if needed)
-* If it could be device-dependent, try reproducing on another device (if possible)
-* Don't group unrelated requests into one issue
-
-Use the [issue forms](https://github.com/komikku-app/komikku/issues/new/choose) to submit a bug.
-
-</details>
-
-<details><summary>Feature Requests</summary>
-
-* Write a detailed issue, explaining what it should do or how.
-* Include screenshot (if needed).
-</details>
-
-<details><summary>Contributing</summary>
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md).
-</details>
-
-<details><summary>Code of Conduct</summary>
-
-See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
-</details>
-
-<div align="center">
-
-### Credits
-
-Thank you to all the people who have contributed!
-
-<a href="https://github.com/komikku-app/komikku/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=komikku-app/komikku" alt="Komikku app contributors" title="Komikku app contributors" width="800"/>
-</a>
-
-![Visitor Count](https://count.getloli.com/get/@komikku-app?theme=capoo-2)
+- [Komikku](https://github.com/komikku-app/komikku), [Mihon](https://github.com/mihonapp/mihon) and
+  [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY), which Garasu is built on.
+- [Tachimanga](https://apps.apple.com/app/tachimanga/id6447486175), whose layout Garasu follows (no code
+  from it).
+- The Liquid Glass lens is adapted from [Liquid Glass Android](https://github.com/QWEA0/liquid-glass-android)
+  by pandadog (MIT licence), by way of Prism Player.
+- The ガ in the icon is from Noto Sans CJK JP (SIL Open Font License).
 
 ### Disclaimer
 
-The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
-
-<div align="left">
+The developer(s) of this application does not have any affiliation with the content providers available,
+and this application hosts zero content.
 
 ## License
 

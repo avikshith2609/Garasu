@@ -1,6 +1,14 @@
-# Komikku – AI Agent Guide
+# Garasu – AI Agent Guide
 
-Komikku is an Android manga reader (min SDK 26, target SDK 36, JVM target 17 / Kotlin) forked from **Mihon** + **TachiyomiSY**. `applicationId`: `app.komikku` (debug: `app.komikku.dev`).
+**Garasu** (ガラス, "glass") is a fork of **Komikku** with a Liquid Glass UI and Tachimanga's layout. The app is on the `garasu` branch; `master` stays Komikku as forked, to pull Komikku's updates from. `applicationId`: `app.garasu` (CI builds `preview`: `app.garasu.beta`).
+
+What Garasu adds, so far (all inside `// KMK` markers, strings in `i18n-kmk/` with the `garasu_` prefix):
+
+- **Liquid Glass**: `presentation-core/.../presentation/core/glass/` — Prism Player's AGSL lens (`GlassShader.kt`), `Modifier.glass`, `GlassSurface`, backdrops (`LayerBackdrop` for Compose content via `Modifier.glassSource`, `ViewBackdrop` for the reader's views), styles (`GlassDefaults.bar/chrome/clear/frosted`), `GlassTabBar` / `GlassTabRail` (finger drag), `GlassSegmentedControl`, `GlassIconButton`, and blur behind dialog windows (`rememberDialogWindowBlur`). Android 13+ draws the lens, 12 blur only, older a translucent fill. `LocalGlassEnabled` follows `UiPreferences.garasuLiquidGlass`.
+- The shared `Scaffold` records its content as the backdrop of its bars, FAB and snackbar (`LocalGlassBackdrop`), and keeps clear of the floating tab bar (`LocalFloatingBarInset`, `LocalFloatingRailInset`). `AppBar` draws as glass when it has a backdrop and no `backgroundColor`.
+- `HomeScreen`: floating glass tab bar (side rail on tablets); `DownloadsTab` (queue + `DownloadedMangaScreenModel`); `InsightsScreen` / `InsightsScreenModel` (history query `getReadingActivity`); `GarasuMoreScreen` with `GroupedCard` / `GroupedRow`; reader top bar, bottom bar and chapter navigator on glass.
+
+Garasu is built on Komikku, an Android manga reader (min SDK 26, target SDK 36, JVM target 17 / Kotlin) forked from **Mihon** + **TachiyomiSY**. The rest of this guide is Komikku's, and its rules apply to Garasu too.
 
 Features: configurable reader, downloads/offline reading, trackers (MyAnimeList, AniList, Kitsu, MangaUpdates, Bangumi, Kavita, Komga, MangaDex, Shikimori, Suwayomi), recommendations, metadata editing, library categories/tags/filters, multi-source browsing and feed tabs.
 
@@ -194,11 +202,7 @@ Gradle `-P` flags (`gradle/build-logic/src/main/kotlin/mihon/gradle/BuildConfig.
 ```
 
 **Workflows** (`.github/workflows/`):
-- `build_pull_request.yml` – PR validation: dependency review → wrapper validation → `spotlessCheck` → `assemblePreview` → `testDebugUnitTest` → APK signing (authorized forks)
-- `build_push.yml` – push to `master`: full build + signing
-- `build_release.yml` – release builds from `v*` tags
-- `build_preview.yml` – manual preview builder
-- `build_benchmark.yml` – manual benchmark builder
+- `garasu_build.yml` – every push: `spotlessApply` → `assemblePreview` → signing with the `SIGNING_KEY` secrets if set (else the cached debug key) → APKs uploaded and published as a prerelease `garasu-r<run number>`. Komikku's own workflows were removed on the `garasu` branch.
 
 ---
 
