@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Garasu: the glass tile of the app icon, on the dark splash background -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:width="72dp"
-        android:height="72dp"
-        android:drawable="@drawable/ic_komikku_dark"
+        android:width="160dp"
+        android:height="160dp"
+        android:drawable="@drawable/garasu_splash_tile"
         android:gravity="center" />
 </layer-list>

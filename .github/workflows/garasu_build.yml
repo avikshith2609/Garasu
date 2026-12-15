@@ -63,6 +63,14 @@ jobs:
           keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
 
+      # Garasu's dialogs replace Compose's dialog window style: shows that the replacement is in the APK
+      - name: Check the dialog glass style
+        continue-on-error: true
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2"
+          apk="$(ls app/build/outputs/apk/preview/*.apk | head -1)"
+          "$aapt2" dump resources "$apk" | grep -A8 "style/DialogWindowTheme"
+
       - name: Name APKs
         id: names
         run: |

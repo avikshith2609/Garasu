@@ -20,7 +20,10 @@ class UiPreferences(
 
     val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
         "pref_app_theme",
-        AppTheme.MONET,
+        // KMK -->
+        // Garasu: a blue accent on the neutral glass, like iOS, rather than the wallpaper's colours
+        AppTheme.DEFAULT,
+        // KMK <--
     )
 
     val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
