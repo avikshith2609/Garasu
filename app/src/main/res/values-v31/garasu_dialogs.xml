@@ -3,9 +3,10 @@
     <!--
         Garasu: every dialog blurs what's behind it (Liquid Glass), on Android 12 and later.
         This replaces Compose's own window style for its dialogs (androidx.compose.ui, the same name), so
-        its item is kept.
+        its items are kept.
     -->
     <style name="DialogWindowTheme">
+        <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowClipToOutline">false</item>
         <item name="android:windowBlurBehindEnabled">true</item>
         <item name="android:windowBlurBehindRadius">24dp</item>
