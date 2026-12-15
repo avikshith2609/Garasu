@@ -1,13 +1,19 @@
 package eu.kanade.presentation.reader.settings
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -18,8 +24,11 @@ import androidx.core.graphics.red
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.ColorFilterMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.util.mediatek.MediaTekNpu
+import eu.kanade.tachiyomi.util.waifu2x.GarasuSharpener
 import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.getAndSet
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.CheckboxItem
@@ -182,6 +191,83 @@ private fun GarasuUpscaleSettings(screenModel: ReaderSettingsScreenModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
+        GarasuSharpeningStatus()
+        GarasuStorageSettings(screenModel)
+    }
+}
+
+/** How the last chapter went: speed and processor, and pages left as they were. */
+@Composable
+private fun GarasuSharpeningStatus() {
+    val summary by GarasuSharpener.lastSummary.collectAsState()
+    val last = summary ?: return
+    val processor = stringResource(
+        if (last.onNpu) KMR.strings.garasu_upscale_processor_npu_short else KMR.strings.garasu_upscale_processor_gpu,
+    )
+    val lines = buildList {
+        if (last.made > 0) {
+            add(
+                stringResource(
+                    KMR.strings.garasu_upscale_last_chapter,
+                    last.made,
+                    "%.1f".format(last.averageMillis / 1000.0),
+                    processor,
+                ),
+            )
+        }
+        if (last.looksWrong > 0) add(stringResource(KMR.strings.garasu_upscale_looked_wrong, last.looksWrong))
+        if (last.tooLarge > 0) add(stringResource(KMR.strings.garasu_upscale_too_large, last.tooLarge))
+        if (last.failed > 0) add(stringResource(KMR.strings.garasu_upscale_failed_pages, last.failed))
+    }
+    if (lines.isEmpty()) return
+    Text(
+        text = lines.joinToString("\n"),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (last.looksWrong > 0 || last.failed > 0) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+    )
+}
+
+/** How much space the sharpened pages may take, and clearing them. */
+@Composable
+private fun GarasuStorageSettings(screenModel: ReaderSettingsScreenModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val limit by screenModel.preferences.garasuUpscaleStorageGb.collectAsState()
+    var used by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(Unit) {
+        used = withIOContext { GarasuUpscaler.storageBytes(context) }
+    }
+    SettingsChipRow(KMR.strings.garasu_upscale_storage) {
+        GarasuUpscaler.STORAGE_LIMITS_GB.forEach { gigabytes ->
+            FilterChip(
+                selected = limit == gigabytes,
+                onClick = { screenModel.preferences.garasuUpscaleStorageGb.set(gigabytes) },
+                label = { Text(stringResource(KMR.strings.garasu_upscale_storage_gb, gigabytes)) },
+            )
+        }
+    }
+    if (used > 0) {
+        TextButton(
+            onClick = {
+                scope.launch {
+                    withIOContext { GarasuUpscaler.clearStorage(context) }
+                    used = 0L
+                }
+            },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            Text(
+                stringResource(
+                    KMR.strings.garasu_upscale_clear,
+                    Formatter.formatShortFileSize(context, used),
+                ),
+            )
+        }
     }
 }
 

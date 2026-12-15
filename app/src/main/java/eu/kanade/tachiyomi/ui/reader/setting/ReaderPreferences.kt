@@ -174,6 +174,12 @@ class ReaderPreferences(
 
     /** Where Real-CUGAN runs: 0: GPU, 1: MediaTek NPU (experimental). */
     val garasuUpscaleProcessor: Preference<Int> = preferenceStore.getInt("pref_garasu_upscale_processor", 0)
+
+    /** How much space the sharpened pages may take, in GB. */
+    val garasuUpscaleStorageGb: Preference<Int> = preferenceStore.getInt("pref_garasu_upscale_storage_gb", 3)
+
+    /** The GPU set-up that gives right pages on this device (Waifu2x.GPU_*), -1 until one is found. */
+    val garasuUpscaleGpuMode: Preference<Int> = preferenceStore.getInt("pref_garasu_upscale_gpu_mode", -1)
     // KMK <--
 
     // endregion

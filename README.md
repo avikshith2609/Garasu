@@ -51,9 +51,16 @@ tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
 
 ### AI sharpening
 
-- *Reader settings → Custom filter → AI sharpening*: pages turn sharp a moment after they show, on the GPU. Real-CUGAN
-  2x (conservative) doubles the resolution; Anime4K sharpens the lines at the same size. *Keep original colors*
-  (on by default) takes only the brightness from the AI, so colours can't shift. Sharpened pages are cached.
+- *Reader settings → Custom filter → AI sharpening*, for downloaded (and local) chapters. Each chapter is sharpened
+  ahead of time: right after it downloads, or when you open it (a progress screen, with *Read now* to skip), and the
+  next chapter while you read. Nothing is sharpened or swapped while you scroll; background work pauses while the
+  reader scrolls. Chapters read online aren't sharpened.
+- Real-CUGAN 2x (conservative) doubles the resolution; Anime4K sharpens the lines at the same size. *Keep original
+  colors* (on by default) takes only the brightness from the AI, so colours can't shift.
+- Every sharpened page is checked against the original; a broken one is thrown away (the original shows), and
+  Real-CUGAN moves to a safer GPU set-up (FP32, then plain ncnn) for GPUs that give broken pages with the fastest.
+- Sharpened pages are kept on the device, up to 1, 3 (default) or 10 GB; the settings show how the last chapter went
+  and can delete them.
 - *Processor* (Real-CUGAN, MediaTek devices on Android 12+): **GPU** (default) or **NPU (experimental)**, which runs
   the model on MediaTek's AI processor through Google's LiteRT: cooler and lighter on the battery. The first page
   takes a while, as the model is prepared for the device (kept afterwards). If the NPU can't run the whole model,

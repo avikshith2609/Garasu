@@ -107,6 +107,13 @@ object MediaTekNpu {
         }
     }
 
+    /** The NPU ran, but its pages came out wrong: stop using it until [retry]. */
+    @Synchronized
+    fun reportBroken(reason: String) {
+        lastError = reason
+        failedModels += REAL_CUGAN_MODEL
+    }
+
     /** Lets a model that failed be tried again. */
     @Synchronized
     fun retry() {

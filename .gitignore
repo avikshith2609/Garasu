@@ -27,3 +27,6 @@ app/standard/preview/*
 
 # Garasu: the AI sharpening's NPU model (made by the CI, tools/npu)
 /app/src/main/assets/litert-models/
+
+# Python bytecode (tools)
+__pycache__/

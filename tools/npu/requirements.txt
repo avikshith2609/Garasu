@@ -6,3 +6,4 @@ onnx==1.17.0
 onnxruntime==1.23.2
 ai-edge-litert==2.3.0
 onnxsim==0.7.3
+ncnn>=1.0.20240410

@@ -4,8 +4,9 @@
 Turns the Real-CUGAN 2x conservative model the app already ships (ncnn format, in
 app/src/main/assets/realcugan-models) into a fixed-shape FP16 LiteRT model: 256x256 FP32 NHWC RGB
 in, 512x512 out. The ncnn weights are loaded into Bilibili's Real-CUGAN network (upcunet_v3.py),
-exported to ONNX, translated to TensorFlow and converted. The result is checked on the CPU against
-the ONNX model, and a manifest with its SHA-256 is written for the app.
+exported to ONNX, translated to TensorFlow and converted. The network is first checked against ncnn
+running the original model (what the app's GPU option runs), then the LiteRT model against the ONNX
+one, on the CPU. A manifest with the model's SHA-256 is written for the app.
 
 Adapted from Mihon Upscale's tools (github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0):
 tools/qnn/export_models.py and tools/mediatek/export_models.py. The NPU itself isn't tested here.
@@ -30,7 +31,12 @@ SCALE = 2
 PADDING = 18
 
 
-def load_ncnn_weights(model, model_prefix: Path) -> None:
+# How ncnn's deconvolution weights map to PyTorch's: ncnn keeps [out, in, kh, kw]; the first layout
+# is the expected one, the others are tried only if the network doesn't match ncnn.
+DECONV_LAYOUTS = ("out-in", "out-in-flipped", "in-out", "in-out-flipped")
+
+
+def load_ncnn_weights(model, model_prefix: Path, deconv_layout: str = "out-in") -> None:
     import torch
 
     weighted_layers = []
@@ -72,7 +78,12 @@ def load_ncnn_weights(model, model_prefix: Path) -> None:
                 raise RuntimeError(f"Truncated ncnn weights for {weight_name}")
             if layer_type == "Deconvolution":
                 shape = tuple(weight_template.shape)
-                weights = weights.reshape(shape[1], shape[0], *shape[2:]).transpose(1, 0, 2, 3)
+                if deconv_layout.startswith("out-in"):
+                    weights = weights.reshape(shape[1], shape[0], *shape[2:]).transpose(1, 0, 2, 3)
+                else:
+                    weights = weights.reshape(shape)
+                if deconv_layout.endswith("flipped"):
+                    weights = weights[:, :, ::-1, ::-1]
             else:
                 weights = weights.reshape(tuple(weight_template.shape))
             biases = np.frombuffer(stream.read(bias_template.numel() * 4), dtype="<f4").copy()
@@ -85,7 +96,7 @@ def load_ncnn_weights(model, model_prefix: Path) -> None:
     model.load_state_dict(loaded, strict=True)
 
 
-def build_network(source: Path, ncnn_model: Path):
+def build_network(source: Path, ncnn_model: Path, deconv_layout: str = "out-in"):
     import torch
     from torch import nn
     from torch.nn import functional
@@ -114,7 +125,7 @@ def build_network(source: Path, ncnn_model: Path):
         def __init__(self):
             super().__init__()
             self.model = module.UpCunet2x()
-            load_ncnn_weights(self.model, ncnn_model)
+            load_ncnn_weights(self.model, ncnn_model, deconv_layout)
 
         def forward(self, image):
             padded = functional.pad(image, (PADDING, PADDING, PADDING, PADDING), mode="reflect")
@@ -168,6 +179,47 @@ def sample_page(seed: int = 7) -> np.ndarray:
     return np.clip(color, 0, 1)[None].astype(np.float32)
 
 
+def run_ncnn(model_prefix: Path, x: np.ndarray) -> np.ndarray:
+    """The original model through ncnn on the CPU, on the tile with the network's reflect padding."""
+    import ncnn
+
+    net = ncnn.Net()
+    net.opt.use_vulkan_compute = False
+    net.opt.use_fp16_packed = False
+    net.opt.use_fp16_storage = False
+    net.opt.use_fp16_arithmetic = False
+    net.opt.num_threads = 4
+    if net.load_param(str(model_prefix.with_suffix(".param"))) != 0:
+        raise RuntimeError("ncnn couldn't load the model's layers")
+    if net.load_model(str(model_prefix.with_suffix(".bin"))) != 0:
+        raise RuntimeError("ncnn couldn't load the model's weights")
+    padded = np.pad(x[0], ((0, 0), (PADDING, PADDING), (PADDING, PADDING)), mode="reflect")
+    extractor = net.create_extractor()
+    extractor.input("in0", ncnn.Mat(np.ascontiguousarray(padded, dtype=np.float32)))
+    status, output = extractor.extract("out0")
+    if status != 0:
+        raise RuntimeError(f"ncnn failed ({status})")
+    output = np.array(output)[None]
+    print(f"ncnn output {output.shape}")
+    return output
+
+
+def compare(actual: np.ndarray, expected: np.ndarray) -> tuple[float, float]:
+    """Mean absolute difference and PSNR (dB) of two images in 0..1, centre-cropped to the same size."""
+    height = min(actual.shape[-2], expected.shape[-2])
+    width = min(actual.shape[-1], expected.shape[-1])
+
+    def crop(image):
+        top = (image.shape[-2] - height) // 2
+        left = (image.shape[-1] - width) // 2
+        return image[..., top : top + height, left : left + width].astype(np.float64)
+
+    difference = np.clip(crop(actual), 0, 1) - np.clip(crop(expected), 0, 1)
+    mae = float(np.abs(difference).mean())
+    psnr = -10 * math.log10(max(float(np.square(difference).mean()), 1e-16))
+    return mae, psnr
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--realcugan-source", type=Path, required=True)
@@ -179,8 +231,31 @@ def main():
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
+    import torch
+
+    x = sample_page()
+
+    # The original model's own output (ncnn, the app's GPU option) is the reference
+    reference = run_ncnn(args.ncnn_model, x)
+    _, sanity = compare(reference[..., ::2, ::2], x)
+    print(f"ncnn output vs the input, at the input's size: {sanity:.2f} dB")
+
+    # The PyTorch network with the ncnn weights must give the same result
+    network = None
+    for layout in DECONV_LAYOUTS:
+        candidate = build_network(args.realcugan_source, args.ncnn_model, layout)
+        with torch.inference_mode():
+            output = candidate(torch.from_numpy(x)).numpy()
+        mae, psnr = compare(output, reference)
+        print(f"PyTorch ({layout} deconvolution weights) vs ncnn: PSNR {psnr:.2f} dB, MAE {mae:.6f}")
+        if psnr >= 35:
+            network = candidate
+            break
+    if network is None:
+        raise RuntimeError("The PyTorch network doesn't match ncnn with any weight layout")
+
     onnx_path = args.output / f"{MODEL_NAME}.onnx"
-    export_onnx(build_network(args.realcugan_source, args.ncnn_model), onnx_path)
+    export_onnx(network, onnx_path)
 
     import onnxruntime as ort
     from ai_edge_litert.interpreter import Interpreter
@@ -189,7 +264,6 @@ def main():
     target = args.output / f"{MODEL_NAME}.tflite"
     convert_file(onnx_path, target)
 
-    x = sample_page()
     interpreter = Interpreter(model_path=str(target), num_threads=4)
     interpreter.allocate_tensors()
     inp = interpreter.get_input_details()
@@ -207,6 +281,9 @@ def main():
     psnr = -10 * math.log10(max(float(np.square(difference).mean()), 1e-16))
     assert np.isfinite(actual).all() and actual.std() > 0.001
     assert mae <= 0.02 and psnr >= 30, (mae, psnr)
+    _, versus_ncnn = compare(actual.transpose(0, 3, 1, 2), reference)
+    print(f"LiteRT vs ncnn: PSNR {versus_ncnn:.2f} dB")
+    assert versus_ncnn >= 30, versus_ncnn
 
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     (args.output / "manifest.json").write_text(json.dumps({MODEL_NAME: digest}, indent=2) + "\n")

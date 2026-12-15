@@ -1,10 +1,13 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.waifu2x.GarasuSharpener
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.Preference
 
 /**
@@ -67,6 +70,13 @@ abstract class ViewerConfig(readerPreferences: ReaderPreferences, private val sc
 
         readerPreferences.showNavigationOverlayOnStart
             .register({ navigationOverlayOnStart = it })
+
+        // KMK -->
+        // Garasu: show the pages again once the chapter the reader waited for is sharpened
+        scope.launch(Dispatchers.Main) {
+            GarasuSharpener.refreshes.collect { imagePropertyChangedListener?.invoke() }
+        }
+        // KMK <--
     }
 
     protected abstract fun defaultNavigation(): ViewerNavigation

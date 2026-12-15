@@ -26,6 +26,15 @@ object Waifu2x {
         false
     }
 
+    /**
+     * Ways to run Real-CUGAN on the GPU, from fastest to safest: FP16 with fused pre/post shaders, FP32
+     * with them, and the plain ncnn path (no fused shaders, FP32 on the GPU). Some GPUs give broken pages
+     * with the faster ones; [GarasuUpscaler] checks each page and moves down the list.
+     */
+    const val GPU_FP16 = 0
+    const val GPU_FP32 = 1
+    const val GPU_PLAIN = 3
+
     private const val MODEL_CACHE_VERSION = "garasu-1"
     private const val REAL_CUGAN_CONSERVATIVE = 4
     private const val TILE_SIZE = 128
@@ -40,15 +49,17 @@ object Waifu2x {
 
     @Volatile private var loaded = Loaded.None
 
+    @Volatile private var loadedGpuMode = -1
+
     /**
      * Loads Real-CUGAN 2x conservative (once), on the GPU or, with [useNpu], on the MediaTek NPU. The NPU
      * is used only if it takes the whole model; otherwise this returns false (no switch to the GPU).
      */
     @Synchronized
-    fun ensureRealCugan(context: Context, useNpu: Boolean = false): Boolean {
+    fun ensureRealCugan(context: Context, useNpu: Boolean = false, gpuMode: Int = GPU_FP16): Boolean {
         if (!isAvailable) return false
         val target = if (useNpu) Loaded.RealCuganNpu else Loaded.RealCugan
-        if (loaded == target) return true
+        if (loaded == target && (useNpu || loadedGpuMode == gpuMode)) return true
         // The NPU failed before: wait for a retry from the settings
         if (useNpu && MediaTekNpu.lastError != null) return false
         val modelDir = extractAssets(context, "realcugan-models") ?: return false
@@ -59,7 +70,7 @@ object Waifu2x {
                 REAL_CUGAN_CONSERVATIVE,
                 2,
                 0,
-                0,
+                if (useNpu) GPU_FP16 else gpuMode,
                 false,
                 false,
             )
@@ -68,8 +79,10 @@ object Waifu2x {
         }
         if (!ok) {
             loaded = Loaded.None
+            loadedGpuMode = -1
             return false
         }
+        loadedGpuMode = if (useNpu) -1 else gpuMode
         nativeUpdatePerformanceConfig(0, TILE_SIZE)
         if (!useNpu) {
             nativeSetProcessingBackend(BACKEND_VULKAN)
@@ -100,6 +113,7 @@ object Waifu2x {
             false
         }
         loaded = if (ok) Loaded.Anime4K else Loaded.None
+        loadedGpuMode = -1
         return ok
     }
 
@@ -142,6 +156,16 @@ object Waifu2x {
         if (isAvailable) {
             try {
                 nativeAbortProcessing()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** While the reader scrolls, the GPU path waits between tiles so scrolling stays smooth. */
+    fun setUiBusy(busy: Boolean) {
+        if (isAvailable) {
+            try {
+                nativeSetUiBusy(busy)
             } catch (_: Throwable) {
             }
         }
@@ -196,5 +220,6 @@ object Waifu2x {
     private external fun nativeAbortProcessing()
     private external fun nativeSetProcessingBackend(backend: Int)
     private external fun nativeClearAbortProcessing()
+    private external fun nativeSetUiBusy(busy: Boolean)
 }
 // KMK <--

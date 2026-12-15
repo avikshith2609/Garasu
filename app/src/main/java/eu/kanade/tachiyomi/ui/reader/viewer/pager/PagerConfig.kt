@@ -94,6 +94,8 @@ class PagerConfig(
             .register({}, { imagePropertyChangedListener?.invoke() })
         readerPreferences.garasuUpscaleKeepColors
             .register({}, { imagePropertyChangedListener?.invoke() })
+        readerPreferences.garasuUpscaleProcessor
+            .register({}, { imagePropertyChangedListener?.invoke() })
         // KMK <--
         readerPreferences.readerTheme
             .register(

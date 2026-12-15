@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -33,7 +34,6 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.decoder.ImageDecoder
 import tachiyomi.i18n.MR
 import kotlin.math.max
-import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 
 /**
  * View of the ViewPager that contains a page of a chapter.
@@ -218,17 +218,17 @@ class PagerPageHolder(
                 doubleTapZoom = viewer.config.doubleTapZoom,
                 landscapeZoomScaleType = viewer.config.landscapeZoomScaleType,
             )
-            // Garasu: the page's bytes for the AI sharpening, before the view reads them
-            val upscaleBytes = if (!isAnimated && GarasuUpscaler.isEnabled()) {
-                withIOContext { source.peek().readByteArray() }
+            // Garasu: the sharpened page, if it was made ahead of time (nothing is made while reading)
+            val sharpened = if (!isAnimated && GarasuUpscaler.isEnabled()) {
+                GarasuUpscaler.cached(context, withIOContext { source.peek().readByteArray() })
             } else {
                 null
             }
             // KMK <--
             withUIContext {
                 setImage(
-                    source,
-                    isAnimated,
+                    /* KMK --> */ sharpened ?: /* KMK <-- */ source,
+                    isAnimated /* KMK --> */ && sharpened == null, /* KMK <-- */
                     /* KMK --> */ imageConfig, /* KMK <-- */
                 )
                 if (!isAnimated) {
@@ -236,15 +236,6 @@ class PagerPageHolder(
                 }
                 removeErrorLayout()
             }
-            // KMK -->
-            // Garasu: swap in the sharpened page when it's ready (from the cache straight away)
-            if (upscaleBytes != null) {
-                val sharpened = GarasuUpscaler.upscale(context, upscaleBytes)
-                if (sharpened != null) {
-                    withUIContext { setImage(sharpened, false, imageConfig) }
-                }
-            }
-            // KMK <--
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {

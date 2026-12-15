@@ -70,6 +70,8 @@ class WebtoonConfig(
             .register({}, { imagePropertyChangedListener?.invoke() })
         readerPreferences.garasuUpscaleKeepColors
             .register({}, { imagePropertyChangedListener?.invoke() })
+        readerPreferences.garasuUpscaleProcessor
+            .register({}, { imagePropertyChangedListener?.invoke() })
         // KMK <--
         readerPreferences.cropBordersWebtoon
             .register({ imageCropBorders = it }, { imagePropertyChangedListener?.invoke() })

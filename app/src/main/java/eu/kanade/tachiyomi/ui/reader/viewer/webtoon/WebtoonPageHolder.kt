@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
@@ -34,7 +35,6 @@ import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
-import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 
 /**
  * Holder of the webtoon reader for a single page of a chapter.
@@ -208,30 +208,21 @@ class WebtoonPageHolder(
                 (viewer.config.imageCropBorders && viewer.isContinuous) ||
                     (viewer.config.continuousCropBorders && !viewer.isContinuous),
             )
-            // Garasu: the page's bytes for the AI sharpening, before the view reads them
-            val upscaleBytes = if (!isAnimated && GarasuUpscaler.isEnabled()) {
-                withIOContext { source.peek().readByteArray() }
+            // Garasu: the sharpened page, if it was made ahead of time (nothing is made while reading)
+            val sharpened = if (!isAnimated && GarasuUpscaler.isEnabled()) {
+                GarasuUpscaler.cached(context, withIOContext { source.peek().readByteArray() })
             } else {
                 null
             }
             // KMK <--
             withUIContext {
                 frame.setImage(
-                    source,
-                    isAnimated,
+                    /* KMK --> */ sharpened ?: /* KMK <-- */ source,
+                    isAnimated /* KMK --> */ && sharpened == null, /* KMK <-- */
                     /* KMK --> */ imageConfig, /* KMK <-- */
                 )
                 removeErrorLayout()
             }
-            // KMK -->
-            // Garasu: swap in the sharpened page when it's ready (from the cache straight away)
-            if (upscaleBytes != null) {
-                val sharpened = GarasuUpscaler.upscale(context, upscaleBytes)
-                if (sharpened != null) {
-                    withUIContext { frame.setImage(sharpened, false, imageConfig) }
-                }
-            }
-            // KMK <--
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {
