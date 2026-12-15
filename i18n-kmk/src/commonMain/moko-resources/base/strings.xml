@@ -281,4 +281,12 @@
     <string name="garasu_completed">Completed</string>
     <string name="garasu_pref_liquid_glass">Liquid Glass</string>
     <string name="garasu_pref_liquid_glass_summary">Glass bars, tab bar and panels. Off draws plain translucent surfaces, lighter on older phones</string>
+    <string name="garasu_upscale_heading">AI sharpening</string>
+    <string name="garasu_upscale">Sharpen pages with AI</string>
+    <string name="garasu_upscale_model">Model</string>
+    <string name="garasu_upscale_model_real_cugan">Real-CUGAN 2x</string>
+    <string name="garasu_upscale_model_anime4k">Anime4K (lines only)</string>
+    <string name="garasu_upscale_keep_colors">Keep original colors</string>
+    <string name="garasu_upscale_summary">Pages show at once and turn sharp a moment later. Sharpened pages are kept, so each one is made only once. Real-CUGAN doubles the resolution; Anime4K sharpens the lines at the same size.</string>
+    <string name="garasu_upscale_unsupported">AI sharpening needs a 64-bit ARM (arm64) device, with the arm64 or universal APK.</string>
 </resources>

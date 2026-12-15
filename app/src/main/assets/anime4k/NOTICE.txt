@@ -1,0 +1,3 @@
+Anime4K shaders (Clamp Highlights, Restore CNN VL) by bloc97: https://github.com/bloc97/Anime4K (MIT License;
+the licence text is at the top of each shader). Run on Android as in Mihon Upscale:
+https://github.com/HaoweiLi97/mihon_img_upscale (Apache License 2.0)

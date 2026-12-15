@@ -33,6 +33,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.decoder.ImageDecoder
 import tachiyomi.i18n.MR
 import kotlin.math.max
+import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 
 /**
  * View of the ViewPager that contains a page of a chapter.
@@ -206,28 +207,44 @@ class PagerPageHolder(
                     }
                 }
             }
+            // KMK -->
+            val imageConfig = Config(
+                zoomDuration = viewer.config.doubleTapAnimDuration,
+                minimumScaleType = viewer.config.imageScaleType,
+                cropBorders = viewer.config.imageCropBorders,
+                zoomStartPosition = viewer.config.imageZoomType,
+                landscapeZoom = viewer.config.landscapeZoom,
+                disableZoomIn = viewer.config.disableZoomIn,
+                doubleTapZoom = viewer.config.doubleTapZoom,
+                landscapeZoomScaleType = viewer.config.landscapeZoomScaleType,
+            )
+            // Garasu: the page's bytes for the AI sharpening, before the view reads them
+            val upscaleBytes = if (!isAnimated && GarasuUpscaler.isEnabled()) {
+                withIOContext { source.peek().readByteArray() }
+            } else {
+                null
+            }
+            // KMK <--
             withUIContext {
                 setImage(
                     source,
                     isAnimated,
-                    Config(
-                        zoomDuration = viewer.config.doubleTapAnimDuration,
-                        minimumScaleType = viewer.config.imageScaleType,
-                        cropBorders = viewer.config.imageCropBorders,
-                        zoomStartPosition = viewer.config.imageZoomType,
-                        landscapeZoom = viewer.config.landscapeZoom,
-                        // KMK -->
-                        disableZoomIn = viewer.config.disableZoomIn,
-                        doubleTapZoom = viewer.config.doubleTapZoom,
-                        landscapeZoomScaleType = viewer.config.landscapeZoomScaleType,
-                        // KMK <--
-                    ),
+                    /* KMK --> */ imageConfig, /* KMK <-- */
                 )
                 if (!isAnimated) {
                     pageBackground = background
                 }
                 removeErrorLayout()
             }
+            // KMK -->
+            // Garasu: swap in the sharpened page when it's ready (from the cache straight away)
+            if (upscaleBytes != null) {
+                val sharpened = GarasuUpscaler.upscale(context, upscaleBytes)
+                if (sharpened != null) {
+                    withUIContext { setImage(sharpened, false, imageConfig) }
+                }
+            }
+            // KMK <--
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {

@@ -328,3 +328,10 @@
 -dontwarn org.ietf.jgss.Oid
 -dontwarn com.google.re2j.Matcher
 -dontwarn com.google.re2j.Pattern
+
+# KMK -->
+# Garasu: the AI sharpening's native code finds these by name
+-keep class eu.kanade.tachiyomi.util.waifu2x.Waifu2x {
+    native <methods>;
+}
+# KMK <--

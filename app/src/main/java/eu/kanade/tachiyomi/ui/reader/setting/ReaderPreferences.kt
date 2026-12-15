@@ -161,6 +161,18 @@ class ReaderPreferences(
 
     val invertedColors: Preference<Boolean> = preferenceStore.getBoolean("pref_inverted_colors", false)
 
+    // KMK -->
+    /** Garasu: AI sharpening of pages, on the GPU (arm64 devices). */
+    val garasuUpscale: Preference<Boolean> = preferenceStore.getBoolean("pref_garasu_upscale", false)
+
+    /** 0: Real-CUGAN 2x (conservative), 1: Anime4K (sharper lines, same size). */
+    val garasuUpscaleModel: Preference<Int> = preferenceStore.getInt("pref_garasu_upscale_model", 0)
+
+    /** Take only the brightness from the AI and keep the page's own colours. */
+    val garasuUpscaleKeepColors: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_keep_colors", true)
+    // KMK <--
+
     // endregion
 
     // region Controls

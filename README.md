@@ -49,6 +49,13 @@ tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
 - **Reader** controls float on glass: a round back button, the chapter on a capsule, the page slider between
   round previous/next buttons. On tablets the slider sits on the right-hand side.
 
+### AI sharpening
+
+- *Reader settings → Custom filter → AI sharpening*: pages turn sharp a moment after they show, on the GPU. Real-CUGAN
+  2x (conservative) doubles the resolution; Anime4K sharpens the lines at the same size. *Keep original colors*
+  (on by default) takes only the brightness from the AI, so colours can't shift. Sharpened pages are cached.
+- Needs an arm64 device (the arm64-v8a or universal APK).
+
 Everything else is Komikku's: see its [feature list](https://github.com/komikku-app/komikku#features).
 
 ## Building
@@ -79,6 +86,9 @@ add these repository secrets: `SIGNING_KEY` (the keystore, base64), `ALIAS`, `KE
 - The Liquid Glass lens is adapted from [Liquid Glass Android](https://github.com/QWEA0/liquid-glass-android)
   by pandadog (MIT licence), by way of Prism Player.
 - The ガ in the icon is from Noto Sans CJK JP (SIL Open Font License).
+- The AI sharpening is from [Mihon Upscale](https://github.com/HaoweiLi97/mihon_img_upscale) (Apache 2.0), with
+  [ncnn](https://github.com/Tencent/ncnn) (BSD), [Real-CUGAN](https://github.com/bilibili/ailab/tree/main/Real-CUGAN)
+  (MIT) and [Anime4K](https://github.com/bloc97/Anime4K) (MIT): see `app/src/main/cpp/NOTICE.md`.
 
 ### Disclaimer
 

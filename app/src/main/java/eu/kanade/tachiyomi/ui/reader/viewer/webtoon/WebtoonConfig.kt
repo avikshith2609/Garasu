@@ -62,6 +62,15 @@ class WebtoonConfig(
 
     // SY <--
     init {
+        // KMK -->
+        // Garasu: show the pages again (sharpened or not) when the AI sharpening settings change
+        readerPreferences.garasuUpscale
+            .register({}, { imagePropertyChangedListener?.invoke() })
+        readerPreferences.garasuUpscaleModel
+            .register({}, { imagePropertyChangedListener?.invoke() })
+        readerPreferences.garasuUpscaleKeepColors
+            .register({}, { imagePropertyChangedListener?.invoke() })
+        // KMK <--
         readerPreferences.cropBordersWebtoon
             .register({ imageCropBorders = it }, { imagePropertyChangedListener?.invoke() })
 

@@ -360,3 +360,28 @@ androidComponents {
         it.packaging.resources.excludes.add("META-INF/*.version")
     }
 }
+
+// KMK -->
+// Garasu: the AI sharpening's native code (src/main/cpp, from Mihon Upscale), for arm64. It needs the
+// ncnn Android Vulkan SDK in third_party/ (the CI downloads it); without it the app is built without
+// the sharpening, which then shows as not available.
+val garasuNcnnSdk = rootProject.file("third_party/ncnn-20260113-android-vulkan")
+if (garasuNcnnSdk.exists()) {
+    android {
+        defaultConfig {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DNCNN_SDK_DIR=${garasuNcnnSdk.absolutePath}"
+                    abiFilters += "arm64-v8a"
+                }
+            }
+        }
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
+    }
+}
+// KMK <--

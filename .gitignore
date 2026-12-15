@@ -21,3 +21,6 @@ local.properties
 /app/google-services.json
 *.jks
 app/standard/preview/*
+
+# Garasu: the ncnn SDK for the AI sharpening (downloaded by the CI)
+/third_party/ncnn-*/
