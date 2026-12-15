@@ -82,6 +82,9 @@ object GlassTabBarDefaults {
     val HorizontalMargin = 16.dp
     val MaxWidth = 560.dp
 
+    /** Width of a tab in the compact bar (tablets, in a corner). */
+    val CompactItemWidth = 76.dp
+
     /** What the screens under the bar keep clear at the bottom. */
     val ContentInset = Height + BottomMargin + 8.dp
 

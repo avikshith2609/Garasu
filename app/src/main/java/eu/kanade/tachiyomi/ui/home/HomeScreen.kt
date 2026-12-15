@@ -5,9 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
@@ -69,9 +67,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.glass.GlassTabBar
 import tachiyomi.presentation.core.glass.GlassTabBarDefaults
 import tachiyomi.presentation.core.glass.GlassTabBarItem
-import tachiyomi.presentation.core.glass.GlassTabRail
 import tachiyomi.presentation.core.glass.LocalFloatingBarInset
-import tachiyomi.presentation.core.glass.LocalFloatingRailInset
 import tachiyomi.presentation.core.glass.LocalGlassBackdrop
 import tachiyomi.presentation.core.glass.glassSource
 import tachiyomi.presentation.core.glass.rememberLayerBackdrop
@@ -123,22 +119,19 @@ object HomeScreen : Screen() {
             // Provide usable navigator to content screen
             CompositionLocalProvider(LocalNavigator provides navigator) {
                 // KMK -->
-                // Garasu: the tabs float over the screen on a capsule of Liquid Glass, at the bottom on
-                // phones and at the right-hand side on tablets
+                // Garasu: the tabs float over the screen on a capsule of Liquid Glass, across the bottom on
+                // phones and in the bottom right-hand corner on tablets (in reach of the right thumb, and the
+                // screen keeps its full width: the content runs under the glass)
                 val bottomNavVisible by produceState(initialValue = true) {
                     showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
                 }
                 val backdrop = rememberLayerBackdrop()
                 val tabs = TABS.fastFilter { it.isEnabled() }
-                val sideRail = isTabletUi()
-                val barInset = if (bottomNavVisible && !sideRail) GlassTabBarDefaults.ContentInset else 0.dp
-                val railInset = if (bottomNavVisible && sideRail) GlassTabBarDefaults.RailContentInset else 0.dp
+                val compactBar = isTabletUi()
+                val barInset = if (bottomNavVisible) GlassTabBarDefaults.ContentInset else 0.dp
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(
-                        LocalFloatingBarInset provides barInset,
-                        LocalFloatingRailInset provides railInset,
-                    ) {
+                    CompositionLocalProvider(LocalFloatingBarInset provides barInset) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -164,20 +157,12 @@ object HomeScreen : Screen() {
 
                     AnimatedVisibility(
                         visible = bottomNavVisible,
-                        enter = if (sideRail) {
-                            slideInHorizontally(initialOffsetX = { it }) + fadeIn()
-                        } else {
-                            slideInVertically(initialOffsetY = { it }) + fadeIn()
-                        },
-                        exit = if (sideRail) {
-                            slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
-                        } else {
-                            slideOutVertically(targetOffsetY = { it }) + fadeOut()
-                        },
-                        modifier = Modifier.align(if (sideRail) Alignment.CenterEnd else Alignment.BottomCenter),
+                        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                        modifier = Modifier.align(if (compactBar) Alignment.BottomEnd else Alignment.BottomCenter),
                     ) {
                         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
-                            FloatingTabBar(tabs = tabs, alwaysShowLabel = alwaysShowLabel, sideRail = sideRail)
+                            FloatingTabBar(tabs = tabs, alwaysShowLabel = alwaysShowLabel, compact = compactBar)
                         }
                     }
                 }
@@ -237,7 +222,7 @@ object HomeScreen : Screen() {
     private fun FloatingTabBar(
         tabs: List<eu.kanade.presentation.util.Tab>,
         alwaysShowLabel: Boolean,
-        sideRail: Boolean,
+        compact: Boolean,
     ) {
         val tabNavigator = LocalTabNavigator.current
         val navigator = LocalNavigator.currentOrThrow
@@ -257,20 +242,6 @@ object HomeScreen : Screen() {
                 icon = { NavigationIconItem(tab) },
             )
         }
-        if (sideRail) {
-            GlassTabRail(
-                items = items,
-                selectedIndex = selectedIndex,
-                showLabels = alwaysShowLabel,
-                modifier = Modifier
-                    .windowInsetsPadding(
-                        WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.End + WindowInsetsSides.Vertical),
-                    )
-                    .padding(end = GlassTabBarDefaults.RailMargin),
-            )
-            return
-        }
         GlassTabBar(
             items = items,
             selectedIndex = selectedIndex,
@@ -285,7 +256,13 @@ object HomeScreen : Screen() {
                     end = GlassTabBarDefaults.HorizontalMargin,
                     bottom = GlassTabBarDefaults.BottomMargin,
                 )
-                .widthIn(max = GlassTabBarDefaults.MaxWidth),
+                .widthIn(
+                    max = if (compact) {
+                        GlassTabBarDefaults.CompactItemWidth * items.size + 12.dp
+                    } else {
+                        GlassTabBarDefaults.MaxWidth
+                    },
+                ),
         )
     }
     // KMK <--

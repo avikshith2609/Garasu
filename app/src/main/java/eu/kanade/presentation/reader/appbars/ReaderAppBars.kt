@@ -43,6 +43,8 @@ import kotlinx.collections.immutable.ImmutableSet
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.glass
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 
 private val readerBarsSlideAnimationSpec = tween<IntOffset>(200)
 private val readerBarsFadeAnimationSpec = tween<Float>(150)
@@ -132,7 +134,11 @@ fun ReaderAppBars(
                 // SY <--
                 ReaderTopBar(
                     // KMK -->
-                    onClickTitle = onClickTopAppBar,
+                    // Garasu: tap the chapter for the chapters (as Tachimanga), hold it for the entry
+                    onClickTitle = onClickChapterList,
+                    onLongClickTitle = onClickTopAppBar,
+                    toolsExpanded = isExhToolsVisible,
+                    onToggleTools = { onSetExhUtilsVisibility(!isExhToolsVisible) },
                     // KMK <--
                     mangaTitle = mangaTitle,
                     chapterTitle = chapterTitle,
@@ -146,13 +152,21 @@ fun ReaderAppBars(
                     // SY <--
                 )
                 // SY -->
+                // KMK -->
+                // Garasu: the tools are a glass panel under the top bar, shown only while open
+                AnimatedVisibility(
+                    visible = isExhToolsVisible,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    // KMK <--
                 ExhUtils(
                     // KMK -->
-                    // Garasu: a glass panel under the floating top bar
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .glass(style = GlassDefaults.chrome(), cornerRadius = 22.dp)
                         .clip(RoundedCornerShape(22.dp)),
+                    showToggle = false,
                     // KMK <--
                     isVisible = isExhToolsVisible,
                     onSetExhUtilsVisibility = onSetExhUtilsVisibility,
@@ -171,6 +185,9 @@ fun ReaderAppBars(
                     windowInsets = navigatorInsets.only(WindowInsetsSides.Horizontal),
                     // KMK <--
                 )
+                // KMK -->
+                }
+                // KMK <--
             }
             // SY <--
         }
@@ -285,10 +302,7 @@ fun ReaderAppBars(
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
-                        .fillMaxWidth()
-                        .glass(style = GlassDefaults.chrome(), cornerRadius = 28.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .padding(horizontal = MaterialTheme.padding.small),
+                        .fillMaxWidth(),
                     // KMK <--
                     readingMode = readingMode,
                     onClickReadingMode = onClickReadingMode,

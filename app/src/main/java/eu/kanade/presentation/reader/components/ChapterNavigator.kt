@@ -47,6 +47,7 @@ import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassIconButton
+import tachiyomi.presentation.core.glass.GlassSliderDefaults
 import tachiyomi.presentation.core.glass.glass
 import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.i18n.stringResource
@@ -103,7 +104,7 @@ fun ChapterNavigator(
         containerColor = backgroundColor,
         disabledContainerColor = backgroundColor,
         // KMK -->
-        contentColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         // KMK <--
     )
     val textColor = MaterialTheme.colorScheme.onSurface
@@ -120,7 +121,7 @@ fun ChapterNavigator(
             GlassIconButton(
                 size = 48.dp,
                 style = glassStyle,
-                contentColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 // KMK <--
                 enabled = if (isRtl) enabledNext else enabledPrevious,
                 onClick = if (isRtl) onNextChapter else onPreviousChapter,
@@ -177,6 +178,11 @@ fun ChapterNavigator(
                                 onPageIndexChange(it - 1)
                             },
                             interactionSource = interactionSource,
+                            // KMK -->
+                            // Garasu: a neutral track and a white knob, easy to see over any page
+                            thumb = { GlassSliderDefaults.Thumb(interactionSource) },
+                            track = { GlassSliderDefaults.Track(it) },
+                            // KMK <--
                         )
 
                         Text(
@@ -195,7 +201,7 @@ fun ChapterNavigator(
             GlassIconButton(
                 size = 48.dp,
                 style = glassStyle,
-                contentColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 // KMK <--
                 enabled = if (isRtl) enabledPrevious else enabledNext,
                 onClick = if (isRtl) onPreviousChapter else onNextChapter,
@@ -249,7 +255,7 @@ fun ChapterNavigatorVert(
             containerColor = backgroundColor,
             disabledContainerColor = backgroundColor,
             // KMK -->
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             // KMK <--
         )
         val textColor = MaterialTheme.colorScheme.onSurface
@@ -258,7 +264,7 @@ fun ChapterNavigatorVert(
         GlassIconButton(
             size = 48.dp,
             style = glassStyle,
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             // KMK <--
             enabled = enabledPrevious,
             onClick = onPreviousChapter,
@@ -326,6 +332,10 @@ fun ChapterNavigatorVert(
                         onPageIndexChange(it - 1)
                     },
                     interactionSource = interactionSource,
+                    // KMK -->
+                    thumb = { GlassSliderDefaults.Thumb(interactionSource) },
+                    track = { GlassSliderDefaults.Track(it) },
+                    // KMK <--
                 )
 
                 Text(
@@ -343,7 +353,7 @@ fun ChapterNavigatorVert(
         GlassIconButton(
             size = 48.dp,
             style = glassStyle,
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             // KMK <--
             enabled = enabledNext,
             onClick = onNextChapter,

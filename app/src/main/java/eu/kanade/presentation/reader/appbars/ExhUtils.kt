@@ -62,6 +62,8 @@ fun ExhUtils(
     modifier: Modifier = Modifier,
     // KMK -->
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    /** Garasu opens and closes the tools from a round button in the top bar instead. */
+    showToggle: Boolean = true,
     // KMK <--
 ) {
     Column(
@@ -232,6 +234,9 @@ fun ExhUtils(
             }
         }
 
+        // KMK -->
+        if (!showToggle) return@Column
+        // KMK <--
         IconButton(
             onClick = { onSetExhUtilsVisibility(!isVisible) },
             modifier = Modifier.fillMaxWidth(),

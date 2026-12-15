@@ -24,6 +24,9 @@ import kotlinx.collections.immutable.ImmutableSet
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassIconButton
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun ReaderBottomBar(
@@ -51,7 +54,9 @@ fun ReaderBottomBar(
     modifier: Modifier = Modifier,
 ) {
     // KMK -->
-    val iconColor = MaterialTheme.colorScheme.primary
+    // Garasu: separate round glass buttons, in the page's neutral colour
+    val iconColor = MaterialTheme.colorScheme.onSurface
+    val glassStyle = GlassDefaults.chrome()
     // KMK <--
     Row(
         modifier = modifier
@@ -61,7 +66,7 @@ fun ReaderBottomBar(
     ) {
         // SY -->
         if (ReaderBottomButton.ViewChapters.isIn(enabledButtons)) {
-            IconButton(onClick = onClickChapterList) {
+            GlassIconButton(onClick = onClickChapterList, size = ButtonSize, style = glassStyle) {
                 Icon(
                     imageVector = Icons.Outlined.FormatListNumbered,
                     contentDescription = stringResource(MR.strings.chapters),
@@ -73,7 +78,7 @@ fun ReaderBottomBar(
         }
 
         if (ReaderBottomButton.WebView.isIn(enabledButtons) && onClickWebView != null) {
-            IconButton(onClick = onClickWebView) {
+            GlassIconButton(onClick = onClickWebView, size = ButtonSize, style = glassStyle) {
                 Icon(
                     imageVector = Icons.Outlined.Public,
                     contentDescription = stringResource(MR.strings.action_open_in_web_view),
@@ -85,7 +90,7 @@ fun ReaderBottomBar(
         }
 
         if (ReaderBottomButton.Browser.isIn(enabledButtons) && onClickBrowser != null) {
-            IconButton(onClick = onClickBrowser) {
+            GlassIconButton(onClick = onClickBrowser, size = ButtonSize, style = glassStyle) {
                 Icon(
                     imageVector = Icons.Outlined.Explore,
                     contentDescription = stringResource(MR.strings.action_open_in_browser),
@@ -97,7 +102,7 @@ fun ReaderBottomBar(
         }
 
         if (ReaderBottomButton.Share.isIn(enabledButtons) && onClickShare != null) {
-            IconButton(onClick = onClickShare) {
+            GlassIconButton(onClick = onClickShare, size = ButtonSize, style = glassStyle) {
                 Icon(
                     imageVector = Icons.Outlined.Share,
                     contentDescription = stringResource(MR.strings.action_share),
@@ -109,7 +114,7 @@ fun ReaderBottomBar(
         }
 
         if (ReaderBottomButton.ReadingMode.isIn(enabledButtons)) {
-            IconButton(onClick = onClickReadingMode) {
+            GlassIconButton(onClick = onClickReadingMode, size = ButtonSize, style = glassStyle) {
                 Icon(
                     painter = painterResource(readingMode.iconRes),
                     contentDescription = stringResource(MR.strings.viewer),
@@ -121,7 +126,7 @@ fun ReaderBottomBar(
         }
 
         if (ReaderBottomButton.Rotation.isIn(enabledButtons)) {
-            IconButton(onClick = onClickOrientation) {
+            GlassIconButton(onClick = onClickOrientation, size = ButtonSize, style = glassStyle) {
                 Icon(
                     imageVector = orientation.icon,
                     contentDescription = stringResource(MR.strings.rotation_type),
@@ -138,7 +143,7 @@ fun ReaderBottomBar(
             else -> ReaderBottomButton.CropBordersPager
         }
         if (cropBorders.isIn(enabledButtons)) {
-            IconButton(onClick = onClickCropBorder) {
+            GlassIconButton(onClick = onClickCropBorder, size = ButtonSize, style = glassStyle) {
                 Icon(
                     painter = painterResource(
                         if (cropEnabled) R.drawable.ic_crop_24dp else R.drawable.ic_crop_off_24dp,
@@ -156,7 +161,7 @@ fun ReaderBottomBar(
             ReaderBottomButton.PageLayout.isIn(enabledButtons) &&
             ReadingMode.isPagerType(currentReadingMode.flagValue)
         ) {
-            IconButton(onClick = onClickPageLayout) {
+            GlassIconButton(onClick = onClickPageLayout, size = ButtonSize, style = glassStyle) {
                 Icon(
                     painter = painterResource(R.drawable.ic_book_open_variant_24dp),
                     contentDescription = stringResource(SYMR.strings.page_layout),
@@ -168,7 +173,7 @@ fun ReaderBottomBar(
         }
 
         if (doublePages) {
-            IconButton(onClick = onClickShiftPage) {
+            GlassIconButton(onClick = onClickShiftPage, size = ButtonSize, style = glassStyle) {
                 Icon(
                     painter = painterResource(R.drawable.ic_page_next_outline_24dp),
                     contentDescription = stringResource(SYMR.strings.shift_double_pages),
@@ -179,7 +184,7 @@ fun ReaderBottomBar(
             }
         }
 
-        IconButton(onClick = onClickSettings) {
+        GlassIconButton(onClick = onClickSettings, size = ButtonSize, style = glassStyle) {
             Icon(
                 imageVector = Icons.Outlined.Settings,
                 contentDescription = stringResource(MR.strings.action_settings),
@@ -191,3 +196,7 @@ fun ReaderBottomBar(
         // SY <--
     }
 }
+
+// KMK -->
+private val ButtonSize = 48.dp
+// KMK <--
