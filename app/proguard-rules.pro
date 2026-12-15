@@ -334,4 +334,7 @@
 -keep class eu.kanade.tachiyomi.util.waifu2x.Waifu2x {
     native <methods>;
 }
+-keep class eu.kanade.tachiyomi.util.mediatek.MediaTekNpu {
+    native <methods>;
+}
 # KMK <--
