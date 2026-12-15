@@ -33,21 +33,30 @@ tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
 - The same lens as [Prism Player](https://github.com/avikshith2609/NCP-Nuvio-Companion-Player-): what's behind
   the glass blurred, bent at the edges like thick glass, with a colour fringe, vibrancy and a bright rim.
 - Glass top bars that the content scrolls under, glass sheets over a blurred app, round glass buttons and
-  segmented controls.
+  segmented controls. Every dialog blurs what's behind it (Android 12+).
+- Panels, dialogs, sheets and menus are neutral glass greys, whatever the theme's colour.
 - *More → Appearance → Liquid Glass* turns it off (plain translucent surfaces, lighter on older phones).
+
+### Garasu theme
+
+- The default theme: black, white and greys with a brownish slate accent (*More → Appearance → Theme*).
+  Theme based on cover is off by default, so manga pages and the reader keep the same colours.
+- The glass ガ (*ga*) tile is the app icon and the start-up screen; ガ is also the notification icon.
 
 ### Tachimanga's layout
 
-- **Floating glass tab bar** in Tachimanga's order: Library, Updates, History, Downloads, Browse, More.
-  Slide a finger along it and a drop of glass follows. On tablets it's a vertical capsule on the right.
+- **Floating glass tab bar**, a pill, in Tachimanga's order: Library, Updates, History, Downloads, Browse,
+  More. Slide a finger along it and a drop of glass follows. On tablets it's a compact capsule in the
+  bottom-right corner.
 - **Downloads tab**: the download queue, and what's on the device by title, with chapter counts and sizes,
   to open or delete.
 - **Reading insights** (*More → Reading insights*): reading time for 7 days, 30 days, this year or all time,
   current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
   most read series and a library overview.
 - **More** in rounded groups with coloured icons, with the settings categories right there.
-- **Reader** controls float on glass: a round back button, the chapter on a capsule, the page slider between
-  round previous/next buttons. On tablets the slider sits on the right-hand side.
+- **Reader** controls float on glass: a round back button, the chapter on a compact capsule (tap for the
+  chapter list), three round buttons at the bottom, and a see-through glass page slider between round
+  previous/next buttons. On tablets the slider sits on the right-hand side.
 
 Everything else is Komikku's: see its [feature list](https://github.com/komikku-app/komikku#features).
 
