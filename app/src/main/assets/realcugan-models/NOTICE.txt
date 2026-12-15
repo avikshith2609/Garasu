@@ -1,5 +1,0 @@
-Real-CUGAN 2x "conservative" model, in ncnn format.
-
-Real-CUGAN by Bilibili AI Lab: https://github.com/bilibili/ailab/tree/main/Real-CUGAN (MIT License)
-ncnn conversion: https://github.com/nihui/realcugan-ncnn-vulkan (MIT License)
-Bundled as in Mihon Upscale: https://github.com/HaoweiLi97/mihon_img_upscale (Apache License 2.0)

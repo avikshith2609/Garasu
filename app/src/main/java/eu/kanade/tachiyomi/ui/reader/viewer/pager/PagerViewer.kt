@@ -21,7 +21,6 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
-import eu.kanade.tachiyomi.util.waifu2x.GarasuSharpener
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import tachiyomi.core.common.util.system.logcat
@@ -107,10 +106,6 @@ abstract class PagerViewer(
 
         override fun onPageScrollStateChanged(state: Int) {
             isIdle = state == ViewPager.SCROLL_STATE_IDLE
-            // KMK -->
-            // Garasu: AI sharpening in the background pauses while turning pages
-            GarasuSharpener.setScrolling(!isIdle)
-            // KMK <--
         }
     }
 

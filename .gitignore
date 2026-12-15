@@ -21,12 +21,3 @@ local.properties
 /app/google-services.json
 *.jks
 app/standard/preview/*
-
-# Garasu: the ncnn SDK for the AI sharpening (downloaded by the CI)
-/third_party/ncnn-*/
-
-# Garasu: the AI sharpening's NPU model (made by the CI, tools/npu)
-/app/src/main/assets/litert-models/
-
-# Python bytecode (tools)
-__pycache__/

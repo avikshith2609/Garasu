@@ -19,7 +19,6 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
-import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
@@ -200,26 +199,17 @@ class WebtoonPageHolder(
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
                 Pair(source, isAnimated)
             }
-            // KMK -->
-            val imageConfig = ReaderPageImageView.Config(
-                zoomDuration = viewer.config.doubleTapAnimDuration,
-                minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                cropBorders =
-                (viewer.config.imageCropBorders && viewer.isContinuous) ||
-                    (viewer.config.continuousCropBorders && !viewer.isContinuous),
-            )
-            // Garasu: the sharpened page, if it was made ahead of time (nothing is made while reading)
-            val sharpened = if (!isAnimated && GarasuUpscaler.isEnabled()) {
-                GarasuUpscaler.cached(context, withIOContext { source.peek().readByteArray() })
-            } else {
-                null
-            }
-            // KMK <--
             withUIContext {
                 frame.setImage(
-                    /* KMK --> */ sharpened ?: /* KMK <-- */ source,
-                    isAnimated /* KMK --> */ && sharpened == null, /* KMK <-- */
-                    /* KMK --> */ imageConfig, /* KMK <-- */
+                    source,
+                    isAnimated,
+                    ReaderPageImageView.Config(
+                        zoomDuration = viewer.config.doubleTapAnimDuration,
+                        minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                        cropBorders =
+                        (viewer.config.imageCropBorders && viewer.isContinuous) ||
+                            (viewer.config.continuousCropBorders && !viewer.isContinuous),
+                    ),
                 )
                 removeErrorLayout()
             }

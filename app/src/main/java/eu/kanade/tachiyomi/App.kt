@@ -78,6 +78,7 @@ import exh.log.xLogD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -97,6 +98,7 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.io.File
 import java.security.Security
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -165,6 +167,18 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         val scope = ProcessLifecycleOwner.get().lifecycleScope
+
+        // KMK -->
+        // Garasu: the AI sharpening was removed; delete what it left on the device
+        scope.launch(Dispatchers.IO) {
+            listOf(
+                File(noBackupFilesDir, "garasu_sharpened"),
+                File(noBackupFilesDir, "mediatek-npu"),
+                File(filesDir, "garasu-upscale"),
+                File(cacheDir, "garasu_upscaled"),
+            ).forEach { if (it.exists()) it.deleteRecursively() }
+        }
+        // KMK <--
 
         // Show notification to disable Incognito Mode when it's enabled
         basePreferences.incognitoMode.changes()

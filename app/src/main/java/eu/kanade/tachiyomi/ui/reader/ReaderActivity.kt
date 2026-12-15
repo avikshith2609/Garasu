@@ -67,9 +67,9 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.presentation.reader.ChapterListDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
-import eu.kanade.presentation.reader.GarasuSharpeningOverlay
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
@@ -79,13 +79,10 @@ import eu.kanade.presentation.reader.appbars.NavBarType
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
-import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.ReaderData
-import eu.kanade.tachiyomi.data.database.models.toDomainChapter
-import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.databinding.ReaderActivityBinding
@@ -115,23 +112,17 @@ import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
-import eu.kanade.tachiyomi.util.waifu2x.GarasuSharpener
-import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
-import exh.source.MERGED_SOURCE_ID
 import exh.source.isEhBasedSource
 import exh.util.defaultReaderType
 import exh.util.mangaType
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -298,20 +289,6 @@ class ReaderActivity : BaseActivity() {
             .onEach(::setChapters)
             .launchIn(lifecycleScope)
 
-        // KMK -->
-        // Garasu: the AI sharpening readies the chapter being read (downloaded or local) before it's read,
-        // then the next one; again when its settings change
-        combine(
-            viewModel.state.map { it.viewerChapters?.currChapter }.distinctUntilChanged(),
-            readerPreferences.garasuUpscale.changes(),
-            readerPreferences.garasuUpscaleModel.changes(),
-            readerPreferences.garasuUpscaleKeepColors.changes(),
-            readerPreferences.garasuUpscaleProcessor.changes(),
-        ) { chapter, _, _, _, _ -> chapter }
-            .onEach(::prepareSharpening)
-            .launchIn(lifecycleScope)
-        // KMK <--
-
         viewModel.eventFlow
             .onEach { event ->
                 when (event) {
@@ -377,10 +354,6 @@ class ReaderActivity : BaseActivity() {
                 ContentOverlay(state = state)
 
                 AppBars(state = state)
-
-                // KMK -->
-                GarasuSharpeningOverlay()
-                // KMK <--
             }
 
             // KMK -->
@@ -553,65 +526,16 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onDestroy() {
         super.onDestroy()
-        // KMK -->
-        GarasuSharpener.stopReader()
-        // KMK <--
         viewModel.state.value.viewer?.destroy()
         config = null
         menuToggleToast?.cancel()
         readingModeToast?.cancel()
     }
 
-    // KMK -->
-    private var sharpeningJob: Job? = null
-
-    /** Garasu: has the AI sharpening ready [chapter] (downloaded or local) before it's read. */
-    private fun prepareSharpening(chapter: ReaderChapter?) {
-        sharpeningJob?.cancel()
-        if (chapter == null || !GarasuUpscaler.isEnabled()) {
-            GarasuSharpener.stopReader()
-            return
-        }
-        sharpeningJob = lifecycleScope.launch {
-            val loaded = chapter.stateFlow.filterIsInstance<ReaderChapter.State.Loaded>().first()
-            val chapterId = chapter.chapter.id
-            if (chapter.pageLoader?.isLocal != true || chapterId == null) {
-                // Chapters read online aren't sharpened
-                GarasuSharpener.stopReader()
-                return@launch
-            }
-            GarasuSharpener.prepareForReader(applicationContext, chapterId, loaded.pages, ::sharpenNextChapter)
-        }
-    }
-
-    /** Garasu: sharpens the next chapter in the background, when it's downloaded. */
-    private fun sharpenNextChapter() {
-        val manga = viewModel.manga ?: return
-        if (manga.source == MERGED_SOURCE_ID) return
-        val next = viewModel.state.value.viewerChapters?.nextChapter?.chapter ?: return
-        val source = Injekt.get<SourceManager>().get(manga.source) ?: return
-        val downloaded = Injekt.get<DownloadManager>().isChapterDownloaded(
-            next.name,
-            next.scanlator,
-            next.url,
-            manga.ogTitle,
-            manga.source,
-        )
-        if (downloaded) {
-            next.toDomainChapter()?.let { GarasuSharpener.enqueueDownloaded(manga, it, source) }
-        }
-    }
-    // KMK <--
-
     override fun onPause() {
         lifecycleScope.launchNonCancellable {
             viewModel.updateHistory()
         }
-
-        // KMK -->
-        // Garasu: nothing scrolls while the reader is away
-        GarasuSharpener.setScrolling(false)
-        // KMK <--
 
         // AM (DISCORD) -->
         updateDiscordRPC(exitingReader = true)

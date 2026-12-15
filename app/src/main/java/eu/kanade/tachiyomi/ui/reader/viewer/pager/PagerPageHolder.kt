@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
-import eu.kanade.tachiyomi.util.waifu2x.GarasuUpscaler
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -207,29 +206,22 @@ class PagerPageHolder(
                     }
                 }
             }
-            // KMK -->
-            val imageConfig = Config(
-                zoomDuration = viewer.config.doubleTapAnimDuration,
-                minimumScaleType = viewer.config.imageScaleType,
-                cropBorders = viewer.config.imageCropBorders,
-                zoomStartPosition = viewer.config.imageZoomType,
-                landscapeZoom = viewer.config.landscapeZoom,
-                disableZoomIn = viewer.config.disableZoomIn,
-                doubleTapZoom = viewer.config.doubleTapZoom,
-                landscapeZoomScaleType = viewer.config.landscapeZoomScaleType,
-            )
-            // Garasu: the sharpened page, if it was made ahead of time (nothing is made while reading)
-            val sharpened = if (!isAnimated && GarasuUpscaler.isEnabled()) {
-                GarasuUpscaler.cached(context, withIOContext { source.peek().readByteArray() })
-            } else {
-                null
-            }
-            // KMK <--
             withUIContext {
                 setImage(
-                    /* KMK --> */ sharpened ?: /* KMK <-- */ source,
-                    isAnimated /* KMK --> */ && sharpened == null, /* KMK <-- */
-                    /* KMK --> */ imageConfig, /* KMK <-- */
+                    source,
+                    isAnimated,
+                    Config(
+                        zoomDuration = viewer.config.doubleTapAnimDuration,
+                        minimumScaleType = viewer.config.imageScaleType,
+                        cropBorders = viewer.config.imageCropBorders,
+                        zoomStartPosition = viewer.config.imageZoomType,
+                        landscapeZoom = viewer.config.landscapeZoom,
+                        // KMK -->
+                        disableZoomIn = viewer.config.disableZoomIn,
+                        doubleTapZoom = viewer.config.doubleTapZoom,
+                        landscapeZoomScaleType = viewer.config.landscapeZoomScaleType,
+                        // KMK <--
+                    ),
                 )
                 if (!isAnimated) {
                     pageBackground = background
