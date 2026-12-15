@@ -171,6 +171,9 @@ class ReaderPreferences(
     /** Take only the brightness from the AI and keep the page's own colours. */
     val garasuUpscaleKeepColors: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_keep_colors", true)
+
+    /** Where Real-CUGAN runs: 0: GPU, 1: MediaTek NPU (experimental). */
+    val garasuUpscaleProcessor: Preference<Int> = preferenceStore.getInt("pref_garasu_upscale_processor", 0)
     // KMK <--
 
     // endregion

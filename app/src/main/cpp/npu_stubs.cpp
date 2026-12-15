@@ -1,6 +1,5 @@
-// Garasu: the upscaler runs on the GPU (Vulkan) only. Mihon Upscale's Qualcomm and MediaTek NPU
-// backends are left out; these stand-ins report them as unavailable.
-#include "litert_backend.h"
+// Garasu: Mihon Upscale's Qualcomm NPU backend is left out; this stand-in reports it as unavailable.
+// (The MediaTek NPU backend, litert_backend.cpp, is included.)
 #include "qnn_backend.h"
 
 namespace qnn_backend {
@@ -15,24 +14,3 @@ int process_rgba(const uint8_t *, int, int, int, uint8_t *, int,
 }
 void shutdown() {}
 } // namespace qnn_backend
-
-namespace litert_backend {
-bool initialize(const std::string &, const std::string &, const std::string &,
-                int, int, bool) {
-  return false;
-}
-std::string prepare(const std::string &, const std::string &,
-                    const std::string &, int, int) {
-  return "MediaTek NPU is not included in Garasu";
-}
-bool is_initialized() { return false; }
-bool is_npu_active() { return false; }
-std::string last_error() { return "MediaTek NPU is not included in Garasu"; }
-bool run_tile(const std::vector<float> &, std::vector<float> &) { return false; }
-int process_rgba(const uint8_t *, int, int, int, uint8_t *, int,
-                 periodic_texture_guard::Analysis &, std::atomic<int> *,
-                 const std::atomic<bool> *) {
-  return -1;
-}
-void shutdown() {}
-} // namespace litert_backend

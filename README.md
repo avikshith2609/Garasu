@@ -54,6 +54,10 @@ tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
 - *Reader settings → Custom filter → AI sharpening*: pages turn sharp a moment after they show, on the GPU. Real-CUGAN
   2x (conservative) doubles the resolution; Anime4K sharpens the lines at the same size. *Keep original colors*
   (on by default) takes only the brightness from the AI, so colours can't shift. Sharpened pages are cached.
+- *Processor* (Real-CUGAN, MediaTek devices on Android 12+): **GPU** (default) or **NPU (experimental)**, which runs
+  the model on MediaTek's AI processor through Google's LiteRT: cooler and lighter on the battery. The first page
+  takes a while, as the model is prepared for the device (kept afterwards). If the NPU can't run the whole model,
+  pages stay as they are and the setting says why.
 - Needs an arm64 device (the arm64-v8a or universal APK).
 
 Everything else is Komikku's: see its [feature list](https://github.com/komikku-app/komikku#features).
@@ -88,7 +92,8 @@ add these repository secrets: `SIGNING_KEY` (the keystore, base64), `ALIAS`, `KE
 - The ガ in the icon is from Noto Sans CJK JP (SIL Open Font License).
 - The AI sharpening is from [Mihon Upscale](https://github.com/HaoweiLi97/mihon_img_upscale) (Apache 2.0), with
   [ncnn](https://github.com/Tencent/ncnn) (BSD), [Real-CUGAN](https://github.com/bilibili/ailab/tree/main/Real-CUGAN)
-  (MIT) and [Anime4K](https://github.com/bloc97/Anime4K) (MIT): see `app/src/main/cpp/NOTICE.md`.
+  (MIT), [Anime4K](https://github.com/bloc97/Anime4K) (MIT) and, for the NPU,
+  [LiteRT](https://github.com/google-ai-edge/LiteRT) (Apache 2.0): see `app/src/main/cpp/NOTICE.md`.
 
 ### Disclaimer
 

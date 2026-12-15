@@ -384,4 +384,18 @@ if (garasuNcnnSdk.exists()) {
         }
     }
 }
+
+// The MediaTek NPU option runs on Google's LiteRT with MediaTek's NeuroPilot runtime. LiteRT loads the
+// NPU libraries from the app's native library folder, so they're extracted at install.
+android {
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+dependencies {
+    implementation("com.google.ai.edge.litert:litert:2.3.0")
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.3.0")
+}
 // KMK <--

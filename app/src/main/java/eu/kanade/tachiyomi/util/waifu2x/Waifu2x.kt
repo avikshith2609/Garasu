@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.util.waifu2x
 
 import android.content.Context
 import android.graphics.Bitmap
+import eu.kanade.tachiyomi.util.mediatek.MediaTekNpu
 import java.io.File
 
 // KMK -->
@@ -10,8 +11,8 @@ import java.io.File
  * Anime4K shaders keep a GL context on the thread that first runs them.
  *
  * The native image upscaler (src/main/cpp, from Mihon Upscale:
- * github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0). GPU (Vulkan) only, with two models:
- * Real-CUGAN 2x "conservative" and Anime4K line restore.
+ * github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0), with two models: Real-CUGAN 2x "conservative", on
+ * the GPU (Vulkan) or the MediaTek NPU ([MediaTekNpu]), and Anime4K line restore, on the GPU.
  *
  * The class and method names must stay as they are: the native code is bound to them by name.
  */
@@ -29,16 +30,29 @@ object Waifu2x {
     private const val REAL_CUGAN_CONSERVATIVE = 4
     private const val TILE_SIZE = 128
 
-    private enum class Loaded { None, RealCugan, Anime4K }
+    private enum class Loaded { None, RealCugan, RealCuganNpu, Anime4K }
+
+    private const val BACKEND_VULKAN = 0
+    private const val BACKEND_MEDIATEK_NPU = 2
+
+    /** Holds every page until a model is ready (nothing runs). */
+    private const val BACKEND_NONE = 3
 
     @Volatile private var loaded = Loaded.None
 
-    /** Loads Real-CUGAN 2x conservative (once). */
+    /**
+     * Loads Real-CUGAN 2x conservative (once), on the GPU or, with [useNpu], on the MediaTek NPU. The NPU
+     * is used only if it takes the whole model; otherwise this returns false (no switch to the GPU).
+     */
     @Synchronized
-    fun ensureRealCugan(context: Context): Boolean {
+    fun ensureRealCugan(context: Context, useNpu: Boolean = false): Boolean {
         if (!isAvailable) return false
-        if (loaded == Loaded.RealCugan) return true
+        val target = if (useNpu) Loaded.RealCuganNpu else Loaded.RealCugan
+        if (loaded == target) return true
+        // The NPU failed before: wait for a retry from the settings
+        if (useNpu && MediaTekNpu.lastError != null) return false
         val modelDir = extractAssets(context, "realcugan-models") ?: return false
+        // The GPU model also gives the native side the scale and the output handling the NPU path uses
         val ok = try {
             nativeInitRealCugan(
                 modelDir,
@@ -52,13 +66,21 @@ object Waifu2x {
         } catch (_: Throwable) {
             false
         }
-        if (ok) {
-            nativeUpdatePerformanceConfig(0, TILE_SIZE)
-            loaded = Loaded.RealCugan
-        } else {
+        if (!ok) {
             loaded = Loaded.None
+            return false
         }
-        return ok
+        nativeUpdatePerformanceConfig(0, TILE_SIZE)
+        if (!useNpu) {
+            nativeSetProcessingBackend(BACKEND_VULKAN)
+            loaded = Loaded.RealCugan
+            return true
+        }
+        nativeSetProcessingBackend(BACKEND_NONE)
+        val npuReady = MediaTekNpu.initialize(context, MediaTekNpu.REAL_CUGAN_MODEL)
+        nativeSetProcessingBackend(if (npuReady) BACKEND_MEDIATEK_NPU else BACKEND_NONE)
+        loaded = if (npuReady) Loaded.RealCuganNpu else Loaded.None
+        return npuReady
     }
 
     /** Loads Anime4K's line restore (same size, sharper lines) (once). */
@@ -83,7 +105,7 @@ object Waifu2x {
 
     /** Upscales [input] (2x) with Real-CUGAN. Returns null on failure. */
     fun processRealCugan(input: Bitmap): Bitmap? {
-        if (loaded != Loaded.RealCugan || input.isRecycled) return null
+        if ((loaded != Loaded.RealCugan && loaded != Loaded.RealCuganNpu) || input.isRecycled) return null
         val argb = input.toArgb() ?: return null
         return try {
             nativeClearAbortProcessing()
@@ -172,6 +194,7 @@ object Waifu2x {
     private external fun nativeInitAnime4K(shaders: Array<String>, names: Array<String>): Boolean
     private external fun nativeProcessAnime4K(input: Bitmap): Bitmap?
     private external fun nativeAbortProcessing()
+    private external fun nativeSetProcessingBackend(backend: Int)
     private external fun nativeClearAbortProcessing()
 }
 // KMK <--

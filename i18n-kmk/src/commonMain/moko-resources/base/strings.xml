@@ -286,6 +286,13 @@
     <string name="garasu_upscale_model">Model</string>
     <string name="garasu_upscale_model_real_cugan">Real-CUGAN 2x</string>
     <string name="garasu_upscale_model_anime4k">Anime4K (lines only)</string>
+    <string name="garasu_upscale_processor">Processor</string>
+    <string name="garasu_upscale_processor_gpu">GPU</string>
+    <string name="garasu_upscale_processor_npu">NPU (experimental)</string>
+    <string name="garasu_upscale_npu_summary">Runs on the MediaTek NPU: cooler and lighter on the battery than the GPU. The first page takes a while, as the model is prepared for this device. If the NPU can\'t run it, pages stay as they are.</string>
+    <string name="garasu_upscale_npu_failed">The NPU couldn\'t run the model (%1$s). Pages stay as they are; switch to GPU or try again.</string>
+    <string name="garasu_upscale_npu_no_model">This build doesn\'t include the NPU model. Use GPU for now.</string>
+    <string name="garasu_upscale_npu_retry">Try the NPU again</string>
     <string name="garasu_upscale_keep_colors">Keep original colors</string>
     <string name="garasu_upscale_summary">Pages show at once and turn sharp a moment later. Sharpened pages are kept, so each one is made only once. Real-CUGAN doubles the resolution; Anime4K sharpens the lines at the same size.</string>
     <string name="garasu_upscale_unsupported">AI sharpening needs a 64-bit ARM (arm64) device, with the arm64 or universal APK.</string>

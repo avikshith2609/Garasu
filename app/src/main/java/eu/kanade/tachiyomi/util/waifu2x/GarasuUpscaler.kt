@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.mediatek.MediaTekNpu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.ensureActive
@@ -33,6 +34,9 @@ object GarasuUpscaler {
 
     const val MODEL_REAL_CUGAN = 0
     const val MODEL_ANIME4K = 1
+
+    const val PROCESSOR_GPU = 0
+    const val PROCESSOR_NPU = 1
 
     /** Larger pages are already sharp enough, and would take too long and too much memory. */
     private const val MAX_INPUT_PIXELS = 12_000_000L
@@ -64,8 +68,12 @@ object GarasuUpscaler {
         if (!isEnabled()) return null
         val model = preferences.garasuUpscaleModel.get()
         val keepColors = preferences.garasuUpscaleKeepColors.get()
+        // The NPU runs Real-CUGAN only, on MediaTek devices
+        val useNpu = model == MODEL_REAL_CUGAN &&
+            preferences.garasuUpscaleProcessor.get() == PROCESSOR_NPU &&
+            MediaTekNpu.isDeviceSupported()
         val dir = cacheDir(context)
-        val file = File(dir, cacheKey(imageBytes, model, keepColors))
+        val file = File(dir, cacheKey(imageBytes, model, keepColors, useNpu))
 
         val made = if (file.exists()) {
             file
@@ -74,7 +82,7 @@ object GarasuUpscaler {
                 // Made while this one was waiting
                 if (file.exists()) return@withContext file
                 ensureActive()
-                make(context, imageBytes, model, keepColors, file)
+                make(context, imageBytes, model, keepColors, useNpu, file)
             }
         } ?: return null
 
@@ -91,7 +99,15 @@ object GarasuUpscaler {
         cacheDir(context).listFiles()?.forEach { it.delete() }
     }
 
-    private fun make(context: Context, imageBytes: ByteArray, model: Int, keepColors: Boolean, file: File): File? {
+    @Suppress("LongParameterList")
+    private fun make(
+        context: Context,
+        imageBytes: ByteArray,
+        model: Int,
+        keepColors: Boolean,
+        useNpu: Boolean,
+        file: File,
+    ): File? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, bounds)
         val inputPixels = bounds.outWidth.toLong() * bounds.outHeight
@@ -100,7 +116,11 @@ object GarasuUpscaler {
             return null
         }
 
-        val ready = if (model == MODEL_ANIME4K) Waifu2x.ensureAnime4K(context) else Waifu2x.ensureRealCugan(context)
+        val ready = if (model == MODEL_ANIME4K) {
+            Waifu2x.ensureAnime4K(context)
+        } else {
+            Waifu2x.ensureRealCugan(context, useNpu)
+        }
         if (!ready) return null
 
         var original: Bitmap? = null
@@ -190,10 +210,10 @@ object GarasuUpscaler {
 
     private fun cacheDir(context: Context): File = File(context.cacheDir, "garasu_upscaled").apply { mkdirs() }
 
-    private fun cacheKey(imageBytes: ByteArray, model: Int, keepColors: Boolean): String {
+    private fun cacheKey(imageBytes: ByteArray, model: Int, keepColors: Boolean, npu: Boolean): String {
         val digest = MessageDigest.getInstance("MD5").digest(imageBytes)
         val hash = digest.joinToString("") { "%02x".format(it) }
-        return "$hash-m$model-c${if (keepColors) 1 else 0}-v$CACHE_VERSION"
+        return "$hash-m$model-c${if (keepColors) 1 else 0}-p${if (npu) 1 else 0}-v$CACHE_VERSION"
     }
 
     /** Keeps the cache under its limit, the pages seen longest ago going first. */

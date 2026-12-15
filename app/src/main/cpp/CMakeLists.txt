@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.18)
 project(waifu2x-jni)
 
-# Garasu: the image upscaler from Mihon Upscale (github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0),
-# GPU (Vulkan, through ncnn) only. Its Qualcomm and MediaTek NPU backends are replaced by npu_stubs.cpp.
+# Garasu: the image upscaler from Mihon Upscale (github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0):
+# GPU (Vulkan, through ncnn) and MediaTek NPU (LiteRT). Its Qualcomm NPU backend is replaced by npu_stubs.cpp.
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -70,6 +70,7 @@ set(WAIFU2X_SOURCES
     waifu2x.cpp
     anime4k.cpp
     npu_stubs.cpp
+    litert_backend.cpp
     waifu2x_jni.cpp
 )
 
@@ -80,6 +81,7 @@ add_dependencies(waifu2x-jni waifu2x-fused-shaders)
 # Include directories
 target_include_directories(waifu2x-jni PRIVATE
     ${CMAKE_SOURCE_DIR}
+    "${CMAKE_SOURCE_DIR}/../../../../third_party/litert-c-2.2.0/include"
     ${GENERATED_SHADER_DIR}
 )
 
