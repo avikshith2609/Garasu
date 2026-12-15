@@ -21,8 +21,8 @@ class UiPreferences(
     val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
         "pref_app_theme",
         // KMK -->
-        // Garasu: a blue accent on the neutral glass, like iOS, rather than the wallpaper's colours
-        AppTheme.DEFAULT,
+        // Garasu: its own theme (black, white, greys, brownish slate), rather than the wallpaper's colours
+        AppTheme.GARASU,
         // KMK <--
     )
 
@@ -33,7 +33,10 @@ class UiPreferences(
 
     val customThemeStyle: Preference<PaletteStyle> = preferenceStore.getEnum("pref_custom_theme_style_key", PaletteStyle.Fidelity)
 
-    val themeCoverBased: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_cover_based_key", true)
+    // KMK -->
+    // Garasu: off by default, so manga pages and the reader keep Garasu's colours
+    val themeCoverBased: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_cover_based_key", false)
+    // KMK <--
 
     val themeCoverBasedStyle: Preference<PaletteStyle> = preferenceStore.getEnum("pref_theme_cover_based_style_key", PaletteStyle.Vibrant)
 

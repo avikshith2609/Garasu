@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash">#1E242C</color><!-- Garasu: the app icon's dark slate -->
+    <color name="splash">#121212</color><!-- Garasu: near-black, under the glass icon -->
 
     <color name="cover_placeholder">#4F888888</color>
 

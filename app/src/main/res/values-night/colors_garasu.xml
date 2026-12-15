@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Garasu theme (dark): black, white, greys and a brownish slate accent. Same as GarasuColorScheme. -->
+    <color name="garasu_primary">#FFC8BBAE</color>
+    <color name="garasu_onPrimary">#FF2E2620</color>
+    <color name="garasu_primaryContainer">#FF4A4037</color>
+    <color name="garasu_onPrimaryContainer">#FFEDE3D9</color>
+    <color name="garasu_secondary">#FFC8BBAE</color>
+    <color name="garasu_onSecondary">#FF2E2620</color>
+    <color name="garasu_secondaryContainer">#FF3B3631</color>
+    <color name="garasu_onSecondaryContainer">#FFEDE3D9</color>
+    <color name="garasu_tertiary">#FFA9A39D</color>
+    <color name="garasu_onTertiary">#FF2A2622</color>
+    <color name="garasu_tertiaryContainer">#FF45403B</color>
+    <color name="garasu_onTertiaryContainer">#FFE6E0DA</color>
+    <color name="garasu_error">#FFFFB4AB</color>
+    <color name="garasu_onError">#FF690005</color>
+    <color name="garasu_errorContainer">#FF93000A</color>
+    <color name="garasu_onErrorContainer">#FFFFDAD6</color>
+    <color name="garasu_background">#FF0E0E0E</color>
+    <color name="garasu_onBackground">#FFE9E9E9</color>
+    <color name="garasu_surface">#FF0E0E0E</color>
+    <color name="garasu_onSurface">#FFE9E9E9</color>
+    <color name="garasu_surfaceVariant">#FF2C2C2C</color>
+    <color name="garasu_onSurfaceVariant">#FFA8A8A8</color>
+    <color name="garasu_outline">#FF767676</color>
+    <color name="garasu_outlineVariant">#FF3A3A3A</color>
+    <color name="garasu_inverseSurface">#FFE9E9E9</color>
+    <color name="garasu_inverseOnSurface">#FF1C1C1C</color>
+    <color name="garasu_inversePrimary">#FF6B5E53</color>
+    <color name="garasu_surfaceDim">#FF0E0E0E</color>
+    <color name="garasu_surfaceBright">#FF323232</color>
+    <color name="garasu_surfaceContainerLowest">#FF0A0A0A</color>
+    <color name="garasu_surfaceContainerLow">#FF141414</color>
+    <color name="garasu_surfaceContainer">#FF1A1A1A</color>
+    <color name="garasu_surfaceContainerHigh">#FF222222</color>
+    <color name="garasu_surfaceContainerHighest">#FF2C2C2C</color>
+</resources>

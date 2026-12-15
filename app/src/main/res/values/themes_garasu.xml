@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Garasu theme, for the parts drawn with views (Compose uses GarasuColorScheme) -->
+    <style name="Theme.Tachiyomi.Garasu">
+        <item name="colorPrimary">@color/garasu_primary</item>
+        <item name="colorOnPrimary">@color/garasu_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/garasu_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/garasu_onPrimaryContainer</item>
+        <item name="colorSecondary">@color/garasu_secondary</item>
+        <item name="colorOnSecondary">@color/garasu_onSecondary</item>
+        <item name="colorSecondaryContainer">@color/garasu_secondaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/garasu_onSecondaryContainer</item>
+        <item name="colorTertiary">@color/garasu_tertiary</item>
+        <item name="colorOnTertiary">@color/garasu_onTertiary</item>
+        <item name="colorTertiaryContainer">@color/garasu_tertiaryContainer</item>
+        <item name="colorOnTertiaryContainer">@color/garasu_onTertiaryContainer</item>
+        <item name="colorError">@color/garasu_error</item>
+        <item name="colorOnError">@color/garasu_onError</item>
+        <item name="colorErrorContainer">@color/garasu_errorContainer</item>
+        <item name="colorOnErrorContainer">@color/garasu_onErrorContainer</item>
+        <item name="android:colorBackground">@color/garasu_background</item>
+        <item name="colorOnBackground">@color/garasu_onBackground</item>
+        <item name="colorSurface">@color/garasu_surface</item>
+        <item name="colorOnSurface">@color/garasu_onSurface</item>
+        <item name="colorSurfaceVariant">@color/garasu_surfaceVariant</item>
+        <item name="colorOnSurfaceVariant">@color/garasu_onSurfaceVariant</item>
+        <item name="colorOutline">@color/garasu_outline</item>
+        <item name="colorOutlineVariant">@color/garasu_outlineVariant</item>
+        <item name="colorSurfaceInverse">@color/garasu_inverseSurface</item>
+        <item name="colorOnSurfaceInverse">@color/garasu_inverseOnSurface</item>
+        <item name="colorPrimaryInverse">@color/garasu_inversePrimary</item>
+        <item name="colorSurfaceDim">@color/garasu_surfaceDim</item>
+        <item name="colorSurfaceBright">@color/garasu_surfaceBright</item>
+        <item name="colorSurfaceContainerLowest">@color/garasu_surfaceContainerLowest</item>
+        <item name="colorSurfaceContainerLow">@color/garasu_surfaceContainerLow</item>
+        <item name="colorSurfaceContainer">@color/garasu_surfaceContainer</item>
+        <item name="colorSurfaceContainerHigh">@color/garasu_surfaceContainerHigh</item>
+        <item name="colorSurfaceContainerHighest">@color/garasu_surfaceContainerHighest</item>
+    </style>
+</resources>

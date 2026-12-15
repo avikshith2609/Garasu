@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.DynamicMaterialExpressiveTheme
@@ -22,6 +23,7 @@ import eu.kanade.presentation.theme.colorscheme.CloudflareColorScheme
 import eu.kanade.presentation.theme.colorscheme.CottoncandyColorScheme
 import eu.kanade.presentation.theme.colorscheme.CustomColorScheme
 import eu.kanade.presentation.theme.colorscheme.DoomColorScheme
+import eu.kanade.presentation.theme.colorscheme.GarasuColorScheme
 import eu.kanade.presentation.theme.colorscheme.GreenAppleColorScheme
 import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
 import eu.kanade.presentation.theme.colorscheme.MatrixColorScheme
@@ -148,49 +150,51 @@ private fun ColorScheme.toGlass(): ColorScheme {
     return if (dark) {
         val amoled = background.luminance() < 0.001f
         copy(
-            background = if (amoled) Color.Black else Color(0xFF0E0F11),
-            onBackground = Color(0xFFE9E9EB),
-            surface = if (amoled) Color.Black else Color(0xFF0E0F11),
-            onSurface = Color(0xFFE9E9EB),
-            surfaceVariant = Color(0xFF2B2C30),
-            onSurfaceVariant = Color(0xFFA6A7AC),
-            surfaceTint = Color(0xFF8E8E93),
-            inverseSurface = Color(0xFFE9E9EB),
-            inverseOnSurface = Color(0xFF1C1C1E),
-            surfaceDim = Color(0xFF0E0F11),
-            surfaceBright = Color(0xFF323337),
-            surfaceContainerLowest = if (amoled) Color.Black else Color(0xFF0A0B0C),
-            surfaceContainerLow = if (amoled) Color(0xFF0C0C0D) else Color(0xFF141517),
-            surfaceContainer = if (amoled) Color(0xFF121214) else Color(0xFF1A1B1E),
-            surfaceContainerHigh = if (amoled) Color(0xFF1A1A1C) else Color(0xFF222326),
-            surfaceContainerHighest = if (amoled) Color(0xFF242427) else Color(0xFF2B2C30),
-            secondaryContainer = Color(0xFF38393E),
-            onSecondaryContainer = Color(0xFFF2F2F4),
-            outline = Color(0xFF75767B),
-            outlineVariant = Color(0xFF3A3B3F),
+            background = if (amoled) Color.Black else Color(0xFF0E0E0E),
+            onBackground = Color(0xFFE9E9E9),
+            surface = if (amoled) Color.Black else Color(0xFF0E0E0E),
+            onSurface = Color(0xFFE9E9E9),
+            surfaceVariant = Color(0xFF2C2C2C),
+            onSurfaceVariant = Color(0xFFA8A8A8),
+            surfaceTint = Color(0xFF8E8E8E),
+            inverseSurface = Color(0xFFE9E9E9),
+            inverseOnSurface = Color(0xFF1C1C1C),
+            surfaceDim = Color(0xFF0E0E0E),
+            surfaceBright = Color(0xFF323232),
+            surfaceContainerLowest = if (amoled) Color.Black else Color(0xFF0A0A0A),
+            surfaceContainerLow = if (amoled) Color(0xFF0C0C0C) else Color(0xFF141414),
+            surfaceContainer = if (amoled) Color(0xFF121212) else Color(0xFF1A1A1A),
+            surfaceContainerHigh = if (amoled) Color(0xFF1A1A1A) else Color(0xFF222222),
+            surfaceContainerHighest = if (amoled) Color(0xFF242424) else Color(0xFF2C2C2C),
+            // Selected tabs, chips and tonal buttons: grey glass with a hint of the accent
+            secondaryContainer = lerp(Color(0xFF383838), primary, 0.14f),
+            onSecondaryContainer = Color(0xFFF2F2F2),
+            outline = Color(0xFF767676),
+            outlineVariant = Color(0xFF3A3A3A),
         )
     } else {
         copy(
-            background = Color(0xFFF4F4F7),
-            onBackground = Color(0xFF1C1C1E),
-            surface = Color(0xFFF4F4F7),
-            onSurface = Color(0xFF1C1C1E),
-            surfaceVariant = Color(0xFFE3E3E8),
-            onSurfaceVariant = Color(0xFF5D5E63),
-            surfaceTint = Color(0xFF8E8E93),
-            inverseSurface = Color(0xFF2C2C2E),
-            inverseOnSurface = Color(0xFFF2F2F7),
-            surfaceDim = Color(0xFFDADADF),
+            background = Color(0xFFF5F5F5),
+            onBackground = Color(0xFF1C1C1C),
+            surface = Color(0xFFF5F5F5),
+            onSurface = Color(0xFF1C1C1C),
+            surfaceVariant = Color(0xFFE4E4E4),
+            onSurfaceVariant = Color(0xFF5E5E5E),
+            surfaceTint = Color(0xFF8E8E8E),
+            inverseSurface = Color(0xFF2C2C2C),
+            inverseOnSurface = Color(0xFFF2F2F2),
+            surfaceDim = Color(0xFFDBDBDB),
             surfaceBright = Color(0xFFFFFFFF),
             surfaceContainerLowest = Color(0xFFFFFFFF),
-            surfaceContainerLow = Color(0xFFF8F8FA),
-            surfaceContainer = Color(0xFFEFEFF3),
-            surfaceContainerHigh = Color(0xFFE9E9EE),
-            surfaceContainerHighest = Color(0xFFE3E3E8),
-            secondaryContainer = Color(0xFFE1E1E6),
-            onSecondaryContainer = Color(0xFF1C1C1E),
-            outline = Color(0xFF8E8E93),
-            outlineVariant = Color(0xFFC9C9CE),
+            surfaceContainerLow = Color(0xFFF8F8F8),
+            surfaceContainer = Color(0xFFEFEFEF),
+            surfaceContainerHigh = Color(0xFFE9E9E9),
+            surfaceContainerHighest = Color(0xFFE4E4E4),
+            // Selected tabs, chips and tonal buttons: grey glass with a hint of the accent
+            secondaryContainer = lerp(Color(0xFFE2E2E2), primary, 0.10f),
+            onSecondaryContainer = Color(0xFF1C1C1C),
+            outline = Color(0xFF8E8E8E),
+            outlineVariant = Color(0xFFC9C9C9),
         )
     }
 }
@@ -227,6 +231,9 @@ private fun getThemeColorScheme(
 }
 
 private val colorSchemes: Map<AppTheme, BaseColorScheme> = mapOf(
+    // KMK -->
+    AppTheme.GARASU to GarasuColorScheme,
+    // KMK <--
     AppTheme.DEFAULT to TachiyomiColorScheme,
     AppTheme.CATPPUCCIN to CatppuccinColorScheme,
     AppTheme.GREEN_APPLE to GreenAppleColorScheme,

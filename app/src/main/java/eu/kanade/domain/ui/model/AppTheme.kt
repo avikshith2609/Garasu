@@ -5,6 +5,10 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 
 enum class AppTheme(val titleRes: StringResource?) {
+    // KMK -->
+    // Garasu's own: black, white, greys and a brownish slate accent
+    GARASU(KMR.strings.theme_garasu),
+    // KMK <--
     DEFAULT(MR.strings.label_default),
     MONET(MR.strings.theme_monet),
 
