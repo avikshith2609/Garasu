@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -57,15 +55,14 @@ object GlassSliderDefaults {
         )
     }
 
+    /** The track, filled up to [fraction] (0..1) of its length. */
     @Composable
-    fun Track(sliderState: SliderState) {
+    fun Track(fraction: Float) {
         val dark = GlassDefaults.isDarkTheme()
         val active = if (dark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.72f)
         val inactive = if (dark) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.16f)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val start = sliderState.valueRange.start
-        val end = sliderState.valueRange.endInclusive
-        val fraction = if (end > start) ((sliderState.value - start) / (end - start)).coerceIn(0f, 1f) else 0f
+        val filled = fraction.coerceIn(0f, 1f)
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -73,7 +70,7 @@ object GlassSliderDefaults {
         ) {
             val radius = CornerRadius(size.height / 2f)
             drawRoundRect(color = inactive, cornerRadius = radius)
-            val activeWidth = size.width * fraction
+            val activeWidth = size.width * filled
             if (activeWidth > 0f) {
                 drawRoundRect(
                     color = active,

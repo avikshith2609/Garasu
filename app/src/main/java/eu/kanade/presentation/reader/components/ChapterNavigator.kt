@@ -181,7 +181,7 @@ fun ChapterNavigator(
                             // KMK -->
                             // Garasu: a neutral track and a white knob, easy to see over any page
                             thumb = { GlassSliderDefaults.Thumb(interactionSource) },
-                            track = { GlassSliderDefaults.Track(it) },
+                            track = { state -> GlassSliderDefaults.Track(fraction = (state.value - 1f) / (totalPages - 1).coerceAtLeast(1)) },
                             // KMK <--
                         )
 
@@ -334,7 +334,7 @@ fun ChapterNavigatorVert(
                     interactionSource = interactionSource,
                     // KMK -->
                     thumb = { GlassSliderDefaults.Thumb(interactionSource) },
-                    track = { GlassSliderDefaults.Track(it) },
+                    track = { state -> GlassSliderDefaults.Track(fraction = (state.value - 1f) / (totalPages - 1).coerceAtLeast(1)) },
                     // KMK <--
                 )
 
