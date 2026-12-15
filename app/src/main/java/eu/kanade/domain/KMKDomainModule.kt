@@ -19,6 +19,7 @@ import uy.kohesive.injekt.api.InjektRegistrar
 import uy.kohesive.injekt.api.addFactory
 import uy.kohesive.injekt.api.addSingletonFactory
 import uy.kohesive.injekt.api.get
+import tachiyomi.domain.history.interactor.GetReadingActivity
 
 class KMKDomainModule : InjektModule {
 
@@ -32,6 +33,9 @@ class KMKDomainModule : InjektModule {
         addFactory { GetLibraryUpdateErrorMessages(get()) }
         addFactory { DeleteLibraryUpdateErrorMessages(get()) }
         addFactory { InsertLibraryUpdateErrorMessages(get()) }
+
+        // Garasu
+        addFactory { GetReadingActivity(get()) }
 
         addSingletonFactory<LibraryUpdateErrorRepository> { LibraryUpdateErrorRepositoryImpl(get()) }
         addFactory { GetLibraryUpdateErrors(get()) }

@@ -37,6 +37,10 @@ import eu.kanade.presentation.theme.colorscheme.YinYangColorScheme
 import eu.kanade.presentation.theme.colorscheme.YotsubaColorScheme
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import tachiyomi.presentation.core.glass.LocalGlassEnabled
+import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
 fun TachiyomiTheme(
@@ -103,9 +107,21 @@ private fun BaseTachiyomiTheme(
                 isAmoled = isAmoled,
             )
         },
-        content = content,
+        // KMK -->
+        content = { ProvideLiquidGlass(content) },
+        // KMK <--
     )
 }
+
+// KMK -->
+/** Garasu's Liquid Glass setting, for all glass under it. */
+@Composable
+private fun ProvideLiquidGlass(content: @Composable () -> Unit) {
+    val preference = remember { Injekt.get<UiPreferences>().garasuLiquidGlass }
+    val enabled by preference.collectAsState()
+    CompositionLocalProvider(LocalGlassEnabled provides enabled, content = content)
+}
+// KMK <--
 
 private fun getThemeColorScheme(
     context: Context,

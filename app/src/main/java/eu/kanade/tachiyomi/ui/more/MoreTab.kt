@@ -44,6 +44,9 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import eu.kanade.presentation.more.GarasuMoreScreen
+import eu.kanade.tachiyomi.ui.download.DownloadsTab
+import eu.kanade.tachiyomi.ui.stats.InsightsScreen
 
 data object MoreTab : Tab {
     @Suppress("unused")
@@ -71,31 +74,29 @@ data object MoreTab : Tab {
         val navigator = LocalNavigator.currentOrThrow
         val screenModel = rememberScreenModel { MoreScreenModel() }
         val downloadQueueState by screenModel.downloadQueueState.collectAsState()
-        MoreScreen(
+        // KMK -->
+        // Garasu: Tachimanga's More, with the settings categories in it
+        val tabNavigator = LocalTabNavigator.current
+        GarasuMoreScreen(
             downloadQueueStateProvider = { downloadQueueState },
             downloadedOnly = screenModel.downloadedOnly,
             onDownloadedOnlyChange = { screenModel.downloadedOnly = it },
             incognitoMode = screenModel.incognitoMode,
             onIncognitoModeChange = { screenModel.incognitoMode = it },
-            // SY -->
             showNavUpdates = screenModel.showNavUpdates,
             showNavHistory = screenModel.showNavHistory,
-            // SY <--
-            onClickDownloadQueue = { navigator.push(DownloadQueueScreen) },
+            onClickSettings = { destination ->
+                navigator.push(if (destination != null) SettingsScreen(destination) else SettingsScreen())
+            },
+            onClickInsights = { navigator.push(InsightsScreen()) },
+            onClickDownloads = { tabNavigator.current = DownloadsTab },
             onClickCategories = { navigator.push(CategoryScreen()) },
             onClickStats = { navigator.push(StatsScreen()) },
-            onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
-            onClickSettings = { navigator.push(SettingsScreen()) },
-            onClickAbout = { navigator.push(SettingsScreen(SettingsScreen.Destination.About)) },
-            // SY -->
-            onClickBatchAdd = { navigator.push(BatchAddScreen()) },
+            onClickLibraryUpdateErrors = { navigator.push(LibraryUpdateErrorScreen()) },
             onClickUpdates = { navigator.push(UpdatesTab) },
             onClickHistory = { navigator.push(HistoryTab) },
-            // SY <--
-            // KMK -->
-            onClickLibraryUpdateErrors = { navigator.push(LibraryUpdateErrorScreen()) },
-            // KMK <--
         )
+        // KMK <--
 
         // AM (DISCORD) -->
         LaunchedEffect(Unit) {

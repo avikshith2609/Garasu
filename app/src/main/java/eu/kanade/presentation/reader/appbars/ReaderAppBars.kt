@@ -24,11 +24,14 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.reader.components.ChapterNavigator
@@ -38,6 +41,8 @@ import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import kotlinx.collections.immutable.ImmutableSet
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.glass
 
 private val readerBarsSlideAnimationSpec = tween<IntOffset>(200)
 private val readerBarsFadeAnimationSpec = tween<Float>(150)
@@ -126,9 +131,9 @@ fun ReaderAppBars(
             Column {
                 // SY <--
                 ReaderTopBar(
-                    modifier = Modifier
-                        .background(backgroundColor)
-                        .clickable(onClick = onClickTopAppBar),
+                    // KMK -->
+                    onClickTitle = onClickTopAppBar,
+                    // KMK <--
                     mangaTitle = mangaTitle,
                     chapterTitle = chapterTitle,
                     navigateUp = navigateUp,
@@ -142,9 +147,16 @@ fun ReaderAppBars(
                 )
                 // SY -->
                 ExhUtils(
+                    // KMK -->
+                    // Garasu: a glass panel under the floating top bar
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .glass(style = GlassDefaults.chrome(), cornerRadius = 22.dp)
+                        .clip(RoundedCornerShape(22.dp)),
+                    // KMK <--
                     isVisible = isExhToolsVisible,
                     onSetExhUtilsVisibility = onSetExhUtilsVisibility,
-                    backgroundColor = backgroundColor,
+                    backgroundColor = /* KMK --> */ Color.Transparent, /* KMK <-- */
                     isAutoScroll = isAutoScroll,
                     isAutoScrollEnabled = isAutoScrollEnabled,
                     onToggleAutoscroll = onToggleAutoscroll,
@@ -268,11 +280,16 @@ fun ReaderAppBars(
                     )
                 }
                 ReaderBottomBar(
+                    // KMK -->
+                    // Garasu: the reader's buttons float on a capsule of glass
                     modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                         .fillMaxWidth()
-                        .background(backgroundColor)
-                        .padding(horizontal = MaterialTheme.padding.small)
-                        .windowInsetsPadding(WindowInsets.navigationBars),
+                        .glass(style = GlassDefaults.chrome(), cornerRadius = 28.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .padding(horizontal = MaterialTheme.padding.small),
+                    // KMK <--
                     readingMode = readingMode,
                     onClickReadingMode = onClickReadingMode,
                     orientation = orientation,

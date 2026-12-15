@@ -18,6 +18,7 @@
 
 package tachiyomi.presentation.core.components.material
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.MutableWindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +39,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -53,6 +56,12 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMapNotNull
 import androidx.compose.ui.util.fastMaxBy
+import tachiyomi.presentation.core.glass.LayerBackdrop
+import tachiyomi.presentation.core.glass.LocalFloatingBarInset
+import tachiyomi.presentation.core.glass.LocalFloatingRailInset
+import tachiyomi.presentation.core.glass.LocalGlassBackdrop
+import tachiyomi.presentation.core.glass.glassSource
+import tachiyomi.presentation.core.glass.rememberLayerBackdrop
 import kotlin.math.max
 
 /**
@@ -79,6 +88,11 @@ import kotlin.math.max
  * * Fixes for fab and snackbar horizontal placements when [contentWindowInsets] is used
  * * Handle consumed window insets
  * * Add startBar slot for Navigation Rail
+ *
+ * Garasu changes:
+ * * Record the content as the Liquid Glass backdrop of the bars, the snackbar and the FAB
+ * * Keep the content, the FAB and the snackbar clear of a floating bar over the screen
+ *   ([LocalFloatingBarInset])
  *
  * @param modifier the [Modifier] to be applied to this scaffold
  * @param topBar top app bar of the screen, typically a [SmallTopAppBar]
@@ -121,6 +135,11 @@ fun Scaffold(
 ) {
     // Tachiyomi: Handle consumed window insets
     val remainingWindowInsets = remember { MutableWindowInsets() }
+    // KMK -->
+    val backdrop = rememberLayerBackdrop()
+    val floatingBarInset = LocalFloatingBarInset.current
+    val floatingRailInset = LocalFloatingRailInset.current
+    // KMK <--
     androidx.compose.material3.Surface(
         modifier = Modifier
             .nestedScroll(topBarScrollBehavior.nestedScrollConnection)
@@ -142,6 +161,11 @@ fun Scaffold(
             snackbar = snackbarHost,
             contentWindowInsets = remainingWindowInsets,
             fab = floatingActionButton,
+            // KMK -->
+            backdrop = backdrop,
+            floatingBarInset = floatingBarInset,
+            floatingRailInset = floatingRailInset,
+            // KMK <--
         )
     }
 }
@@ -168,7 +192,27 @@ private fun ScaffoldLayout(
     fab: @Composable () -> Unit,
     contentWindowInsets: WindowInsets,
     bottomBar: @Composable () -> Unit,
+    // KMK -->
+    backdrop: LayerBackdrop,
+    floatingBarInset: Dp,
+    floatingRailInset: Dp,
+    // KMK <--
 ) {
+    // KMK -->
+    // The bars, the snackbar and the FAB show the content through Liquid Glass
+    val glassTopBar: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = topBar)
+    }
+    val glassBottomBar: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = bottomBar)
+    }
+    val glassSnackbar: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = snackbar)
+    }
+    val glassFab: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = fab)
+    }
+    // KMK <--
     SubcomposeLayout { constraints ->
         val layoutWidth = constraints.maxWidth
         val layoutHeight = constraints.maxHeight
@@ -184,6 +228,10 @@ private fun ScaffoldLayout(
             val leftInset = contentWindowInsets.getLeft(this@SubcomposeLayout, layoutDirection)
             val rightInset = contentWindowInsets.getRight(this@SubcomposeLayout, layoutDirection)
             val bottomInset = contentWindowInsets.getBottom(this@SubcomposeLayout)
+            // KMK -->
+            val floatingInset = floatingBarInset.roundToPx()
+            val railInset = floatingRailInset.roundToPx()
+            // KMK <--
 
             // Tachiyomi: Add startBar slot for Navigation Rail
             val startBarPlaceables = subcompose(ScaffoldLayoutContent.StartBar, startBar).fastMap {
@@ -194,13 +242,13 @@ private fun ScaffoldLayout(
             // Tachiyomi: layoutWidth after horizontal insets
             val insetLayoutWidth = layoutWidth - leftInset - rightInset - startBarWidth
 
-            val topBarPlaceables = subcompose(ScaffoldLayoutContent.TopBar, topBar).fastMap {
+            val topBarPlaceables = subcompose(ScaffoldLayoutContent.TopBar, /* KMK --> */ glassTopBar /* KMK <-- */).fastMap {
                 it.measure(topBarConstraints)
             }
 
             val topBarHeight = topBarPlaceables.fastMaxBy { it.height }?.height ?: 0
 
-            val snackbarPlaceables = subcompose(ScaffoldLayoutContent.Snackbar, snackbar).fastMap {
+            val snackbarPlaceables = subcompose(ScaffoldLayoutContent.Snackbar, /* KMK --> */ glassSnackbar /* KMK <-- */).fastMap {
                 it.measure(looseConstraints)
             }
 
@@ -215,10 +263,10 @@ private fun ScaffoldLayout(
             }
 
             val fabPlaceables =
-                subcompose(ScaffoldLayoutContent.Fab, fab).fastMapNotNull { measurable ->
+                subcompose(ScaffoldLayoutContent.Fab, /* KMK --> */ glassFab /* KMK <-- */).fastMapNotNull { measurable ->
                     measurable
                         // KMK -->
-                        .measure(looseConstraints.offset(-leftInset - rightInset, -bottomInset))
+                        .measure(looseConstraints.offset(-leftInset - rightInset, -bottomInset - floatingInset))
                         .takeIf { it.height != 0 && it.width != 0 }
                     // KMK <--
                 }
@@ -243,9 +291,9 @@ private fun ScaffoldLayout(
                     FabPosition.End,
                     -> {
                         if (layoutDirection == LayoutDirection.Ltr) {
-                            layoutWidth - FabSpacing.roundToPx() - fabWidth - rightInset
+                            layoutWidth - FabSpacing.roundToPx() - fabWidth - rightInset /* KMK --> */ - railInset /* KMK <-- */
                         } else {
-                            FabSpacing.roundToPx() + leftInset
+                            FabSpacing.roundToPx() + leftInset /* KMK --> */ + railInset /* KMK <-- */
                         }
                     }
                     else -> {
@@ -263,7 +311,9 @@ private fun ScaffoldLayout(
             }
 
             val bottomBarPlaceables = subcompose(ScaffoldLayoutContent.BottomBar) {
-                bottomBar()
+                // KMK -->
+                glassBottomBar()
+                // KMK <--
             }.fastMap { it.measure(looseConstraints) }
 
             val bottomBarHeight = bottomBarPlaceables
@@ -271,11 +321,13 @@ private fun ScaffoldLayout(
                 ?.height
                 ?.takeIf { it != 0 }
             val fabOffsetFromBottom = fabPlacement?.let {
-                max(bottomBarHeight ?: 0, bottomInset) + it.height + FabSpacing.roundToPx()
+                max(bottomBarHeight ?: 0, bottomInset) + /* KMK --> */ floatingInset + /* KMK <-- */
+                    it.height + FabSpacing.roundToPx()
             }
 
             val snackbarOffsetFromBottom = if (snackbarHeight != 0) {
-                snackbarHeight + (fabOffsetFromBottom ?: max(bottomBarHeight ?: 0, bottomInset))
+                snackbarHeight +
+                    (fabOffsetFromBottom ?: (max(bottomBarHeight ?: 0, bottomInset) /* KMK --> */ + floatingInset /* KMK <-- */))
             } else {
                 0
             }
@@ -292,17 +344,34 @@ private fun ScaffoldLayout(
                     },
                     // Tachiyomi: Also take account of fab height when providing inner padding
                     bottom = if (bottomBarPlaceables.isEmpty() || bottomBarHeightPx == 0) {
-                        max(insets.calculateBottomPadding(), fabOffsetDp)
+                        max(insets.calculateBottomPadding() /* KMK --> */ + floatingBarInset /* KMK <-- */, fabOffsetDp)
                     } else {
-                        max(bottomBarHeightPx.toDp(), fabOffsetDp)
+                        max(bottomBarHeightPx.toDp() /* KMK --> */ + floatingBarInset /* KMK <-- */, fabOffsetDp)
                     },
                     start = max(
                         insets.calculateStartPadding((this@SubcomposeLayout).layoutDirection),
                         startBarWidth.toDp(),
                     ),
-                    end = insets.calculateEndPadding((this@SubcomposeLayout).layoutDirection),
+                    end = insets.calculateEndPadding((this@SubcomposeLayout).layoutDirection) /* KMK --> */ +
+                        floatingRailInset, /* KMK <-- */
                 )
-                content(innerPadding)
+                // KMK -->
+                // The content is the glass's backdrop; screens inside it don't keep clear of the
+                // floating bar again
+                CompositionLocalProvider(
+                    LocalFloatingBarInset provides 0.dp,
+                    LocalFloatingRailInset provides 0.dp,
+                ) {
+                    Box(
+                        modifier = Modifier.glassSource(backdrop),
+                        propagateMinConstraints = true,
+                    ) {
+                        // KMK <--
+                        content(innerPadding)
+                        // KMK -->
+                    }
+                }
+                // KMK <--
             }.fastMap { it.measure(looseConstraints) }
 
             // Placing to control drawing order to match default elevation of each placeable
@@ -324,7 +393,7 @@ private fun ScaffoldLayout(
             }
             // The bottom bar is always at the bottom of the layout
             bottomBarPlaceables.fastForEach {
-                it.place(0, layoutHeight - (bottomBarHeight ?: 0))
+                it.place(0, layoutHeight - (bottomBarHeight ?: 0) /* KMK --> */ - floatingInset /* KMK <-- */)
             }
             // Explicitly not using placeRelative here as `leftOffset` already accounts for RTL
             fabPlaceables.fastForEach {

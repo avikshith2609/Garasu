@@ -244,4 +244,41 @@
     <string name="pref_discord_show_download_button_summary">Displays a button to download the app</string>
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
+
+    <!-- Garasu -->
+    <string name="garasu_label_downloads">Downloads</string>
+    <string name="garasu_downloads_queue">Queue</string>
+    <string name="garasu_downloads_on_device">On device</string>
+    <string name="garasu_downloads_nothing_on_device">Nothing downloaded yet</string>
+    <string name="garasu_downloads_summary">%1$s in %2$d titles</string>
+    <string name="garasu_reading_insights">Reading insights</string>
+    <string name="garasu_range_7_days">7 days</string>
+    <string name="garasu_range_30_days">30 days</string>
+    <string name="garasu_range_this_year">This year</string>
+    <string name="garasu_range_all_time">All time</string>
+    <string name="garasu_reading_time">Reading time</string>
+    <string name="garasu_daily_totals">Daily totals</string>
+    <string name="garasu_monthly_totals">Monthly totals</string>
+    <string name="garasu_yearly_totals">Yearly totals</string>
+    <string name="garasu_insights_note">This device only. Time counts on the day a chapter was last read.</string>
+    <string name="garasu_insights_empty">Read a few chapters and your insights show up here.</string>
+    <string name="garasu_reading_streaks">Reading streaks</string>
+    <string name="garasu_current_streak">Current streak</string>
+    <string name="garasu_longest_streak">Longest streak</string>
+    <string name="garasu_days">days</string>
+    <string name="garasu_reading_totals">Reading totals</string>
+    <string name="garasu_reading_days">Reading days</string>
+    <string name="garasu_titles_read">Titles read</string>
+    <string name="garasu_chapters_read">Chapters read</string>
+    <string name="garasu_reading_activity">Reading activity</string>
+    <string name="garasu_last_12_weeks">Last 12 weeks</string>
+    <string name="garasu_less">Less</string>
+    <string name="garasu_more">More</string>
+    <string name="garasu_most_read">Most read</string>
+    <string name="garasu_library_overview">Library overview</string>
+    <string name="garasu_in_library">In library</string>
+    <string name="garasu_started">Started</string>
+    <string name="garasu_completed">Completed</string>
+    <string name="garasu_pref_liquid_glass">Liquid Glass</string>
+    <string name="garasu_pref_liquid_glass_summary">Glass bars, tab bar and panels. Off draws plain translucent surfaces, lighter on older phones</string>
 </resources>

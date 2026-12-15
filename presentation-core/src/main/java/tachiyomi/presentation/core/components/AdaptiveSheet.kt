@@ -48,6 +48,10 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.LocalWindowBlurBehind
 
 @Composable
 fun AdaptiveSheet(
@@ -59,6 +63,13 @@ fun AdaptiveSheet(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    // KMK -->
+    // A thin light rim, the edge of the glass
+    val glassRim = BorderStroke(
+        width = 1.dp,
+        color = if (GlassDefaults.isDarkTheme()) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.7f),
+    )
+    // KMK <--
     if (isTabletUi) {
         var targetAlpha by remember { mutableFloatStateOf(0f) }
         val alpha by animateFloatAsState(
@@ -95,7 +106,10 @@ fun AdaptiveSheet(
                     .padding(vertical = 16.dp)
                     .then(modifier),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                // KMK -->
+                color = GlassDefaults.panelColor(blurBehind = LocalWindowBlurBehind.current),
+                border = glassRim,
+                // KMK <--
                 content = {
                     BackHandler(
                         enabled = remember { derivedStateOf { alpha > 0f } }.value,
@@ -180,7 +194,10 @@ fun AdaptiveSheet(
                     .navigationBarsPadding()
                     .statusBarsPadding(),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                // KMK -->
+                color = GlassDefaults.panelColor(blurBehind = LocalWindowBlurBehind.current),
+                border = glassRim,
+                // KMK <--
                 content = {
                     BackHandler(
                         enabled = anchoredDraggableState.targetValue == 0,

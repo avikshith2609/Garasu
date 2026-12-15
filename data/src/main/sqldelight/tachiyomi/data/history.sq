@@ -78,3 +78,16 @@ WHERE chapter_id = :chapterId;
 getReadDuration:
 SELECT coalesce(sum(time_read), 0)
 FROM history;
+
+-- KMK -->
+-- Garasu's reading insights: when each chapter was last read, for how long, and its entry
+getReadingActivity:
+SELECT
+H.last_read,
+H.time_read,
+C.manga_id
+FROM history H
+JOIN chapters C
+ON H.chapter_id = C._id
+WHERE H.last_read > 0;
+-- KMK <--

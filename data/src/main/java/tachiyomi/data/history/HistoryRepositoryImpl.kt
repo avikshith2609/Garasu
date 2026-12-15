@@ -10,6 +10,7 @@ import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.history.model.ReadingActivity
 
 class HistoryRepositoryImpl(
     private val handler: DatabaseHandler,
@@ -55,6 +56,20 @@ class HistoryRepositoryImpl(
     override suspend fun getHistoryByMangaId(mangaId: Long): List<History> {
         return handler.awaitList { historyQueries.getHistoryByMangaId(mangaId, HistoryMapper::mapHistory) }
     }
+
+    // KMK -->
+    override suspend fun getReadingActivity(): List<ReadingActivity> {
+        return handler.awaitList {
+            historyQueries.getReadingActivity { lastRead, timeRead, mangaId ->
+                ReadingActivity(
+                    readAt = lastRead?.time ?: 0L,
+                    readDuration = timeRead,
+                    mangaId = mangaId,
+                )
+            }
+        }
+    }
+    // KMK <--
 
     // KMK -->
     override suspend fun resetHistory(historyIds: List<Long>) {

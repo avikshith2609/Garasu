@@ -343,6 +343,13 @@ object SettingsAppearanceScreen : SearchableSettings {
                     preference = uiPreferences.bottomBarLabels,
                     title = stringResource(SYMR.strings.pref_show_bottom_bar_labels),
                 ),
+                // KMK -->
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = uiPreferences.garasuLiquidGlass,
+                    title = stringResource(KMR.strings.garasu_pref_liquid_glass),
+                    subtitle = stringResource(KMR.strings.garasu_pref_liquid_glass_summary),
+                ),
+                // KMK <--
             ),
         )
     }

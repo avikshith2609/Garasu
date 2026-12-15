@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- KMK: Garasu's glass tile (see ic_launcher_garasu_foreground) -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background"/>
-    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>
+    <background android:drawable="@drawable/ic_launcher_garasu"/>
+    <foreground android:drawable="@drawable/ic_launcher_garasu_foreground"/>
+    <monochrome android:drawable="@drawable/ic_launcher_garasu_monochrome"/>
 </adaptive-icon>

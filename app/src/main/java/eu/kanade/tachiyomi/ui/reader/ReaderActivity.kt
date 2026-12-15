@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.presentation.reader.ChapterListDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
@@ -142,6 +144,8 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.glass.LocalGlassBackdrop
+import tachiyomi.presentation.core.glass.ViewBackdrop
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -676,88 +680,104 @@ class ReaderActivity : BaseActivity() {
         val viewerIsVertical = (state.viewer is WebtoonViewer || state.viewer is VerticalPagerViewer)
         val showVerticalSeekbar =
             !forceHorizontalSeekbar && (verticalSeekbarLandscape || verticalSeekbarHorizontal) && viewerIsVertical
+        // KMK -->
+        // Garasu: on tablets the page slider sits at the right-hand side (left for left-handed)
+        val tabletSideSeekbar = isTabletUi() && !forceHorizontalSeekbar
+        // KMK <--
         val navBarType = when {
+            // KMK -->
+            tabletSideSeekbar -> if (leftHandedVerticalSeekbar) NavBarType.VerticalLeft else NavBarType.VerticalRight
+            // KMK <--
             !showVerticalSeekbar -> NavBarType.Bottom
             leftHandedVerticalSeekbar -> NavBarType.VerticalLeft
             else -> NavBarType.VerticalRight
         }
         // SY <--
 
-        ReaderAppBars(
-            visible = state.menuVisible,
+        // KMK -->
+        // Garasu: the reader's bars are Liquid Glass over the pages
+        val glassBackdrop = remember { ViewBackdrop(binding.readerContainer) }
+        glassBackdrop.Animate(active = state.menuVisible)
+        CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
+            // KMK <--
+            ReaderAppBars(
+                visible = state.menuVisible,
 
-            mangaTitle = state.manga?.title,
-            chapterTitle = state.currentChapter?.chapter?.name,
-            navigateUp = onBackPressedDispatcher::onBackPressed,
-            onClickTopAppBar = ::openMangaScreen,
-            bookmarked = state.bookmarked,
-            onToggleBookmarked = viewModel::toggleChapterBookmark,
-            onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
-            onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
-            onShare = ::shareChapter.takeIf { isHttpSource },
+                mangaTitle = state.manga?.title,
+                chapterTitle = state.currentChapter?.chapter?.name,
+                navigateUp = onBackPressedDispatcher::onBackPressed,
+                onClickTopAppBar = ::openMangaScreen,
+                bookmarked = state.bookmarked,
+                onToggleBookmarked = viewModel::toggleChapterBookmark,
+                onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
+                onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
+                onShare = ::shareChapter.takeIf { isHttpSource },
 
-            viewer = state.viewer,
-            onNextChapter = ::loadNextChapter,
-            enabledNext = state.viewerChapters?.nextChapter != null,
-            onPreviousChapter = ::loadPreviousChapter,
-            enabledPrevious = state.viewerChapters?.prevChapter != null,
-            currentPage = state.currentPage,
-            totalPages = state.totalPages,
-            onPageIndexChange = {
-                isScrollingThroughPages = true
-                moveToPageIndex(it)
-            },
+                viewer = state.viewer,
+                onNextChapter = ::loadNextChapter,
+                enabledNext = state.viewerChapters?.nextChapter != null,
+                onPreviousChapter = ::loadPreviousChapter,
+                enabledPrevious = state.viewerChapters?.prevChapter != null,
+                currentPage = state.currentPage,
+                totalPages = state.totalPages,
+                onPageIndexChange = {
+                    isScrollingThroughPages = true
+                    moveToPageIndex(it)
+                },
 
-            readingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = false),
-            ),
-            onClickReadingMode = viewModel::openReadingModeSelectDialog,
-            orientation = ReaderOrientation.fromPreference(
-                viewModel.getMangaOrientation(resolveDefault = false),
-            ),
-            onClickOrientation = viewModel::openOrientationModeSelectDialog,
-            cropEnabled = cropEnabled,
-            onClickCropBorder = {
-                val enabled = viewModel.toggleCropBorders()
-                menuToggleToast?.cancel()
-                menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
-            },
-            onClickSettings = viewModel::openSettingsDialog,
-            // SY -->
-            isExhToolsVisible = state.ehUtilsVisible,
-            onSetExhUtilsVisibility = viewModel::showEhUtils,
-            isAutoScroll = state.autoScroll,
-            isAutoScrollEnabled = state.isAutoScrollEnabled,
-            onToggleAutoscroll = viewModel::toggleAutoScroll,
-            autoScrollFrequency = state.ehAutoscrollFreq,
-            onSetAutoScrollFrequency = viewModel::setAutoScrollFrequency,
-            onClickAutoScrollHelp = viewModel::openAutoScrollHelpDialog,
-            onClickRetryAll = ::exhRetryAll,
-            onClickRetryAllHelp = viewModel::openRetryAllHelp,
-            onClickBoostPage = ::exhBoostPage,
-            onClickBoostPageHelp = viewModel::openBoostPageHelp,
-            currentPageText = state.currentPageText,
-            navBarType = navBarType,
-            enabledButtons = readerBottomButtons,
-            currentReadingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = true),
-            ),
-            dualPageSplitEnabled = dualPageSplitPaged,
-            doublePages = state.doublePages,
-            onClickChapterList = viewModel::openChapterListDialog,
-            onClickPageLayout = {
-                if (readerPreferences.pageLayout.get() == PagerConfig.PageLayout.AUTOMATIC) {
-                    (viewModel.state.value.viewer as? PagerViewer)?.config?.let { config ->
-                        config.doublePages = !config.doublePages
-                        reloadChapters(config.doublePages, true)
+                readingMode = ReadingMode.fromPreference(
+                    viewModel.getMangaReadingMode(resolveDefault = false),
+                ),
+                onClickReadingMode = viewModel::openReadingModeSelectDialog,
+                orientation = ReaderOrientation.fromPreference(
+                    viewModel.getMangaOrientation(resolveDefault = false),
+                ),
+                onClickOrientation = viewModel::openOrientationModeSelectDialog,
+                cropEnabled = cropEnabled,
+                onClickCropBorder = {
+                    val enabled = viewModel.toggleCropBorders()
+                    menuToggleToast?.cancel()
+                    menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
+                },
+                onClickSettings = viewModel::openSettingsDialog,
+                // SY -->
+                isExhToolsVisible = state.ehUtilsVisible,
+                onSetExhUtilsVisibility = viewModel::showEhUtils,
+                isAutoScroll = state.autoScroll,
+                isAutoScrollEnabled = state.isAutoScrollEnabled,
+                onToggleAutoscroll = viewModel::toggleAutoScroll,
+                autoScrollFrequency = state.ehAutoscrollFreq,
+                onSetAutoScrollFrequency = viewModel::setAutoScrollFrequency,
+                onClickAutoScrollHelp = viewModel::openAutoScrollHelpDialog,
+                onClickRetryAll = ::exhRetryAll,
+                onClickRetryAllHelp = viewModel::openRetryAllHelp,
+                onClickBoostPage = ::exhBoostPage,
+                onClickBoostPageHelp = viewModel::openBoostPageHelp,
+                currentPageText = state.currentPageText,
+                navBarType = navBarType,
+                enabledButtons = readerBottomButtons,
+                currentReadingMode = ReadingMode.fromPreference(
+                    viewModel.getMangaReadingMode(resolveDefault = true),
+                ),
+                dualPageSplitEnabled = dualPageSplitPaged,
+                doublePages = state.doublePages,
+                onClickChapterList = viewModel::openChapterListDialog,
+                onClickPageLayout = {
+                    if (readerPreferences.pageLayout.get() == PagerConfig.PageLayout.AUTOMATIC) {
+                        (viewModel.state.value.viewer as? PagerViewer)?.config?.let { config ->
+                            config.doublePages = !config.doublePages
+                            reloadChapters(config.doublePages, true)
+                        }
+                    } else {
+                        readerPreferences.pageLayout.set(1 - readerPreferences.pageLayout.get())
                     }
-                } else {
-                    readerPreferences.pageLayout.set(1 - readerPreferences.pageLayout.get())
-                }
-            },
-            onClickShiftPage = ::shiftDoublePages,
-            // SY <--
-        )
+                },
+                onClickShiftPage = ::shiftDoublePages,
+                // SY <--
+            )
+            // KMK -->
+        }
+        // KMK <--
     }
 
     // KMK -->

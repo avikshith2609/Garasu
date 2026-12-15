@@ -15,6 +15,9 @@ import cafe.adriel.voyager.navigator.Navigator
 import eu.kanade.presentation.util.ScreenTransition
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
+import androidx.compose.runtime.CompositionLocalProvider
+import tachiyomi.presentation.core.glass.LocalWindowBlurBehind
+import tachiyomi.presentation.core.glass.rememberDialogWindowBlur
 
 @OptIn(InternalVoyagerApi::class)
 @Composable
@@ -72,14 +75,22 @@ fun AdaptiveSheet(
         onDismissRequest = onDismissRequest,
         properties = dialogProperties,
     ) {
-        AdaptiveSheetImpl(
-            isTabletUi = isTabletUi,
-            enableSwipeDismiss = enableSwipeDismiss,
-            onDismissRequest = onDismissRequest,
-            modifier = modifier,
-        ) {
-            content()
+        // KMK -->
+        // Garasu: the app behind blurs, and the sheet is frosted glass over it
+        val blurBehind = rememberDialogWindowBlur()
+        CompositionLocalProvider(LocalWindowBlurBehind provides blurBehind) {
+            // KMK <--
+            AdaptiveSheetImpl(
+                isTabletUi = isTabletUi,
+                enableSwipeDismiss = enableSwipeDismiss,
+                onDismissRequest = onDismissRequest,
+                modifier = modifier,
+            ) {
+                content()
+            }
+            // KMK -->
         }
+        // KMK <--
     }
 }
 

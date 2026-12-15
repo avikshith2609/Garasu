@@ -81,6 +81,10 @@ class UiPreferences(
 
     val bottomBarLabels: Preference<Boolean> = preferenceStore.getBoolean("pref_show_bottom_bar_labels", true)
 
+    // KMK -->
+    val garasuLiquidGlass: Preference<Boolean> = preferenceStore.getBoolean("pref_garasu_liquid_glass", true)
+    // KMK <--
+
     val showNavUpdates: Preference<Boolean> = preferenceStore.getBoolean("pref_show_updates_button", true)
 
     val showNavHistory: Preference<Boolean> = preferenceStore.getBoolean("pref_show_history_button", true)

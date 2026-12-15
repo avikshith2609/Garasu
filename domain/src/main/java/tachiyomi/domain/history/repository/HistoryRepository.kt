@@ -26,6 +26,8 @@ interface HistoryRepository {
     suspend fun resetHistory(historyIds: List<Long>)
 
     suspend fun resetHistoryByMangaIds(mangaIds: List<Long>)
+
+    suspend fun getReadingActivity(): List<tachiyomi.domain.history.model.ReadingActivity>
     // KMK <--
 
     suspend fun deleteAllHistory(): Boolean

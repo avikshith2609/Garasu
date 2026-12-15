@@ -46,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.collections.immutable.ImmutableList
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.LocalGlassBackdrop
+import tachiyomi.presentation.core.glass.glass
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.clearFocusOnSoftKeyboardHide
 import tachiyomi.presentation.core.util.runOnEnterKeyPressed
@@ -140,8 +145,39 @@ fun AppBar(
 
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
+    // KMK -->
+    // Liquid Glass when the screen's scaffold records its content for it (and no colour is asked for)
+    val glassBackdrop = LocalGlassBackdrop.current
+    val useGlass = backgroundColor == null && glassBackdrop != null
+    val glassModifier = if (useGlass) {
+        val barStyle = GlassDefaults.bar()
+        val style = if (isActionMode) {
+            barStyle.copy(tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = barStyle.tint.alpha))
+        } else {
+            barStyle
+        }
+        val hairline = MaterialTheme.colorScheme.onSurface
+        Modifier
+            .glass(style = style, cornerRadius = 0.dp, backdrop = glassBackdrop)
+            .drawWithContent {
+                drawContent()
+                // A hairline once the content runs under the bar
+                val overlap = scrollBehavior?.state?.overlappedFraction ?: 0f
+                if (overlap > 0.01f) {
+                    drawLine(
+                        color = hairline.copy(alpha = 0.10f * overlap.coerceAtMost(1f)),
+                        start = Offset(0f, size.height - 0.5f),
+                        end = Offset(size.width, size.height - 0.5f),
+                        strokeWidth = 1f,
+                    )
+                }
+            }
+    } else {
+        Modifier
+    }
+    // KMK <--
     Column(
-        modifier = modifier,
+        modifier = modifier /* KMK --> */.then(glassModifier), /* KMK <-- */
     ) {
         TopAppBar(
             navigationIcon = {
@@ -173,11 +209,21 @@ fun AppBar(
             },
             title = titleContent,
             actions = actions,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    elevation = if (isActionMode) 3.dp else 0.dp,
-                ),
-            ),
+            colors = /* KMK --> */ if (useGlass) {
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent,
+                )
+            } else {
+                // KMK <--
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
+                        elevation = if (isActionMode) 3.dp else 0.dp,
+                    ),
+                )
+                // KMK -->
+            },
+            // KMK <--
             scrollBehavior = scrollBehavior,
         )
     }

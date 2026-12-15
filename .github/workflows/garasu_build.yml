@@ -1,0 +1,101 @@
+# Garasu: builds the app on every push and publishes the APKs as a GitHub release.
+name: Build Garasu
+
+on:
+  push:
+    branches:
+      - '**'
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build app
+    runs-on: ubuntu-24.04
+    env:
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      # Keeps the build's signing key the same from build to build, so a new build installs over the
+      # last one. A key in the SIGNING_KEY secrets, if set, is used instead (see below).
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: garasu-debug-keystore-v1
+
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Format code
+        run: ./gradlew spotlessApply
+        continue-on-error: true
+
+      - name: Build app
+        run: ./gradlew assemblePreview
+
+      - name: Sign with the fork's own key
+        if: ${{ env.SIGNING_KEY != '' }}
+        uses: r0adkll/sign-android-release@v1
+        with:
+          releaseDirectory: app/build/outputs/apk/preview
+          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Name APKs
+        id: names
+        run: |
+          set -e
+          mkdir -p out
+          tag="r${GITHUB_RUN_NUMBER}"
+          echo "TAG=$tag" >> "$GITHUB_OUTPUT"
+          for apk in app/build/outputs/apk/preview/*.apk; do
+            name=$(basename "$apk" .apk)
+            # With our own key, keep only the signed copies
+            if [ -n "$SIGNING_KEY" ] && [[ "$name" != *-signed ]]; then continue; fi
+            name=${name%-signed}
+            name=${name%-unsigned}
+            abi=${name#app-}
+            abi=${abi%-preview}
+            cp "$apk" "out/Garasu-$tag-$abi.apk"
+          done
+          ls -la out
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Garasu-${{ steps.names.outputs.TAG }}
+          path: out/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: garasu-${{ steps.names.outputs.TAG }}
+          name: Garasu ${{ steps.names.outputs.TAG }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            Built from ${{ github.ref_name }} at ${{ github.sha }}.
+            For most phones and tablets: Garasu-${{ steps.names.outputs.TAG }}-arm64-v8a.apk (or the universal one).
+          files: out/*.apk

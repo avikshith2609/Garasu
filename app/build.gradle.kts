@@ -28,7 +28,10 @@ android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
-        applicationId = "app.komikku"
+        // KMK -->
+        // Garasu: its own app, installed alongside Komikku
+        applicationId = "app.garasu"
+        // KMK <--
 
         versionCode = 82
         versionName = "1.14.2"

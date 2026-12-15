@@ -23,6 +23,12 @@ import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.presentation.core.components.TwoPanelBox
+import eu.kanade.presentation.more.settings.screen.SettingsAdvancedScreen
+import eu.kanade.presentation.more.settings.screen.SettingsBrowseScreen
+import eu.kanade.presentation.more.settings.screen.SettingsDownloadScreen
+import eu.kanade.presentation.more.settings.screen.SettingsLibraryScreen
+import eu.kanade.presentation.more.settings.screen.SettingsReaderScreen
+import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen
 
 class SettingsScreen(
     private val destination: Int? = null,
@@ -41,6 +47,13 @@ class SettingsScreen(
                     Destination.Tracking.id -> SettingsTrackingScreen
                     // KMK -->
                     Destination.Mangadex.id -> SettingsMangadexScreen
+                    Destination.Appearance.id -> SettingsAppearanceScreen
+                    Destination.Library.id -> SettingsLibraryScreen
+                    Destination.Reader.id -> SettingsReaderScreen
+                    Destination.Downloads.id -> SettingsDownloadScreen
+                    Destination.Browse.id -> SettingsBrowseScreen
+                    Destination.Security.id -> SettingsSecurityScreen
+                    Destination.Advanced.id -> SettingsAdvancedScreen
                     // KMK <--
                     else -> SettingsMainScreen
                 },
@@ -65,6 +78,13 @@ class SettingsScreen(
                     Destination.Tracking.id -> SettingsTrackingScreen
                     // KMK -->
                     Destination.Mangadex.id -> SettingsMangadexScreen
+                    Destination.Appearance.id -> SettingsAppearanceScreen
+                    Destination.Library.id -> SettingsLibraryScreen
+                    Destination.Reader.id -> SettingsReaderScreen
+                    Destination.Downloads.id -> SettingsDownloadScreen
+                    Destination.Browse.id -> SettingsBrowseScreen
+                    Destination.Security.id -> SettingsSecurityScreen
+                    Destination.Advanced.id -> SettingsAdvancedScreen
                     // KMK <--
                     else -> SettingsAppearanceScreen
                 },
@@ -93,6 +113,15 @@ class SettingsScreen(
         // KMK -->
         // Komikku destinations start at 100 to stay clear of ids upstream adds.
         data object Mangadex : Destination(100)
+
+        // Garasu: the settings categories open straight from More
+        data object Appearance : Destination(101)
+        data object Library : Destination(102)
+        data object Reader : Destination(103)
+        data object Downloads : Destination(104)
+        data object Browse : Destination(105)
+        data object Security : Destination(106)
+        data object Advanced : Destination(107)
         // KMK <--
     }
 }

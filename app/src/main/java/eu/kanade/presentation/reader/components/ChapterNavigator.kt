@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassIconButton
+import tachiyomi.presentation.core.glass.glass
 import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -94,6 +96,9 @@ fun ChapterNavigator(
     val backgroundColor = MaterialTheme.colorScheme
         .surfaceColorAtElevation(3.dp)
         .copy(alpha = if (isSystemInDarkTheme()) 0.9f else 0.95f)
+    // KMK -->
+    val glassStyle = GlassDefaults.chrome()
+    // KMK <--
     val buttonColor = IconButtonDefaults.filledIconButtonColors(
         containerColor = backgroundColor,
         disabledContainerColor = backgroundColor,
@@ -111,10 +116,14 @@ fun ChapterNavigator(
                 .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledIconButton(
+            // KMK -->
+            GlassIconButton(
+                size = 48.dp,
+                style = glassStyle,
+                contentColor = MaterialTheme.colorScheme.primary,
+                // KMK <--
                 enabled = if (isRtl) enabledNext else enabledPrevious,
                 onClick = if (isRtl) onNextChapter else onPreviousChapter,
-                colors = buttonColor,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.SkipPrevious,
@@ -129,8 +138,11 @@ fun ChapterNavigator(
                     Row(
                         modifier = Modifier
                             .weight(1f)
+                            // KMK -->
+                            .padding(horizontal = 8.dp)
+                            .glass(style = glassStyle, cornerRadius = 24.dp)
+                            // KMK <--
                             .clip(RoundedCornerShape(24.dp))
-                            .background(backgroundColor)
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -179,10 +191,14 @@ fun ChapterNavigator(
                 Spacer(Modifier.weight(1f))
             }
 
-            FilledIconButton(
+            // KMK -->
+            GlassIconButton(
+                size = 48.dp,
+                style = glassStyle,
+                contentColor = MaterialTheme.colorScheme.primary,
+                // KMK <--
                 enabled = if (isRtl) enabledPrevious else enabledNext,
                 onClick = if (isRtl) onPreviousChapter else onNextChapter,
-                colors = buttonColor,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.SkipNext,
@@ -226,6 +242,9 @@ fun ChapterNavigatorVert(
         val backgroundColor = MaterialTheme.colorScheme
             .surfaceColorAtElevation(3.dp)
             .copy(alpha = if (isSystemInDarkTheme()) 0.9f else 0.95f)
+        // KMK -->
+        val glassStyle = GlassDefaults.chrome()
+        // KMK <--
         val buttonColor = IconButtonDefaults.filledIconButtonColors(
             containerColor = backgroundColor,
             disabledContainerColor = backgroundColor,
@@ -235,10 +254,14 @@ fun ChapterNavigatorVert(
         )
         val textColor = MaterialTheme.colorScheme.onSurface
 
-        FilledIconButton(
+        // KMK -->
+        GlassIconButton(
+            size = 48.dp,
+            style = glassStyle,
+            contentColor = MaterialTheme.colorScheme.primary,
+            // KMK <--
             enabled = enabledPrevious,
             onClick = onPreviousChapter,
-            colors = buttonColor,
         ) {
             Icon(
                 imageVector = Icons.Outlined.SkipPrevious,
@@ -251,8 +274,11 @@ fun ChapterNavigatorVert(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    // KMK -->
+                    .padding(vertical = 8.dp)
+                    .glass(style = glassStyle, cornerRadius = 24.dp)
+                    // KMK <--
                     .clip(RoundedCornerShape(24.dp))
-                    .background(backgroundColor)
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -313,10 +339,14 @@ fun ChapterNavigatorVert(
             Spacer(Modifier.weight(1f))
         }
 
-        FilledIconButton(
+        // KMK -->
+        GlassIconButton(
+            size = 48.dp,
+            style = glassStyle,
+            contentColor = MaterialTheme.colorScheme.primary,
+            // KMK <--
             enabled = enabledNext,
             onClick = onNextChapter,
-            colors = buttonColor,
         ) {
             Icon(
                 imageVector = Icons.Outlined.SkipNext,
