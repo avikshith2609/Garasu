@@ -63,8 +63,17 @@ jobs:
         run: ./gradlew spotlessApply
         continue-on-error: true
 
+      # Maven Central sometimes turns builds away (too many requests): try again then, up to 3 times
       - name: Build app
-        run: ./gradlew assemblePreview
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew assemblePreview 2>&1 | tee build.log; then exit 0; fi
+            grep -qE "status code 429|Could not GET|Could not HEAD|Connection reset|timed out" build.log || exit 1
+            echo "::warning::A download failed (attempt $attempt); trying again in 2 minutes"
+            sleep 120
+          done
+          exit 1
 
       - name: Sign with the fork's own key
         if: ${{ env.SIGNING_KEY != '' }}
