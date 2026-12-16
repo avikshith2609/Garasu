@@ -24,7 +24,10 @@ sealed interface LibraryDisplayMode {
 
     companion object {
         val values by lazy { setOf(CompactGrid, ComfortableGrid, ComfortableGridPanorama, List, CoverOnlyGrid) }
-        val default = CompactGrid
+        // KMK -->
+        // Garasu: titles under the covers, as in Tachimanga
+        val default = ComfortableGrid
+        // KMK <--
 
         fun deserialize(serialized: String): LibraryDisplayMode {
             return when (serialized) {

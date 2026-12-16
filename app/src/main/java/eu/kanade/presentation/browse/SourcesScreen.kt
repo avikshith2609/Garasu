@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.times
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.presentation.components.AnimatedFloatingSearchBox
+import eu.kanade.presentation.components.GroupedCardSegment
 import eu.kanade.presentation.components.SOURCE_SEARCH_BOX_HEIGHT
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.browse.source.SourcesScreenModel
@@ -102,7 +103,10 @@ fun SourcesScreen(
                 contentPadding = PaddingValues(top = searchBoxHeight),
                 // KMK <--
             ) {
-                state.items.forEach { model ->
+                // KMK -->
+                // Garasu: each language's sources on one rounded card
+                state.items.forEachIndexed { index, model ->
+                    // KMK <--
                     when (model) {
                         is SourceUiModel.Header -> {
                             stickyHeader(
@@ -126,17 +130,29 @@ fun SourcesScreen(
                                 key = "source-${model.source.key()}",
                                 contentType = "item",
                             ) {
-                                SourceItem(
+                                // KMK -->
+                                GroupedCardSegment(
+                                    isFirst = state.items.getOrNull(index - 1) !is SourceUiModel.Item,
+                                    isLast = state.items.getOrNull(index + 1) !is SourceUiModel.Item,
                                     modifier = Modifier.animateItemFastScroll(),
-                                    source = model.source,
-                                    // SY -->
-                                    showLatest = state.showLatest,
-                                    showPin = state.showPin,
-                                    // SY <--
-                                    onClickItem = onClickItem,
-                                    onLongClickItem = onLongClickItem,
-                                    onClickPin = onClickPin,
-                                )
+                                ) {
+                                    // KMK <--
+                                    SourceItem(
+                                        // KMK -->
+                                        // modifier = Modifier.animateItemFastScroll(),
+                                        // KMK <--
+                                        source = model.source,
+                                        // SY -->
+                                        showLatest = state.showLatest,
+                                        showPin = state.showPin,
+                                        // SY <--
+                                        onClickItem = onClickItem,
+                                        onLongClickItem = onLongClickItem,
+                                        onClickPin = onClickPin,
+                                    )
+                                    // KMK -->
+                                }
+                                // KMK <--
                             }
                         }
                     }

@@ -158,7 +158,7 @@ private fun BoxScope.CoverTextOverlay(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+            .clip(RoundedCornerShape(bottomStart = /* KMK --> */ 8.dp, bottomEnd = 8.dp /* KMK <-- */))
             .background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,

@@ -3,9 +3,10 @@ package eu.kanade.presentation.history
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -23,14 +24,18 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
+import eu.kanade.presentation.components.GroupedCardSegment
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.history.components.HistoryItem
+import eu.kanade.presentation.manga.components.swipeAction
+import eu.kanade.presentation.manga.components.swipeActionThreshold
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.history.HistoryScreenModel
 import eu.kanade.tachiyomi.ui.history.HistoryScreenModel.HistorySelectionOptions
 import kotlinx.collections.immutable.persistentListOf
+import me.saket.swipe.SwipeableActionsBox
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -168,16 +173,20 @@ private fun HistoryScreenContent(
     FastScrollLazyColumn(
         contentPadding = contentPadding,
     ) {
-        items(
+        // KMK -->
+        itemsIndexed(
             items = history,
-            key = { "history-${it.hashCode()}" },
-            contentType = {
+            key = { _, it -> "history-${it.hashCode()}" },
+            contentType = { _, it ->
+                // KMK <--
                 when (it) {
                     is HistoryUiModel.Header -> "header"
                     is HistoryUiModel.Item -> "item"
                 }
             },
-        ) { item ->
+            // KMK -->
+        ) { index, item ->
+            // KMK <--
             when (item) {
                 is HistoryUiModel.Header -> {
                     ListGroupHeader(
@@ -190,49 +199,74 @@ private fun HistoryScreenContent(
                     // KMK -->
                     val isSelected = remember(state.selection) { value.chapterId in state.selection }
                     // KMK <--
-                    HistoryItem(
+                    // KMK -->
+                    // Garasu: each day's history on one rounded card; swipe a row to remove it
+                    GroupedCardSegment(
+                        isFirst = history.getOrNull(index - 1) !is HistoryUiModel.Item,
+                        isLast = history.getOrNull(index + 1) !is HistoryUiModel.Item,
                         modifier = Modifier.animateItemFastScroll(),
-                        history = value,
-                        onClickCover = { onClickCover(value) },
-                        // KMK -->
-                        onClick = {
-                            when {
-                                selectionMode -> onHistorySelected(
-                                    item.item,
-                                    HistorySelectionOptions(
-                                        selected = !isSelected,
-                                        fromLongPress = false,
-                                    ),
-                                )
-                                else -> onClickResume(value)
-                            }
-                        },
-                        onLongClick = {
-                            onHistorySelected(
-                                item.item,
-                                HistorySelectionOptions(
-                                    selected = !isSelected,
-                                    fromLongPress = true,
+                    ) {
+                        SwipeableActionsBox(
+                            endActions = listOf(
+                                swipeAction(
+                                    onSwipe = { onClickDelete(value) },
+                                    icon = Icons.Outlined.Delete,
+                                    background = MaterialTheme.colorScheme.errorContainer,
                                 ),
+                            ),
+                            swipeThreshold = swipeActionThreshold,
+                            backgroundUntilSwipeThreshold = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        ) {
+                            // KMK <--
+                            HistoryItem(
+                                // KMK -->
+                                // modifier = Modifier.animateItemFastScroll(),
+                                // KMK <--
+                                history = value,
+                                onClickCover = { onClickCover(value) },
+                                // KMK -->
+                                onClick = {
+                                    when {
+                                        selectionMode -> onHistorySelected(
+                                            item.item,
+                                            HistorySelectionOptions(
+                                                selected = !isSelected,
+                                                fromLongPress = false,
+                                            ),
+                                        )
+                                        else -> onClickResume(value)
+                                    }
+                                },
+                                onLongClick = {
+                                    onHistorySelected(
+                                        item.item,
+                                        HistorySelectionOptions(
+                                            selected = !isSelected,
+                                            fromLongPress = true,
+                                        ),
+                                    )
+                                },
+                                // KMK <--
+                                onClickDelete = { onClickDelete(value) },
+                                onClickFavorite = { onClickFavorite(value) },
+                                // KMK -->
+                                selected = isSelected,
+                                readProgress = value.lastPageRead
+                                    .takeIf { !value.read && it > 0L }
+                                    ?.let {
+                                        stringResource(
+                                            MR.strings.chapter_progress,
+                                            it + 1,
+                                        )
+                                    },
+                                hasUnread = value.unreadCount > 0,
+                                usePanoramaCover = usePanoramaCover,
+                                // KMK <--
                             )
-                        },
-                        // KMK <--
-                        onClickDelete = { onClickDelete(value) },
-                        onClickFavorite = { onClickFavorite(value) },
-                        // KMK -->
-                        selected = isSelected,
-                        readProgress = value.lastPageRead
-                            .takeIf { !value.read && it > 0L }
-                            ?.let {
-                                stringResource(
-                                    MR.strings.chapter_progress,
-                                    it + 1,
-                                )
-                            },
-                        hasUnread = value.unreadCount > 0,
-                        usePanoramaCover = usePanoramaCover,
-                        // KMK <--
-                    )
+                            // KMK -->
+                        }
+                    }
+                    // KMK <--
                 }
             }
         }

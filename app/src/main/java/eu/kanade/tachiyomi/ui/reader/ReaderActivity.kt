@@ -1165,6 +1165,11 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    // KMK -->
+    /** Garasu: the end-of-chapter card's "Next chapter" button. */
+    fun garasuGoToNextChapter() = loadNextChapter()
+    // KMK <--
+
     /**
      * Tells the presenter to load the previous chapter and mark it as active. The progress dialog
      * should be automatically shown.

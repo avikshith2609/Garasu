@@ -34,6 +34,11 @@ class ReaderTransitionView @JvmOverloads constructor(
 
     private var data: Data? by mutableStateOf(null)
 
+    // KMK -->
+    /** Garasu: what the end-of-chapter card's "Next chapter" button does. */
+    var onGoToNextChapter: (() -> Unit)? = null
+    // KMK <--
+
     init {
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     }
@@ -80,6 +85,9 @@ class ReaderTransitionView @JvmOverloads constructor(
                         transition = it.transition,
                         currChapterDownloaded = it.currChapterDownloaded,
                         goingToChapterDownloaded = it.goingToChapterDownloaded,
+                        // KMK -->
+                        onGoToNextChapter = onGoToNextChapter,
+                        // KMK <--
                     )
                 }
             }

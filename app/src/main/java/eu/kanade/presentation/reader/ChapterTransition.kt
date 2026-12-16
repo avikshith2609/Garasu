@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.ProvideTextStyle
@@ -41,6 +43,9 @@ import kotlinx.collections.immutable.persistentMapOf
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.service.calculateChapterGap
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassExtendedFab
+import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.secondaryItemAlpha
@@ -50,6 +55,9 @@ fun ChapterTransition(
     transition: ChapterTransition,
     currChapterDownloaded: Boolean,
     goingToChapterDownloaded: Boolean,
+    // KMK -->
+    onGoToNextChapter: (() -> Unit)? = null,
+    // KMK <--
 ) {
     val currChapter = transition.from.chapter.toDomainChapter()
     val goingToChapter = transition.to?.chapter?.toDomainChapter()
@@ -78,6 +86,9 @@ fun ChapterTransition(
                     bottomChapterDownloaded = goingToChapterDownloaded,
                     fallbackLabel = stringResource(MR.strings.transition_no_next),
                     chapterGap = calculateChapterGap(goingToChapter, currChapter),
+                    // KMK -->
+                    onGoToBottomChapter = onGoToNextChapter,
+                    // KMK <--
                 )
             }
         }
@@ -94,51 +105,88 @@ private fun TransitionText(
     bottomChapterDownloaded: Boolean,
     fallbackLabel: String,
     chapterGap: Int,
+    // KMK -->
+    onGoToBottomChapter: (() -> Unit)? = null,
 ) {
-    Column(
+    // Garasu: the end of a chapter is a glass card, with a button to go on to the next one
+    GlassSurface(
         modifier = Modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth(),
+        style = GlassDefaults.frosted(),
+        cornerRadius = 28.dp,
+        shadowElevation = 6.dp,
+        contentColor = LocalContentColor.current,
+        backdrop = null,
     ) {
-        if (topChapter != null) {
-            ChapterText(
-                header = topLabel,
-                name = topChapter.name,
-                scanlator = topChapter.scanlator,
-                downloaded = topChapterDownloaded,
-            )
+        // KMK <--
+        Column(
+            modifier = Modifier
+                // KMK -->
+                .padding(20.dp)
+                // KMK <--
+                .fillMaxWidth(),
+        ) {
+            if (topChapter != null) {
+                ChapterText(
+                    header = topLabel,
+                    name = topChapter.name,
+                    scanlator = topChapter.scanlator,
+                    downloaded = topChapterDownloaded,
+                )
 
-            Spacer(Modifier.height(VerticalSpacerSize))
-        } else {
-            NoChapterNotification(
-                text = fallbackLabel,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-        }
-
-        if (bottomChapter != null) {
-            if (chapterGap > 0) {
-                ChapterGapWarning(
-                    gapCount = chapterGap,
+                Spacer(Modifier.height(VerticalSpacerSize))
+            } else {
+                NoChapterNotification(
+                    text = fallbackLabel,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
 
-            Spacer(Modifier.height(VerticalSpacerSize))
+            if (bottomChapter != null) {
+                if (chapterGap > 0) {
+                    ChapterGapWarning(
+                        gapCount = chapterGap,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
 
-            ChapterText(
-                header = bottomLabel,
-                name = bottomChapter.name,
-                scanlator = bottomChapter.scanlator,
-                downloaded = bottomChapterDownloaded,
-            )
-        } else {
-            NoChapterNotification(
-                text = fallbackLabel,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+                Spacer(Modifier.height(VerticalSpacerSize))
+
+                ChapterText(
+                    header = bottomLabel,
+                    name = bottomChapter.name,
+                    scanlator = bottomChapter.scanlator,
+                    downloaded = bottomChapterDownloaded,
+                )
+            } else {
+                NoChapterNotification(
+                    text = fallbackLabel,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
+
+            // KMK -->
+            if (bottomChapter != null && onGoToBottomChapter != null) {
+                Spacer(Modifier.height(20.dp))
+                GlassExtendedFab(
+                    text = { Text(text = stringResource(MR.strings.action_next_chapter)) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = onGoToBottomChapter,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                )
+            }
+            // KMK <--
         }
+        // KMK -->
     }
+    // KMK <--
 }
 
 @Composable

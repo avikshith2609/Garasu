@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Circle
@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.components.GroupedCardSegment
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadIndicator
 import eu.kanade.presentation.manga.components.DotSeparatorText
@@ -109,21 +110,38 @@ internal fun LazyListScope.updatesUiItems(
     onUpdateSwipe: (UpdatesItem, LibraryPreferences.ChapterSwipeAction) -> Unit,
     // KMK <--
 ) {
-    items(
+    // KMK -->
+    // Garasu: each day's updates on one rounded card (rows hidden in a collapsed group don't count)
+    fun shownAt(index: Int): Boolean = when (val model = uiModels[index]) {
+        is UpdatesUiModel.Header -> true
+        is UpdatesUiModel.Item -> model is UpdatesUiModel.Leader ||
+            expandedState.contains(model.item.update.groupByDateAndManga())
+    }
+    fun isCardEdge(index: Int, step: Int): Boolean {
+        var next = index + step
+        while (next in uiModels.indices && !shownAt(next)) next += step
+        return next !in uiModels.indices || uiModels[next] is UpdatesUiModel.Header
+    }
+    itemsIndexed(
         items = uiModels,
-        contentType = {
+        contentType = { _, it ->
+            // KMK <--
             when (it) {
                 is UpdatesUiModel.Header -> "header"
                 is UpdatesUiModel.Item -> "item"
             }
         },
-        key = {
+        // KMK -->
+        key = { _, it ->
+            // KMK <--
             when (it) {
                 is UpdatesUiModel.Header -> "updatesHeader-${it.hashCode()}"
                 is UpdatesUiModel.Item -> "updates-${it.item.update.mangaId}-${it.item.update.chapterId}"
             }
         },
-    ) { item ->
+        // KMK -->
+    ) { index, item ->
+        // KMK <--
         when (item) {
             is UpdatesUiModel.Header -> {
                 // KMK -->
@@ -147,72 +165,78 @@ internal fun LazyListScope.updatesUiItems(
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     // KMK <--
-                    UpdatesUiItem(
-                        modifier = Modifier.animateItemFastScroll(),
-                        update = updatesItem.update,
-                        selected = updatesItem.selected,
-                        readProgress = updatesItem.update.lastPageRead
-                            .takeIf {
-                                /* SY --> */(
-                                    !updatesItem.update.read ||
-                                        (preserveReadingPosition && updatesItem.isEhBasedUpdate())
-                                    )/* SY <-- */ &&
-                                    it > 0L
-                            }
-                            ?.let {
-                                stringResource(
-                                    MR.strings.chapter_progress,
-                                    it + 1,
-                                )
-                            },
-                        onLongClick = {
-                            onUpdateSelected(
-                                updatesItem,
-                                // KMK -->
-                                UpdateSelectionOptions(
-                                    selected = !updatesItem.selected,
-                                    fromLongPress = true,
-                                    isGroup = isLeader && item.isExpandable,
-                                    isExpanded = isExpanded,
-                                ),
-                                // KMK <--
-                            )
-                        },
-                        onClick = {
-                            when {
-                                selectionMode -> onUpdateSelected(
+                    // KMK -->
+                    GroupedCardSegment(isFirst = isCardEdge(index, -1), isLast = isCardEdge(index, 1)) {
+                        // KMK <--
+                        UpdatesUiItem(
+                            modifier = Modifier.animateItemFastScroll(),
+                            update = updatesItem.update,
+                            selected = updatesItem.selected,
+                            readProgress = updatesItem.update.lastPageRead
+                                .takeIf {
+                                    /* SY --> */(
+                                        !updatesItem.update.read ||
+                                            (preserveReadingPosition && updatesItem.isEhBasedUpdate())
+                                        )/* SY <-- */ &&
+                                        it > 0L
+                                }
+                                ?.let {
+                                    stringResource(
+                                        MR.strings.chapter_progress,
+                                        it + 1,
+                                    )
+                                },
+                            onLongClick = {
+                                onUpdateSelected(
                                     updatesItem,
                                     // KMK -->
                                     UpdateSelectionOptions(
                                         selected = !updatesItem.selected,
-                                        fromLongPress = false,
+                                        fromLongPress = true,
                                         isGroup = isLeader && item.isExpandable,
                                         isExpanded = isExpanded,
                                     ),
                                     // KMK <--
                                 )
-                                else -> onClickUpdate(updatesItem)
-                            }
-                        },
-                        onClickCover = { onClickCover(updatesItem) }.takeIf { !selectionMode },
-                        onDownloadChapter = { action: ChapterDownloadAction ->
-                            onDownloadChapter(listOf(updatesItem), action)
-                        }.takeIf { !selectionMode },
-                        downloadStateProvider = updatesItem.downloadStateProvider,
-                        downloadProgressProvider = updatesItem.downloadProgressProvider,
+                            },
+                            onClick = {
+                                when {
+                                    selectionMode -> onUpdateSelected(
+                                        updatesItem,
+                                        // KMK -->
+                                        UpdateSelectionOptions(
+                                            selected = !updatesItem.selected,
+                                            fromLongPress = false,
+                                            isGroup = isLeader && item.isExpandable,
+                                            isExpanded = isExpanded,
+                                        ),
+                                        // KMK <--
+                                    )
+                                    else -> onClickUpdate(updatesItem)
+                                }
+                            },
+                            onClickCover = { onClickCover(updatesItem) }.takeIf { !selectionMode },
+                            onDownloadChapter = { action: ChapterDownloadAction ->
+                                onDownloadChapter(listOf(updatesItem), action)
+                            }.takeIf { !selectionMode },
+                            downloadStateProvider = updatesItem.downloadStateProvider,
+                            downloadProgressProvider = updatesItem.downloadProgressProvider,
+                            // KMK -->
+                            updateSwipeStartAction = updateSwipeStartAction,
+                            updateSwipeEndAction = updateSwipeEndAction,
+                            onUpdateSwipe = {
+                                onUpdateSwipe(updatesItem, it)
+                            },
+                            isLeader = isLeader,
+                            isExpandable = item.isExpandable,
+                            expanded = isExpanded,
+                            collapseToggle = collapseToggle,
+                            usePanoramaCover = usePanoramaCover,
+                            // KMK <--
+                        )
                         // KMK -->
-                        updateSwipeStartAction = updateSwipeStartAction,
-                        updateSwipeEndAction = updateSwipeEndAction,
-                        onUpdateSwipe = {
-                            onUpdateSwipe(updatesItem, it)
-                        },
-                        isLeader = isLeader,
-                        isExpandable = item.isExpandable,
-                        expanded = isExpanded,
-                        collapseToggle = collapseToggle,
-                        usePanoramaCover = usePanoramaCover,
-                        // KMK <--
-                    )
+                    }
+                    // KMK <--
                 }
             }
         }

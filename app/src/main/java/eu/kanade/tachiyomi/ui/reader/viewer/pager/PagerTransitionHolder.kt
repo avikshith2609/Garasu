@@ -71,6 +71,9 @@ class PagerTransitionHolder(
         addView(transitionView)
         addView(pagesContainer)
 
+        // KMK -->
+        transitionView.onGoToNextChapter = { viewer.activity.garasuGoToNextChapter() }
+        // KMK <--
         transitionView.bind(transition, viewer.downloadManager, viewer.activity.viewModel.manga)
 
         transition.to?.let(::observeStatus)
