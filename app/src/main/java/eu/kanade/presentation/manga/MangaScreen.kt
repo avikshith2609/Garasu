@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastMap
@@ -70,6 +71,7 @@ import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
 import eu.kanade.presentation.manga.components.ExpandableMangaDescription
+import eu.kanade.presentation.manga.components.GarasuProgressCard
 import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
@@ -1077,6 +1079,15 @@ private fun MangaScreenLargeImpl(
                             )
                         }
                         // SY <--
+                        // KMK -->
+                        // Garasu: the free space under the details shows how far along the series is
+                        GarasuProgressCard(
+                            manga = state.manga,
+                            chapters = state.chapters,
+                            nextUpdate = nextUpdate,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                        )
+                        // KMK <--
                     }
                 },
                 endContent = {
