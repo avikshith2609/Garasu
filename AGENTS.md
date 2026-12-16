@@ -202,7 +202,8 @@ Gradle `-P` flags (`gradle/build-logic/src/main/kotlin/mihon/gradle/BuildConfig.
 ```
 
 **Workflows** (`.github/workflows/`):
-- `garasu_build.yml` – every push: `spotlessApply` → `assemblePreview` → signing with the `SIGNING_KEY` secrets if set (else the cached debug key) → APKs uploaded and published as a prerelease `garasu-r<run number>`. Komikku's own workflows were removed on the `garasu` branch.
+- `garasu_build.yml` – every push: `spotlessApply` → `assemblePreview` → signing with the `SIGNING_KEY` secrets if set (else the release key kept in the Actions cache; the build fails if it's missing) → APKs uploaded as an artifact. Pushes to `garasu` are also published as the latest release `garasu-r<run number>`, with `RELEASE_NOTES.md` as its text and `Garasu.apk` (universal) at `/releases/latest/download/Garasu.apk`. Update `RELEASE_NOTES.md` (What's new) with each user-facing change.
+- `keep-signing-key.yml` – twice a week, uses the cached release key so GitHub never drops it.
 
 ---
 
