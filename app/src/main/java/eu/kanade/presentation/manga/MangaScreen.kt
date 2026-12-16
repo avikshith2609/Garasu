@@ -2,7 +2,6 @@ package eu.kanade.presentation.manga
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
@@ -66,6 +64,7 @@ import dev.chrisbanes.haze.hazeSource
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.browse.RelatedMangaTitle
+import eu.kanade.presentation.components.GroupedCardSegment
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
@@ -537,51 +536,55 @@ private fun MangaScreenSmallImpl(
                     val isReading = remember(state.chapters) {
                         state.chapters.fastAny { it.chapter.read }
                     }
+                    // KMK -->
+                    // Garasu: the capsule names the chapter it goes to
+                    val nextChapterNumber = remember(state.chapters) {
+                        state.chapters
+                            .filter { !it.chapter.read && it.chapter.chapterNumber >= 0 }
+                            .minOfOrNull { it.chapter.chapterNumber }
+                    }
                     Text(
-                        text = stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start),
+                        text = if (nextChapterNumber != null) {
+                            stringResource(
+                                if (isReading) {
+                                    KMR.strings.garasu_continue_chapter
+                                } else {
+                                    KMR.strings.garasu_start_chapter
+                                },
+                                formatChapterNumber(nextChapterNumber),
+                            )
+                        } else {
+                            // KMK <--
+                            stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start)
+                            // KMK -->
+                        },
+                        // KMK <--
                     )
                 },
                 icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
                 onClick = onContinueReading,
-                expanded = chapterListState.shouldExpandFAB(),
+                // KMK -->
+                // Garasu: a capsule pinned at the bottom, always showing the chapter
+                expanded = true,
+                // KMK <--
                 modifier = Modifier.animateFloatingActionButton(
                     visible = isFABVisible,
-                    alignment = Alignment.BottomEnd,
+                    alignment = /* KMK --> */ Alignment.BottomCenter /* KMK <-- */,
                 )
                     // KMK -->
                     .offset { IntOffset(offsetX.roundToInt(), 0) }
                     .onGloballyPositioned { coordinates ->
                         fabSize = coordinates.size
                         positionOnScreen = coordinates.positionOnScreen()
-                    }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (positionOnScreen.x + fabSize.width / 2 >= layoutSize.width / 2) {
-                                    readButtonPosition.set(FabPosition.End.toString())
-                                } else {
-                                    readButtonPosition.set(FabPosition.Start.toString())
-                                }
-                                offsetX = 0f
-                            },
-                        ) { change, dragAmount ->
-                            change.consume()
-                            val newOffsetX = offsetX + dragAmount
-                            if (!newOffsetX.isNaN()) {
-                                offsetX = newOffsetX
-                            }
-                        }
                     },
+                // Garasu: the capsule sits in the middle; no dragging it to a side
                 containerColor = MaterialTheme.colorScheme.primary,
                 // KMK <--
             )
         },
         // KMK -->
-        floatingActionButtonPosition = if (fabPosition == FabPosition.End.toString()) {
-            FabPosition.End
-        } else {
-            FabPosition.Start
-        },
+        // Garasu: the capsule in the middle
+        floatingActionButtonPosition = FabPosition.Center,
         modifier = Modifier
             .onGloballyPositioned { coordinates ->
                 layoutSize = coordinates.size
@@ -996,53 +999,55 @@ private fun MangaScreenLargeImpl(
                     val isReading = remember(state.chapters) {
                         state.chapters.fastAny { it.chapter.read }
                     }
+                    // KMK -->
+                    // Garasu: the capsule names the chapter it goes to
+                    val nextChapterNumber = remember(state.chapters) {
+                        state.chapters
+                            .filter { !it.chapter.read && it.chapter.chapterNumber >= 0 }
+                            .minOfOrNull { it.chapter.chapterNumber }
+                    }
                     Text(
-                        text = stringResource(
-                            if (isReading) MR.strings.action_resume else MR.strings.action_start,
-                        ),
+                        text = if (nextChapterNumber != null) {
+                            stringResource(
+                                if (isReading) {
+                                    KMR.strings.garasu_continue_chapter
+                                } else {
+                                    KMR.strings.garasu_start_chapter
+                                },
+                                formatChapterNumber(nextChapterNumber),
+                            )
+                        } else {
+                            // KMK <--
+                            stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start)
+                            // KMK -->
+                        },
+                        // KMK <--
                     )
                 },
                 icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
                 onClick = onContinueReading,
-                expanded = chapterListState.shouldExpandFAB(),
+                // KMK -->
+                // Garasu: a capsule pinned at the bottom, always showing the chapter
+                expanded = true,
+                // KMK <--
                 modifier = Modifier.animateFloatingActionButton(
                     visible = isFABVisible,
-                    alignment = Alignment.BottomEnd,
+                    alignment = /* KMK --> */ Alignment.BottomCenter /* KMK <-- */,
                 )
                     // KMK -->
                     .offset { IntOffset(offsetX.roundToInt(), 0) }
                     .onGloballyPositioned { coordinates ->
                         fabSize = coordinates.size
                         positionOnScreen = coordinates.positionOnScreen()
-                    }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (positionOnScreen.x + fabSize.width / 2 >= layoutSize.width / 2) {
-                                    readButtonPosition.set(FabPosition.End.toString())
-                                } else {
-                                    readButtonPosition.set(FabPosition.Start.toString())
-                                }
-                                offsetX = 0f
-                            },
-                        ) { change, dragAmount ->
-                            change.consume()
-                            val newOffsetX = offsetX + dragAmount
-                            if (!newOffsetX.isNaN()) {
-                                offsetX = newOffsetX
-                            }
-                        }
                     },
+                // Garasu: the capsule sits in the middle; no dragging it to a side
                 containerColor = MaterialTheme.colorScheme.primary,
                 // KMK <--
             )
         },
         // KMK -->
-        floatingActionButtonPosition = if (fabPosition == FabPosition.End.toString()) {
-            FabPosition.End
-        } else {
-            FabPosition.Start
-        },
+        // Garasu: the capsule in the middle
+        floatingActionButtonPosition = FabPosition.Center,
         modifier = Modifier
             .onGloballyPositioned { coordinates ->
                 layoutSize = coordinates.size
@@ -1304,9 +1309,12 @@ private fun LazyListScope.sharedChapterItems(
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
 ) {
-    items(
+    // KMK -->
+    // Garasu: the chapters on one rounded card
+    itemsIndexed(
         items = chapters,
-        key = { item ->
+        key = { _, item ->
+            // KMK <--
             when (item) {
                 // KMK: using hashcode to prevent edge-cases where the missing count might duplicate,
                 // especially on merged manga
@@ -1314,84 +1322,94 @@ private fun LazyListScope.sharedChapterItems(
                 is ChapterList.Item -> "chapter-${item.id}"
             }
         },
-        contentType = { MangaScreenItem.CHAPTER },
-    ) { item ->
+        // KMK -->
+        contentType = { _, _ -> MangaScreenItem.CHAPTER },
+    ) { index, item ->
+        // KMK <--
         val haptic = LocalHapticFeedback.current
 
-        when (item) {
-            is ChapterList.MissingCount -> {
-                MissingChapterCountListItem(count = item.count)
-            }
-            is ChapterList.Item -> {
-                MangaChapterListItem(
-                    title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
-                        stringResource(
-                            MR.strings.display_mode_chapter,
-                            formatChapterNumber(item.chapter.chapterNumber),
-                        )
-                    } else {
-                        item.chapter.name
-                    },
-                    date = item.chapter.dateUpload
-                        .takeIf { it > 0L }
-                        ?.let {
-                            // SY -->
-                            if (manga.isEhBasedManga()) {
-                                MetadataUtil.EX_DATE_FORMAT
-                                    .format(ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()))
-                            } else {
-                                relativeDateText(item.chapter.dateUpload)
-                            }
-                            // SY <--
-                        },
-                    readProgress = item.chapter.lastPageRead
-                        .takeIf {
-                            /* SY --> */(!item.chapter.read || alwaysShowReadingProgress)/* SY <-- */ && it > 0L
-                        }
-                        ?.let {
+        // KMK -->
+        GroupedCardSegment(isFirst = index == 0, isLast = index == chapters.lastIndex) {
+            // KMK <--
+            when (item) {
+                is ChapterList.MissingCount -> {
+                    MissingChapterCountListItem(count = item.count)
+                }
+                is ChapterList.Item -> {
+                    MangaChapterListItem(
+                        title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
                             stringResource(
-                                MR.strings.chapter_progress,
-                                it + 1,
+                                MR.strings.display_mode_chapter,
+                                formatChapterNumber(item.chapter.chapterNumber),
+                            )
+                        } else {
+                            item.chapter.name
+                        },
+                        date = item.chapter.dateUpload
+                            .takeIf { it > 0L }
+                            ?.let {
+                                // SY -->
+                                if (manga.isEhBasedManga()) {
+                                    MetadataUtil.EX_DATE_FORMAT
+                                        .format(
+                                            ZonedDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()),
+                                        )
+                                } else {
+                                    relativeDateText(item.chapter.dateUpload)
+                                }
+                                // SY <--
+                            },
+                        readProgress = item.chapter.lastPageRead
+                            .takeIf {
+                                /* SY --> */(!item.chapter.read || alwaysShowReadingProgress)/* SY <-- */ && it > 0L
+                            }
+                            ?.let {
+                                stringResource(
+                                    MR.strings.chapter_progress,
+                                    it + 1,
+                                )
+                            },
+                        scanlator = item.chapter.scanlator.takeIf {
+                            !it.isNullOrBlank() /* SY --> */ && item.showScanlator /* SY <-- */
+                        },
+                        // SY -->
+                        sourceName = item.sourceName,
+                        // SY <--
+                        read = item.chapter.read,
+                        bookmark = item.chapter.bookmark,
+                        selected = item.selected,
+                        downloadIndicatorEnabled =
+                        !isAnyChapterSelected && !(mergedData?.manga?.get(item.chapter.mangaId) ?: manga).isLocal(),
+                        downloadStateProvider = { item.downloadState },
+                        downloadProgressProvider = { item.downloadProgress },
+                        chapterSwipeStartAction = chapterSwipeStartAction,
+                        chapterSwipeEndAction = chapterSwipeEndAction,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onChapterSelected(item, !item.selected, true)
+                        },
+                        onClick = {
+                            onChapterItemClick(
+                                chapterItem = item,
+                                isAnyChapterSelected = isAnyChapterSelected,
+                                onToggleSelection = { onChapterSelected(item, !item.selected, false) },
+                                onChapterClicked = onChapterClicked,
                             )
                         },
-                    scanlator = item.chapter.scanlator.takeIf {
-                        !it.isNullOrBlank() /* SY --> */ && item.showScanlator /* SY <-- */
-                    },
-                    // SY -->
-                    sourceName = item.sourceName,
-                    // SY <--
-                    read = item.chapter.read,
-                    bookmark = item.chapter.bookmark,
-                    selected = item.selected,
-                    downloadIndicatorEnabled =
-                    !isAnyChapterSelected && !(mergedData?.manga?.get(item.chapter.mangaId) ?: manga).isLocal(),
-                    downloadStateProvider = { item.downloadState },
-                    downloadProgressProvider = { item.downloadProgress },
-                    chapterSwipeStartAction = chapterSwipeStartAction,
-                    chapterSwipeEndAction = chapterSwipeEndAction,
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onChapterSelected(item, !item.selected, true)
-                    },
-                    onClick = {
-                        onChapterItemClick(
-                            chapterItem = item,
-                            isAnyChapterSelected = isAnyChapterSelected,
-                            onToggleSelection = { onChapterSelected(item, !item.selected, false) },
-                            onChapterClicked = onChapterClicked,
-                        )
-                    },
-                    onDownloadClick = if (onDownloadChapter != null) {
-                        { onDownloadChapter(listOf(item), it) }
-                    } else {
-                        null
-                    },
-                    onChapterSwipe = {
-                        onChapterSwipe(item, it)
-                    },
-                )
+                        onDownloadClick = if (onDownloadChapter != null) {
+                            { onDownloadChapter(listOf(item), it) }
+                        } else {
+                            null
+                        },
+                        onChapterSwipe = {
+                            onChapterSwipe(item, it)
+                        },
+                    )
+                }
             }
+            // KMK -->
         }
+        // KMK <--
     }
 }
 

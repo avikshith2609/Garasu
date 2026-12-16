@@ -83,6 +83,8 @@
     <string name="garasu_zoom_summary">Pinch out to make the pages narrower: that zoom is kept for every series, one for portrait and one for landscape. Lock it so stray touches don\'t zoom (scrolling and taps still work).</string>
     <string name="garasu_zoom_now">Zoom: %1$s in portrait, %2$s in landscape</string>
     <string name="garasu_zoom_reset">Reset zoom</string>
+    <string name="garasu_continue_chapter">Continue · Ch. %1$s</string>
+    <string name="garasu_start_chapter">Start · Ch. %1$s</string>
     <string name="custom_theme_palette_casual">Casual</string>
     <string name="custom_theme_palette_sunset">Sunset</string>
     <string name="custom_theme_palette_outrun">Outrun</string>

@@ -7,6 +7,9 @@ import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -63,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -74,6 +79,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -105,8 +111,9 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
-import tachiyomi.presentation.core.components.material.TextButton
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.clickableNoIndication
@@ -170,22 +177,26 @@ fun MangaInfoBox(
                         brush = Brush.verticalGradient(
                             colors = backdropGradientColors,
                             // KMK -->
-                            startY = size.height / 2,
+                            startY = size.height * 0.3f,
                             // KMK <--
                         ),
                     )
                 }
                 // KMK -->
-                .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
-                .blur(7.dp)
+                // Garasu: the cover, blurred like frosted glass, behind the header
+                .blur(28.dp)
+                // .background(MaterialTheme.colorScheme.surfaceTint.copy(alpha = 0.4f))
                 // .blur(4.dp)
                 // KMK <--
-                .alpha(0.2f),
+                .alpha(/* KMK --> */ 0.5f /* KMK <-- */),
         )
 
         // Manga & source info
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            if (!isTabletUi) {
+            // KMK -->
+            // Garasu: the cover beside the titles on tablets too (as in Tachimanga), larger there
+            if (/* !isTabletUi */ true) {
+                // KMK <--
                 MangaAndSourceTitlesSmall(
                     appBarPadding = appBarPadding,
                     manga = manga,
@@ -203,6 +214,7 @@ fun MangaInfoBox(
                     coverRatio = coverRatio,
                     usePanoramaCover = usePanoramaCover,
                     topAlignCover = topAlignCover,
+                    coverWidth = if (isTabletUi) 160.dp else 120.dp,
                     // KMK <--
                 )
             } else {
@@ -584,6 +596,7 @@ private fun MangaAndSourceTitlesSmall(
     coverRatio: MutableFloatState,
     usePanoramaCover: Boolean = false,
     topAlignCover: Boolean = false,
+    coverWidth: Dp = 100.dp,
     // KMK <--
 ) {
     Row(
@@ -597,7 +610,7 @@ private fun MangaAndSourceTitlesSmall(
         if (usePanoramaCover && coverRatio.floatValue <= RatioSwitchToPanorama) {
             MangaCover.Panorama(
                 modifier = Modifier
-                    .sizeIn(maxHeight = 100.dp)
+                    .sizeIn(maxHeight = /* KMK --> */ coverWidth /* KMK <-- */)
                     // KMK -->
                     .align(if (topAlignCover) Alignment.Top else Alignment.CenterVertically),
                 // KMK <--
@@ -619,7 +632,7 @@ private fun MangaAndSourceTitlesSmall(
             // KMK <--
             MangaCover.Book(
                 modifier = Modifier
-                    .sizeIn(maxWidth = 100.dp)
+                    .sizeIn(maxWidth = /* KMK --> */ coverWidth /* KMK <-- */)
                     // KMK -->
                     .align(if (topAlignCover) Alignment.Top else Alignment.CenterVertically),
                 // KMK <--
@@ -1018,25 +1031,47 @@ private fun RowScope.MangaActionButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.weight(1f),
-        onLongClick = onLongClick,
+    // KMK -->
+    // Garasu: a round glass button with its label under it, as in Tachimanga
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        GlassSurface(
+            modifier = Modifier.size(48.dp),
+            style = GlassDefaults.chrome(),
+            shadowElevation = 4.dp,
+            pressed = pressed,
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = title,
-                color = color,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .size(22.dp)
+                    .align(Alignment.Center),
             )
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = title,
+            color = color,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
     }
+    // KMK <--
 }
