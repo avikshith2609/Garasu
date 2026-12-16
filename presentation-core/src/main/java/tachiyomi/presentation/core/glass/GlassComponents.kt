@@ -46,6 +46,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -630,7 +631,7 @@ fun GlassPillTabs(
 
 /**
  * A floating action button as a capsule of glass (a circle when collapsed), in place of Material's small
- * extended FAB: the same slots.
+ * extended FAB: the same slots. With a [containerColor], the glass is tinted with it (a prominent button).
  */
 @Composable
 fun GlassExtendedFab(
@@ -639,10 +640,16 @@ fun GlassExtendedFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
+    containerColor: Color = Color.Unspecified,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val accent = MaterialTheme.colorScheme.primary
+    val tinted = containerColor != Color.Unspecified
+    val accent = if (tinted) {
+        MaterialTheme.colorScheme.contentColorFor(containerColor)
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     GlassSurface(
         modifier = modifier.height(48.dp),
         style = GlassDefaults.chrome(),
@@ -653,6 +660,7 @@ fun GlassExtendedFab(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
+                .then(if (tinted) Modifier.background(containerColor.copy(alpha = 0.88f)) else Modifier)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
