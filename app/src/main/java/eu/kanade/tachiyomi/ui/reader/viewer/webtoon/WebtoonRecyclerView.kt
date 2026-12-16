@@ -51,6 +51,22 @@ class WebtoonRecyclerView @JvmOverloads constructor(
 
     // KMK -->
     var pinchToZoom = true
+
+    /** Garasu: the zoom the strip rests at (a zoom out, remembered for every series). */
+    var restingRate = DEFAULT_RATE
+
+    /** Garasu: told when a pinch sets a new resting zoom. */
+    var onRestingRateChanged: ((Float) -> Unit)? = null
+
+    /** Garasu: while locked, pinches and double taps don't zoom (scrolling and taps work as usual). */
+    var zoomLocked = false
+        set(value) {
+            field = value
+            // Locked while zoomed in: back to the resting zoom
+            if (value && heightSet && !isZooming && abs(currentScale - restingRate) > 0.01f) {
+                scaleTo(restingRate)
+            }
+        }
     // KMK <--
 
     var tapListener: ((MotionEvent) -> Unit)? = null
@@ -190,6 +206,7 @@ class WebtoonRecyclerView @JvmOverloads constructor(
 
     fun onScale(scaleFactor: Float) {
         // KMK ->
+        if (zoomLocked) return
         if (!detector.isQuickScaling && !pinchToZoom) return
 
         scaleTo(currentScale * scaleFactor)
@@ -233,6 +250,14 @@ class WebtoonRecyclerView @JvmOverloads constructor(
         if (scaleX < minRate) {
             zoom(currentScale, minRate, x, 0f, y, 0f)
         }
+        // KMK -->
+        // Garasu: a zoom out (or back to full width) becomes the zoom every series opens at
+        val rate = currentScale.coerceAtLeast(minRate)
+        if (!zoomLocked && rate <= DEFAULT_RATE + 0.001f) {
+            restingRate = rate.coerceAtMost(DEFAULT_RATE)
+            onRestingRateChanged?.invoke(restingRate)
+        }
+        // KMK <--
     }
 
     fun onManualScroll() {
@@ -254,6 +279,23 @@ class WebtoonRecyclerView @JvmOverloads constructor(
         }
 
         fun onDoubleTapConfirmed(ev: MotionEvent) {
+            // KMK -->
+            // Garasu: a locked zoom doesn't change; zoomed out, a double tap goes back to the resting zoom,
+            // or from it zooms in
+            if (zoomLocked) return
+            if (!isZooming && doubleTapZoom && restingRate < DEFAULT_RATE) {
+                if (abs(scaleX - restingRate) > 0.01f) {
+                    scaleTo(restingRate)
+                } else {
+                    scaleTo(DEFAULT_RATE)
+                    val toScale = 2f
+                    val toX = (halfWidth - ev.x) * (toScale - 1)
+                    val toY = (halfHeight - ev.y) * (toScale - 1)
+                    zoom(DEFAULT_RATE, toScale, 0f, toX, 0f, toY)
+                }
+                return
+            }
+            // KMK <--
             if (!isZooming && doubleTapZoom) {
                 if (scaleX != DEFAULT_RATE) {
                     zoom(currentScale, DEFAULT_RATE, x, 0f, y, 0f)

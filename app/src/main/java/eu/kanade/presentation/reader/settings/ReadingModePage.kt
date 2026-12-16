@@ -1,12 +1,16 @@
 package eu.kanade.presentation.reader.settings
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import eu.kanade.domain.manga.model.readerOrientation
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
@@ -319,7 +323,48 @@ private fun WebtoonViewerSettings(
         label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
         pref = screenModel.preferences.webtoonDisableZoomOut,
     )
+
+    // KMK -->
+    GarasuZoomSettings(screenModel)
+    // KMK <--
 }
+
+// KMK -->
+/** Garasu: the long strip's zoom, kept for every series, and its lock. */
+@Composable
+private fun GarasuZoomSettings(screenModel: ReaderSettingsScreenModel) {
+    val numberFormat = remember { NumberFormat.getPercentInstance() }
+    val portrait by screenModel.preferences.garasuWebtoonZoomPortrait.collectAsState()
+    val landscape by screenModel.preferences.garasuWebtoonZoomLandscape.collectAsState()
+
+    CheckboxItem(
+        label = stringResource(KMR.strings.garasu_zoom_lock),
+        pref = screenModel.preferences.garasuWebtoonZoomLocked,
+    )
+    Text(
+        text = stringResource(KMR.strings.garasu_zoom_summary) + "\n" +
+            stringResource(
+                KMR.strings.garasu_zoom_now,
+                numberFormat.format(portrait),
+                numberFormat.format(landscape),
+            ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+    )
+    if (portrait < 1f || landscape < 1f) {
+        TextButton(
+            onClick = {
+                screenModel.preferences.garasuWebtoonZoomPortrait.set(1f)
+                screenModel.preferences.garasuWebtoonZoomLandscape.set(1f)
+            },
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            Text(stringResource(KMR.strings.garasu_zoom_reset))
+        }
+    }
+}
+// KMK <--
 
 // SY -->
 @Composable

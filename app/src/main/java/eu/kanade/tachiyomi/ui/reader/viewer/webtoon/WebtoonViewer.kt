@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import android.content.res.Configuration
 import android.graphics.PointF
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -24,10 +25,13 @@ import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.Duration
@@ -188,7 +192,8 @@ class WebtoonViewer(
                     if (currentWidth <= 0 || currentHeight <= 0) return@doOnLayout
 
                     if (scaleType == ReaderPreferences.WebtoonScaleType.FIT) {
-                        recycler.scaleTo(1f)
+                        // Garasu: the zoom remembered for every series
+                        recycler.scaleTo(recycler.restingRate)
                         return@doOnLayout
                     }
 
@@ -210,6 +215,36 @@ class WebtoonViewer(
         config.zoomPropertyChangedListener = {
             frame.zoomOutDisabled = it
         }
+
+        // KMK -->
+        // Garasu: the strip opens at the zoom kept for every series (one for portrait, one for landscape);
+        // a pinch out changes it, and the lock keeps stray touches from zooming
+        val zoomPreference = if (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            readerPreferences.garasuWebtoonZoomLandscape
+        } else {
+            readerPreferences.garasuWebtoonZoomPortrait
+        }
+        recycler.restingRate = zoomPreference.get()
+        recycler.onRestingRateChanged = { zoomPreference.set(it) }
+        zoomPreference.changes()
+            .onEach { rate ->
+                // Reset from the settings
+                if (abs(rate - recycler.restingRate) < 0.001f) return@onEach
+                recycler.restingRate = rate
+                recycler.doOnLayout { recycler.scaleTo(rate) }
+            }
+            .launchIn(scope)
+        readerPreferences.garasuWebtoonZoomLocked.changes()
+            .onEach { recycler.zoomLocked = it }
+            .launchIn(scope)
+        recycler.post {
+            recycler.doOnLayout {
+                if (config.webtoonScaleType == ReaderPreferences.WebtoonScaleType.FIT) {
+                    recycler.scaleTo(recycler.restingRate)
+                }
+            }
+        }
+        // KMK <--
 
         config.navigationModeChangedListener = {
             val showOnStart = config.navigationOverlayOnStart || config.forceNavigationOverlay

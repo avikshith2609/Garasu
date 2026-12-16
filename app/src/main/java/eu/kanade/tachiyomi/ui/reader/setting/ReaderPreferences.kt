@@ -111,6 +111,16 @@ class ReaderPreferences(
     val webtoonDisableZoomOut: Preference<Boolean> = preferenceStore.getBoolean("webtoon_disable_zoom_out", false)
 
     // KMK -->
+    // Garasu: the long strip's zoom, kept for every series (one for portrait, one for landscape), and its lock
+    val garasuWebtoonZoomPortrait: Preference<Float> =
+        preferenceStore.getFloat("pref_garasu_webtoon_zoom_portrait", 1f)
+    val garasuWebtoonZoomLandscape: Preference<Float> =
+        preferenceStore.getFloat("pref_garasu_webtoon_zoom_landscape", 1f)
+    val garasuWebtoonZoomLocked: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_webtoon_zoom_locked", false)
+    // KMK <--
+
+    // KMK -->
     val pagedDisableZoomIn: Preference<Boolean> = preferenceStore.getBoolean("paged_disable_zoom_in", false)
     // KMK <--
 

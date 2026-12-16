@@ -1,4 +1,5 @@
-# Garasu: builds the app on every push and publishes the APKs as a GitHub release.
+# Garasu: builds the app on every push. Builds of the garasu branch are published as a release (the latest
+# one, with Garasu.apk at a fixed address); other branches only keep the APKs as a build artifact.
 name: Build Garasu
 
 on:
@@ -35,13 +36,25 @@ jobs:
           java-version-file: .github/.java-version
           distribution: temurin
 
-      # Keeps the build's signing key the same from build to build, so a new build installs over the
-      # last one. A key in the SIGNING_KEY secrets, if set, is used instead (see below).
-      - name: Restore signing key
+      # Every release is signed with the same key, kept in the Actions cache, so a new build installs over
+      # the last one. keep-signing-key.yml keeps the cache from expiring, and a build here fails rather
+      # than sign with any other key. A key in the SIGNING_KEY secrets, if set, is used instead.
+      - name: Restore the release signing key
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: garasu-debug-keystore-v1
+
+      - name: Check the signing key
+        if: ${{ env.SIGNING_KEY == '' }}
+        run: |
+          if [ ! -f ~/.android/debug.keystore ]; then
+            if [ "${{ github.repository_owner }}" = "avikshith2609" ]; then
+              echo "::error::The release signing key is missing from the Actions cache. Not signing with another key: updates wouldn't install over the last version."
+              exit 1
+            fi
+            echo "A fork: the build makes a key of its own."
+          fi
 
       - name: Set up gradle
         uses: gradle/actions/setup-gradle@v4
@@ -63,13 +76,16 @@ jobs:
           keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
 
-      # Garasu's dialogs replace Compose's dialog window style: shows that the replacement is in the APK
-      - name: Check the dialog glass style
-        continue-on-error: true
+      - name: Signing certificate
+        if: ${{ env.SIGNING_KEY == '' }}
         run: |
-          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2"
-          apk="$(ls app/build/outputs/apk/preview/*.apk | head -1)"
-          "$aapt2" dump resources "$apk" | grep -A8 "style/DialogWindowTheme"
+          {
+            echo "### Signing certificate"
+            echo '```'
+            keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey \
+              | grep -E "SHA256:|Owner:"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Name APKs
         id: names
@@ -88,6 +104,8 @@ jobs:
             abi=${abi%-preview}
             cp "$apk" "out/Garasu-$tag-$abi.apk"
           done
+          # The same address always gets the newest: /releases/latest/download/Garasu.apk
+          cp "out/Garasu-$tag-universal.apk" out/Garasu.apk
           ls -la out
 
       - name: Upload APKs
@@ -96,14 +114,32 @@ jobs:
           name: Garasu-${{ steps.names.outputs.TAG }}
           path: out/*.apk
 
+      - name: Release text
+        if: github.ref == 'refs/heads/garasu'
+        run: |
+          tag="${{ steps.names.outputs.TAG }}"
+          {
+            cat RELEASE_NOTES.md
+            echo
+            echo "### Download"
+            echo
+            echo "- **Garasu.apk** works on every Android device. The newest is always at"
+            echo "  https://github.com/${{ github.repository }}/releases/latest/download/Garasu.apk"
+            echo "- **Garasu-$tag-arm64-v8a.apk** is smaller, for nearly every phone and tablet from the last years."
+            echo
+            echo "Installs over the last version: every release is signed with the same key."
+            echo
+            echo "Built from ${{ github.sha }}."
+          } > release-body.md
+
       - name: Publish release
+        if: github.ref == 'refs/heads/garasu'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: garasu-${{ steps.names.outputs.TAG }}
           name: Garasu ${{ steps.names.outputs.TAG }}
           target_commitish: ${{ github.sha }}
-          prerelease: true
-          body: |
-            Built from ${{ github.ref_name }} at ${{ github.sha }}.
-            For most phones and tablets: Garasu-${{ steps.names.outputs.TAG }}-arm64-v8a.apk (or the universal one).
+          prerelease: false
+          make_latest: true
+          body_path: release-body.md
           files: out/*.apk

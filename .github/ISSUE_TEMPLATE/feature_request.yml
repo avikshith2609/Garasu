@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea for Garasu
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you'd like Garasu to do, and when you'd use it.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Anywhere it's done well?
+      description: Tachimanga or another reader that does this, if you know one (a screenshot helps).

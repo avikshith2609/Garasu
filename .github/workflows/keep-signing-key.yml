@@ -1,0 +1,20 @@
+# Keeps the release signing key in the Actions cache: GitHub drops a cache that isn't used for a week,
+# and every release must be signed with the same key for updates to install over the last one. Fails
+# (and GitHub emails the owner) if the key is ever missing.
+name: Keep the signing key
+
+on:
+  schedule:
+    - cron: '41 6 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  keep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Use the cached key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: garasu-debug-keystore-v1
+          fail-on-cache-miss: true

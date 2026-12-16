@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Garasu doesn't work as it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots or a screen recording help a lot.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: "e.g. Samsung Galaxy Tab S11 Ultra, Pixel 9"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: "e.g. 16"
+  - type: input
+    id: version
+    attributes:
+      label: Garasu version
+      description: The release you installed (e.g. r12), or More › About › Version.
+      placeholder: "e.g. r12"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Library
+        - Updates
+        - History
+        - Downloads
+        - Browse or extensions
+        - A manga's page
+        - The reader
+        - Reading insights
+        - Settings
+        - Somewhere else
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Reading mode (if it's in the reader)
+      options:
+        - Long strip
+        - Long strip with gaps
+        - Paged (left to right)
+        - Paged (right to left)
+        - Paged (vertical)
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: If it's about one source or extension, which one.
+  - type: textarea
+    id: log
+    attributes:
+      label: Crash log or error
+      description: "If it crashed: More › Settings › Advanced › Dump crash logs, then attach the file or paste it here."
+      render: text

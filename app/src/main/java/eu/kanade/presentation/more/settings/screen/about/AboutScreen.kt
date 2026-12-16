@@ -55,7 +55,6 @@ import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.CustomIcons
-import tachiyomi.presentation.core.icons.Discord
 import tachiyomi.presentation.core.icons.Github
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -256,16 +255,19 @@ class AboutScreen : Screen() {
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                     ) {
+                        // KMK -->
+                        // Garasu: its own GitHub page, and Komikku's, which it's built on
                         LinkIcon(
-                            label = stringResource(MR.strings.website),
+                            label = "GitHub",
+                            icon = CustomIcons.Github,
+                            url = "https://github.com/avikshith2609/Garasu",
+                        )
+                        LinkIcon(
+                            label = "Komikku",
                             icon = Icons.Outlined.Public,
-                            url = "https://komikku-app.github.io",
+                            url = "https://github.com/komikku-app/komikku",
                         )
-                        LinkIcon(
-                            label = "Discord",
-                            icon = CustomIcons.Discord,
-                            url = "https://discord.gg/85jB7V5AJR",
-                        )
+                        // KMK <--
                         // LinkIcon(
                         //     label = "X",
                         //     icon = CustomIcons.X,
@@ -281,11 +283,6 @@ class AboutScreen : Screen() {
                         //     icon = CustomIcons.Reddit,
                         //     url = "https://www.reddit.com/r/mihonapp",
                         // )
-                        LinkIcon(
-                            label = "GitHub",
-                            icon = CustomIcons.Github,
-                            url = "https://github.com/komikku-app",
-                        )
                     }
                 }
             }

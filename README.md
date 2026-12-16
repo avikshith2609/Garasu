@@ -18,11 +18,13 @@ features, and dresses them in Liquid Glass with the layout of the iOS reader Tac
 
 ## Download
 
-Get the newest build from [Releases](https://github.com/avikshith2609/Garasu/releases): for most phones and
-tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
+**[Garasu.apk](https://github.com/avikshith2609/Garasu/releases/latest/download/Garasu.apk)** is always the
+newest build, for every device. Each [release](https://github.com/avikshith2609/Garasu/releases) also has a
+smaller `Garasu-r<number>-arm64-v8a.apk` for nearly every phone and tablet from the last years.
 
 - Requires Android 8.0 or higher. The full Liquid Glass lens needs Android 13+; Android 12 gets frosted
   glass without the lens, and older versions plain translucent surfaces.
+- Every release is signed with the same key, so each one installs over the last.
 - Garasu is its own app (`app.garasu.beta`), so it installs alongside Komikku. Backups move between them
   (Komikku: *More → Data and storage → Create backup*, then restore it in Garasu).
 
@@ -54,11 +56,16 @@ tablets, `Garasu-r<number>-arm64-v8a.apk` (or the universal APK).
   current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
   most read series and a library overview.
 - **More** in rounded groups with coloured icons, with the settings categories right there.
+- **Zoom lock** for long strips: pinch out to make the pages narrower, and that zoom is kept for every series
+  (one for portrait, one for landscape). The lock button at the bottom of the reader stops pinches and double
+  taps from zooming; scrolling and taps work as usual.
 - **Reader** controls float on glass: a round back button, the chapter on a compact capsule (tap for the
   chapter list), three round buttons at the bottom, and a see-through glass page slider between round
   previous/next buttons. On tablets the slider sits on the right-hand side.
 
 Everything else is Komikku's: see its [feature list](https://github.com/komikku-app/komikku#features).
+
+Found a bug or have an idea? [Open an issue](../../issues/new/choose): there's a form for each.
 
 ## Building
 
@@ -66,18 +73,19 @@ Everything else is Komikku's: see its [feature list](https://github.com/komikku-
 ./gradlew assemblePreview    # the APKs land in app/build/outputs/apk/preview/
 ```
 
-Every push runs [Build Garasu](.github/workflows/garasu_build.yml), which builds the APKs and publishes them as
-a release. The branches:
+Every push runs [Build Garasu](.github/workflows/garasu_build.yml). Builds of `garasu` are published as a
+release (with `RELEASE_NOTES.md` as its text); other branches keep the APKs as a build artifact. The branches:
 
 - `garasu`: the app.
 - `master`: Komikku as it was forked, to pull Komikku's updates from.
 
 ### Signing
 
-The CI signs builds with a key it keeps in its cache, so each build installs over the last one. GitHub drops
-caches unused for 7 days, which would change the key (and need an uninstall). To sign with a permanent key,
-add these repository secrets: `SIGNING_KEY` (the keystore, base64), `ALIAS`, `KEY_STORE_PASSWORD` and
-`KEY_PASSWORD`. The build uses them when they're there.
+Every release is signed with the same key, kept in the build's cache. [Keep the signing key](.github/workflows/keep-signing-key.yml)
+uses it twice a week so GitHub never drops it, a build fails rather than sign with any other key, and each
+build's summary shows the key's fingerprint. To sign with a key of your own instead, add these repository
+secrets: `SIGNING_KEY` (the keystore, base64), `ALIAS`, `KEY_STORE_PASSWORD` and `KEY_PASSWORD`. (Changing the
+key means uninstalling once.)
 
 ## Credits
 
