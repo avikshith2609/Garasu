@@ -1,6 +1,7 @@
 package eu.kanade.presentation.manga
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -531,36 +532,8 @@ private fun MangaScreenSmallImpl(
             // KMK -->
             // Garasu: a capsule of glass (was SmallExtendedFloatingActionButton)
             GlassExtendedFab(
+                text = { GarasuContinueLabel(state) },
                 // KMK <--
-                text = {
-                    val isReading = remember(state.chapters) {
-                        state.chapters.fastAny { it.chapter.read }
-                    }
-                    // KMK -->
-                    // Garasu: the capsule names the chapter it goes to
-                    val nextChapterNumber = remember(state.chapters) {
-                        state.chapters
-                            .filter { !it.chapter.read && it.chapter.chapterNumber >= 0 }
-                            .minOfOrNull { it.chapter.chapterNumber }
-                    }
-                    Text(
-                        text = if (nextChapterNumber != null) {
-                            stringResource(
-                                if (isReading) {
-                                    KMR.strings.garasu_continue_chapter
-                                } else {
-                                    KMR.strings.garasu_start_chapter
-                                },
-                                formatChapterNumber(nextChapterNumber),
-                            )
-                        } else {
-                            // KMK <--
-                            stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start)
-                            // KMK -->
-                        },
-                        // KMK <--
-                    )
-                },
                 icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
                 onClick = onContinueReading,
                 // KMK -->
@@ -906,12 +879,7 @@ private fun MangaScreenLargeImpl(
     val expandRelatedMangas by uiPreferences.expandRelatedMangas.collectAsState()
     val showRelatedMangasInOverflow by uiPreferences.relatedMangasInOverflow.collectAsState()
 
-    var layoutSize by remember { mutableStateOf(IntSize.Zero) }
-    var fabSize by remember { mutableStateOf(IntSize.Zero) }
-    var positionOnScreen by remember { mutableStateOf(Offset.Zero) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    val fabPosition by uiPreferences.readButtonPosition.collectAsState()
-    val readButtonPosition = uiPreferences.readButtonPosition
+    // Garasu: on tablets the continue button sits under the cover (see startContent), not floating
     // KMK <--
 
     val insetPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -987,71 +955,8 @@ private fun MangaScreenLargeImpl(
             }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        floatingActionButton = {
-            val isFABVisible = remember(chapters) {
-                chapters.fastAny { !it.chapter.read } && !isAnySelected
-            }
-            // KMK -->
-            // Garasu: a capsule of glass (was SmallExtendedFloatingActionButton)
-            GlassExtendedFab(
-                // KMK <--
-                text = {
-                    val isReading = remember(state.chapters) {
-                        state.chapters.fastAny { it.chapter.read }
-                    }
-                    // KMK -->
-                    // Garasu: the capsule names the chapter it goes to
-                    val nextChapterNumber = remember(state.chapters) {
-                        state.chapters
-                            .filter { !it.chapter.read && it.chapter.chapterNumber >= 0 }
-                            .minOfOrNull { it.chapter.chapterNumber }
-                    }
-                    Text(
-                        text = if (nextChapterNumber != null) {
-                            stringResource(
-                                if (isReading) {
-                                    KMR.strings.garasu_continue_chapter
-                                } else {
-                                    KMR.strings.garasu_start_chapter
-                                },
-                                formatChapterNumber(nextChapterNumber),
-                            )
-                        } else {
-                            // KMK <--
-                            stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start)
-                            // KMK -->
-                        },
-                        // KMK <--
-                    )
-                },
-                icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
-                onClick = onContinueReading,
-                // KMK -->
-                // Garasu: a capsule pinned at the bottom, always showing the chapter
-                expanded = true,
-                // KMK <--
-                modifier = Modifier.animateFloatingActionButton(
-                    visible = isFABVisible,
-                    alignment = /* KMK --> */ Alignment.BottomCenter /* KMK <-- */,
-                )
-                    // KMK -->
-                    .offset { IntOffset(offsetX.roundToInt(), 0) }
-                    .onGloballyPositioned { coordinates ->
-                        fabSize = coordinates.size
-                        positionOnScreen = coordinates.positionOnScreen()
-                    },
-                // Garasu: the capsule sits in the middle; no dragging it to a side
-                containerColor = MaterialTheme.colorScheme.primary,
-                // KMK <--
-            )
-        },
         // KMK -->
-        // Garasu: the capsule in the middle
-        floatingActionButtonPosition = FabPosition.Center,
         modifier = Modifier
-            .onGloballyPositioned { coordinates ->
-                layoutSize = coordinates.size
-            }
             .hazeSource(state = hazeState),
         // KMK <--
     ) { contentPadding ->
@@ -1094,6 +999,24 @@ private fun MangaScreenLargeImpl(
                             coverRatio = coverRatio,
                             // KMK <--
                         )
+                        // KMK -->
+                        // Garasu: the continue button right under the cover, within reach on a tablet
+                        val isContinueVisible = remember(chapters) {
+                            chapters.fastAny { !it.chapter.read }
+                        }
+                        AnimatedVisibility(visible = isContinueVisible && !isAnySelected) {
+                            GlassExtendedFab(
+                                text = { GarasuContinueLabel(state) },
+                                icon = { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null) },
+                                onClick = onContinueReading,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                wide = true,
+                            )
+                        }
+                        // KMK <--
                         MangaActionRow(
                             favorite = state.manga.favorite,
                             trackingCount = state.trackingCount,
@@ -1461,3 +1384,32 @@ fun metadataDescription(source: Source): MetadataDescriptionComposable? {
     }
 }
 // SY <--
+
+// KMK -->
+/** Garasu: "Continue · Ch. X" (or "Start · Ch. X"), naming the chapter the button goes to. */
+@Composable
+private fun GarasuContinueLabel(state: MangaScreenModel.State.Success) {
+    val isReading = remember(state.chapters) {
+        state.chapters.fastAny { it.chapter.read }
+    }
+    val nextChapterNumber = remember(state.chapters) {
+        state.chapters
+            .filter { !it.chapter.read && it.chapter.chapterNumber >= 0 }
+            .minOfOrNull { it.chapter.chapterNumber }
+    }
+    Text(
+        text = if (nextChapterNumber != null) {
+            stringResource(
+                if (isReading) {
+                    KMR.strings.garasu_continue_chapter
+                } else {
+                    KMR.strings.garasu_start_chapter
+                },
+                formatChapterNumber(nextChapterNumber),
+            )
+        } else {
+            stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start)
+        },
+    )
+}
+// KMK <--

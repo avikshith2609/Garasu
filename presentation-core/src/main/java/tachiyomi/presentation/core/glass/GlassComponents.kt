@@ -641,6 +641,8 @@ fun GlassExtendedFab(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    /** Fill the width it's given, with the icon and text in the middle (a wide button rather than a capsule). */
+    wide: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -660,6 +662,7 @@ fun GlassExtendedFab(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
+                .then(if (wide) Modifier.fillMaxWidth() else Modifier)
                 .then(if (tinted) Modifier.background(containerColor.copy(alpha = 0.88f)) else Modifier)
                 .clickable(
                     interactionSource = interactionSource,
@@ -669,6 +672,7 @@ fun GlassExtendedFab(
                 )
                 .padding(horizontal = 12.dp)
                 .animateContentSize(),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CompositionLocalProvider(LocalContentColor provides accent) {
