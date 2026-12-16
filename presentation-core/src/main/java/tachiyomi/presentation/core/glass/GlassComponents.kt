@@ -1,12 +1,18 @@
 package tachiyomi.presentation.core.glass
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,10 +37,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -447,6 +458,7 @@ fun GlassSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    badges: List<Int?> = emptyList(),
 ) {
     val style = GlassDefaults.chrome()
     val colorScheme = MaterialTheme.colorScheme
@@ -488,14 +500,18 @@ fun GlassSegmentedControl(
                             .semantics { this.selected = selected },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) colorScheme.primary else colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) colorScheme.primary else colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            badges.getOrNull(index)?.takeIf { it > 0 }?.let { GlassCountBadge(it) }
+                        }
                     }
                 }
             }
@@ -535,6 +551,136 @@ fun GlassIconButton(
             contentAlignment = Alignment.Center,
         ) {
             content()
+        }
+    }
+}
+
+/** A small count in a capsule, next to a tab's or segment's label. */
+@Composable
+fun GlassCountBadge(count: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .padding(start = 6.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * A row of tabs as capsules (scrolls when they don't fit), like Tachimanga's categories: the selected one
+ * is a pill of tinted glass. Keeps the selected one in view.
+ */
+@Composable
+fun GlassPillTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    badges: List<Int?> = emptyList(),
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex in labels.indices) listState.animateScrollToItem(selectedIndex)
+    }
+    val colorScheme = MaterialTheme.colorScheme
+    LazyRow(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        itemsIndexed(labels) { index, label ->
+            val selected = index == selectedIndex
+            val background by animateColorAsState(
+                if (selected) colorScheme.secondaryContainer else colorScheme.onSurface.copy(alpha = 0.06f),
+                label = "pill",
+            )
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(background)
+                    .clickable(role = Role.Tab, onClick = { onSelect(index) })
+                    .semantics { this.selected = selected }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                badges.getOrNull(index)?.let { GlassCountBadge(it) }
+            }
+        }
+    }
+}
+
+/**
+ * A floating action button as a capsule of glass (a circle when collapsed), in place of Material's small
+ * extended FAB: the same slots.
+ */
+@Composable
+fun GlassExtendedFab(
+    text: @Composable () -> Unit,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    expanded: Boolean = true,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val accent = MaterialTheme.colorScheme.primary
+    GlassSurface(
+        modifier = modifier.height(48.dp),
+        style = GlassDefaults.chrome(),
+        shadowElevation = 8.dp,
+        contentColor = accent,
+        pressed = pressed,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 12.dp)
+                .animateContentSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides accent) {
+                icon()
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally(),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.width(8.dp))
+                        ProvideTextStyle(
+                            MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        ) {
+                            text()
+                        }
+                        Box(modifier = Modifier.width(4.dp))
+                    }
+                }
+            }
         }
     }
 }

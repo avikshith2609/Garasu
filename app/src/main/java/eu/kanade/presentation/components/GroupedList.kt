@@ -156,4 +156,39 @@ fun GroupedRow(
         )
     }
 }
+
+/**
+ * One row of a grouped card drawn row by row (as in a lazy list): the first row rounds the card's top, the
+ * last its bottom, and rows after the first have a hairline above them.
+ */
+@Composable
+fun GroupedCardSegment(
+    isFirst: Boolean,
+    isLast: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val corner = 20.dp
+    val shape = RoundedCornerShape(
+        topStart = if (isFirst) corner else 0.dp,
+        topEnd = if (isFirst) corner else 0.dp,
+        bottomStart = if (isLast) corner else 0.dp,
+        bottomEnd = if (isLast) corner else 0.dp,
+    )
+    Column(
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        if (!isFirst) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
+        }
+        content()
+    }
+}
 // KMK <--

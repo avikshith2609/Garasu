@@ -7,7 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.topSmallPaddingValues
+import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.plus
@@ -162,7 +162,10 @@ fun SourceFeedScreen(
         },
         floatingActionButton = {
             // KMK -->
-            SmallExtendedFloatingActionButton(
+            // KMK -->
+            // Garasu: a capsule of glass (was SmallExtendedFloatingActionButton)
+            GlassExtendedFab(
+                // KMK <--
                 text = {
                     Text(
                         text = if (hasFilters) {

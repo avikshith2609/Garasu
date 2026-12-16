@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
@@ -158,7 +160,9 @@ fun Scaffold(
             startBar = startBar,
             bottomBar = bottomBar,
             content = content,
-            snackbar = snackbarHost,
+            // KMK -->
+            snackbar = { GlassSnackbarTheme(snackbarHost) },
+            // KMK <--
             contentWindowInsets = remainingWindowInsets,
             fab = floatingActionButton,
             // KMK -->
@@ -169,6 +173,24 @@ fun Scaffold(
         )
     }
 }
+
+// KMK -->
+/** Garasu: snackbars as rounded capsules of dark glass, whatever the screen passes. */
+@Composable
+private fun GlassSnackbarTheme(content: @Composable () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    val dark = colorScheme.background.luminance() < 0.5f
+    MaterialTheme(
+        colorScheme = colorScheme.copy(
+            inverseSurface = if (dark) Color(0xF22C2C2C) else Color(0xF01F1F1F),
+            inverseOnSurface = Color(0xFFF2F2F2),
+        ),
+        shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(22.dp)),
+        typography = MaterialTheme.typography,
+        content = content,
+    )
+}
+// KMK <--
 
 /**
  * Layout for a [Scaffold]'s content.

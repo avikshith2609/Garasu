@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -76,6 +75,7 @@ import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -196,7 +196,10 @@ class MigrationConfigScreen(private val mangaIds: Collection<Long>) : Screen() {
                     exit = fadeOut(),
                     content = {
                         // KMK <--
-                        SmallExtendedFloatingActionButton(
+                        // KMK -->
+                        // Garasu: a capsule of glass (was SmallExtendedFloatingActionButton)
+                        GlassExtendedFab(
+                            // KMK <--
                             text = { Text(text = stringResource(MR.strings.migrationConfigScreen_continueButtonText)) },
                             icon = { Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null) },
                             onClick = {

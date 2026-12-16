@@ -27,7 +27,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.animateFloatingActionButton
@@ -79,6 +78,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.glass.GlassSegmentedControl
 import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -178,7 +178,10 @@ data object DownloadsTab : Tab {
             floatingActionButton = {
                 if (page == PAGE_QUEUE) {
                     val isRunning by queueModel.isDownloaderRunning.collectAsState()
-                    SmallExtendedFloatingActionButton(
+                    // KMK -->
+                    // Garasu: a capsule of glass (was SmallExtendedFloatingActionButton)
+                    GlassExtendedFab(
+                        // KMK <--
                         text = {
                             Text(text = stringResource(if (isRunning) MR.strings.action_pause else MR.strings.action_resume))
                         },

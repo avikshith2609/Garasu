@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
@@ -33,7 +34,10 @@ import kotlinx.collections.immutable.persistentMapOf
 @Composable
 fun BadgeGroup(
     modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.extraSmall,
+    // KMK -->
+    // Garasu: badges are capsules
+    shape: Shape = RoundedCornerShape(percent = 50),
+    // KMK <--
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -59,7 +63,9 @@ fun Badge(
         modifier = modifier
             .clip(shape)
             .background(color)
-            .padding(horizontal = 3.dp, vertical = 1.dp),
+            // KMK -->
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        // KMK <--
         color = textColor,
         fontWeight = FontWeight.Medium,
         maxLines = 1,

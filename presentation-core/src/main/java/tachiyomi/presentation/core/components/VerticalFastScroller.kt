@@ -2,6 +2,7 @@ package tachiyomi.presentation.core.components
 
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -218,7 +219,10 @@ fun VerticalFastScroller(
                     .height(ThumbLength)
                     .padding(horizontal = 8.dp)
                     .padding(end = endContentPadding)
-                    .width(ThumbThickness)
+                    // KMK -->
+                    // Garasu: a slim capsule, wider while it's dragged
+                    .width(animateDpAsState(if (isThumbDragged) ThumbThicknessDragged else ThumbThickness).value)
+                    // KMK <--
                     .alpha(alpha.value)
                     .background(color = thumbColor, shape = ThumbShape),
             )
@@ -406,8 +410,11 @@ fun VerticalGridFastScroller(
                         },
                     )
                     .height(ThumbLength)
-                    .padding(end = endContentPadding)
-                    .width(ThumbThickness)
+                    // KMK -->
+                    // Garasu: a slim capsule in the grid's margin, clear of the covers; wider while it's dragged
+                    .padding(end = endContentPadding + ThumbEdgeInset)
+                    .width(animateDpAsState(if (isThumbDragged) ThumbThicknessDragged else ThumbThickness).value)
+                    // KMK <--
                     .alpha(alpha.value)
                     .background(color = thumbColor, shape = ThumbShape),
             )
@@ -461,8 +468,14 @@ object Scroller {
 }
 
 private val ThumbLength = 48.dp
-private val ThumbThickness = 12.dp
-private val ThumbShape = RoundedCornerShape(ThumbThickness / 2)
+
+// KMK -->
+// Garasu: slim capsules (12 dp wide before), set in from the edge in grids
+private val ThumbThickness = 4.dp
+private val ThumbThicknessDragged = 8.dp
+private val ThumbEdgeInset = 2.dp
+private val ThumbShape = RoundedCornerShape(percent = 50)
+// KMK <--
 private val ScrollBarVisibilityDurationMillis = 2000L
 private val ImmediateFadeOutAnimationSpec = tween<Float>(
     durationMillis = ViewConfiguration.getScrollBarFadeDuration(),
