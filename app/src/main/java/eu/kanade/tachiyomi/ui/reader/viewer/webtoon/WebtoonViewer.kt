@@ -212,13 +212,16 @@ class WebtoonViewer(
         }
         // KMK <--
 
-        config.zoomPropertyChangedListener = {
-            frame.zoomOutDisabled = it
-        }
+        // KMK -->
+        // Garasu: "Disable zoom out" is gone; the zoom lock keeps stray touches from zooming instead
+        // config.zoomPropertyChangedListener = {
+        //     frame.zoomOutDisabled = it
+        // }
+        // KMK <--
 
         // KMK -->
         // Garasu: the strip opens at the zoom kept for every series (one for portrait, one for landscape);
-        // a pinch out changes it, and the lock keeps stray touches from zooming
+        // a pinch in or a preset changes it, and the lock keeps stray touches from zooming
         val zoomPreference = if (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             readerPreferences.garasuWebtoonZoomLandscape
         } else {

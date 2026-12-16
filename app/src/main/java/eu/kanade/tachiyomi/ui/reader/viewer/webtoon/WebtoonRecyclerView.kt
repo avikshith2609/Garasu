@@ -407,6 +407,9 @@ class WebtoonRecyclerView @JvmOverloads constructor(
 }
 
 private const val ANIMATOR_DURATION_TIME = 200
-private const val MIN_RATE = 0.5f
+// KMK -->
+// Garasu: zoom out as far as 30% (the presets go 100% to 30%)
+private const val MIN_RATE = 0.3f
+// KMK <--
 private const val DEFAULT_RATE = 1f
 private const val MAX_SCALE_RATE = 3f

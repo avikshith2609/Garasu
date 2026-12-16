@@ -1,5 +1,6 @@
 package eu.kanade.presentation.reader.settings
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -10,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.manga.model.readerOrientation
 import eu.kanade.domain.manga.model.readingMode
@@ -28,6 +30,7 @@ import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.text.NumberFormat
+import kotlin.math.abs
 
 @Composable
 internal fun ReadingModePage(screenModel: ReaderSettingsScreenModel) {
@@ -318,13 +321,12 @@ private fun WebtoonViewerSettings(
         label = stringResource(KMR.strings.pref_pinch_to_zoom),
         pref = screenModel.preferences.webtoonPinchToZoomEnabled,
     )
-    // KMK <--
-    CheckboxItem(
-        label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
-        pref = screenModel.preferences.webtoonDisableZoomOut,
-    )
+    // Garasu: "Disable zoom out" is gone; the zoom lock below covers stray touches
+    // CheckboxItem(
+    //     label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
+    //     pref = screenModel.preferences.webtoonDisableZoomOut,
+    // )
 
-    // KMK -->
     GarasuZoomSettings(screenModel)
     // KMK <--
 }
@@ -336,6 +338,28 @@ private fun GarasuZoomSettings(screenModel: ReaderSettingsScreenModel) {
     val numberFormat = remember { NumberFormat.getPercentInstance() }
     val portrait by screenModel.preferences.garasuWebtoonZoomPortrait.collectAsState()
     val landscape by screenModel.preferences.garasuWebtoonZoomLandscape.collectAsState()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Presets in 10% steps for the orientation the phone is in now
+    SettingsChipRow(
+        if (isLandscape) KMR.strings.garasu_zoom_preset_landscape else KMR.strings.garasu_zoom_preset_portrait,
+    ) {
+        val current = if (isLandscape) landscape else portrait
+        ZOOM_PRESETS.forEach { preset ->
+            FilterChip(
+                selected = abs(current - preset) < 0.005f,
+                onClick = {
+                    val pref = if (isLandscape) {
+                        screenModel.preferences.garasuWebtoonZoomLandscape
+                    } else {
+                        screenModel.preferences.garasuWebtoonZoomPortrait
+                    }
+                    pref.set(preset)
+                },
+                label = { Text(numberFormat.format(preset)) },
+            )
+        }
+    }
 
     CheckboxItem(
         label = stringResource(KMR.strings.garasu_zoom_lock),
@@ -364,6 +388,8 @@ private fun GarasuZoomSettings(screenModel: ReaderSettingsScreenModel) {
         }
     }
 }
+
+private val ZOOM_PRESETS = listOf(1f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f)
 // KMK <--
 
 // SY -->

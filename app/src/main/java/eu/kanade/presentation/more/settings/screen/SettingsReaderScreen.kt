@@ -479,11 +479,12 @@ object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.webtoonPinchToZoomEnabled,
                     title = stringResource(KMR.strings.pref_pinch_to_zoom),
                 ),
+                // Garasu: "Disable zoom out" is gone; the reader's zoom lock covers stray touches
+                // Preference.PreferenceItem.SwitchPreference(
+                //     preference = readerPreferences.webtoonDisableZoomOut,
+                //     title = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
+                // ),
                 // KMK <--
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = readerPreferences.webtoonDisableZoomOut,
-                    title = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
-                ),
                 // SY -->
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.pageTransitionsWebtoon,

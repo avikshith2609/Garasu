@@ -80,7 +80,9 @@
     <string name="garasu_zoom_lock">Lock zoom</string>
     <string name="garasu_zoom_locked">Zoom locked at %1$s</string>
     <string name="garasu_zoom_unlocked">Zoom unlocked: pinch to change it</string>
-    <string name="garasu_zoom_summary">Pinch out to make the pages narrower: that zoom is kept for every series, one for portrait and one for landscape. Lock it so stray touches don\'t zoom (scrolling and taps still work).</string>
+    <string name="garasu_zoom_summary">Pick a zoom above, or pinch in (fingers together) to make the pages narrower: the zoom is kept for every series, one for portrait and one for landscape. Lock it so stray touches don\'t zoom (scrolling and taps still work).</string>
+    <string name="garasu_zoom_preset_portrait">Zoom in portrait</string>
+    <string name="garasu_zoom_preset_landscape">Zoom in landscape</string>
     <string name="garasu_zoom_now">Zoom: %1$s in portrait, %2$s in landscape</string>
     <string name="garasu_zoom_reset">Reset zoom</string>
     <string name="garasu_continue_chapter">Continue · Ch. %1$s</string>

@@ -56,9 +56,10 @@ smaller `Garasu-r<number>-arm64-v8a.apk` for nearly every phone and tablet from 
   current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
   most read series and a library overview.
 - **More** in rounded groups with coloured icons, with the settings categories right there.
-- **Zoom lock** for long strips: pinch out to make the pages narrower, and that zoom is kept for every series
-  (one for portrait, one for landscape). The lock button at the bottom of the reader stops pinches and double
-  taps from zooming; scrolling and taps work as usual.
+- **Zoom for long strips:** pick a zoom from 100% down to 30% in the reader settings, or pinch in (fingers
+  together) to make the pages narrower. The zoom is kept for every series (one for portrait, one for
+  landscape). The lock button at the bottom of the reader stops pinches and double taps from zooming;
+  scrolling and taps work as usual.
 - **Reader** controls float on glass: a round back button, the chapter on a compact capsule (tap for the
   chapter list), three round buttons at the bottom, and a see-through glass page slider between round
   previous/next buttons. On tablets the slider sits on the right-hand side.
