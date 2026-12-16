@@ -1,10 +1,12 @@
 package eu.kanade.presentation.updates
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.Refresh
@@ -25,8 +27,12 @@ import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.presentation.components.GroupedCard
+import eu.kanade.presentation.components.GroupedListColors
+import eu.kanade.presentation.components.GroupedRow
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
+import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesScreenModel
@@ -35,9 +41,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -74,6 +82,7 @@ fun UpdateScreen(
     // KMK -->
     usePanoramaCover: Boolean,
     collapseToggle: (key: String) -> Unit,
+    onClickUpdateErrors: () -> Unit,
     // KMK <--
 ) {
     BackHandler(enabled = state.selectionMode) {
@@ -107,6 +116,15 @@ fun UpdateScreen(
     ) { contentPadding ->
         when {
             state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
+            // KMK -->
+            state.items.isEmpty() && state.updateErrorCount > 0 -> Column(Modifier.padding(contentPadding)) {
+                UpdateErrorsCard(count = state.updateErrorCount, onClick = onClickUpdateErrors)
+                EmptyScreen(
+                    stringRes = MR.strings.information_no_recent,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            // KMK <--
             state.items.isEmpty() -> EmptyScreen(
                 stringRes = MR.strings.information_no_recent,
                 modifier = Modifier.padding(contentPadding),
@@ -137,6 +155,17 @@ fun UpdateScreen(
                         contentPadding = contentPadding,
                     ) {
                         updatesLastUpdatedItem(lastUpdated)
+                        // KMK -->
+                        if (state.updateErrorCount > 0) {
+                            item(key = "updates-errors") {
+                                UpdateErrorsCard(
+                                    count = state.updateErrorCount,
+                                    onClick = onClickUpdateErrors,
+                                    modifier = Modifier.animateItemFastScroll(),
+                                )
+                            }
+                        }
+                        // KMK <--
 
                         updatesUiItems(
                             // KMK -->
@@ -270,3 +299,24 @@ sealed interface UpdatesUiModel {
     data class Leader(override val item: UpdatesItem, override val isExpandable: Boolean) : Item(item)
     // KMK <--
 }
+
+// KMK -->
+/** Garasu: titles whose last library update failed, at the top of Updates; opens the list of errors. */
+@Composable
+private fun UpdateErrorsCard(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    GroupedCard(modifier = modifier) {
+        GroupedRow(
+            title = pluralStringResource(KMR.plurals.garasu_update_errors_count, count, count),
+            subtitle = stringResource(KMR.strings.garasu_update_errors_subtitle),
+            icon = Icons.Outlined.ErrorOutline,
+            tint = GroupedListColors.Red,
+            showDivider = false,
+            onClick = onClick,
+        )
+    }
+}
+// KMK <--

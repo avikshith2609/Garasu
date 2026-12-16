@@ -48,6 +48,7 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.libraryUpdateError.interactor.GetLibraryUpdateErrorWithRelations
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.source.service.SourceManager
@@ -73,6 +74,9 @@ class UpdatesScreenModel(
     // SY -->
     readerPreferences: ReaderPreferences = Injekt.get(),
     // SY <--
+    // KMK -->
+    getLibraryUpdateErrorWithRelations: GetLibraryUpdateErrorWithRelations = Injekt.get(),
+    // KMK <--
 ) : StateScreenModel<UpdatesScreenModel.State>(State()) {
 
     private val _events: Channel<Event> = Channel(Int.MAX_VALUE)
@@ -144,6 +148,17 @@ class UpdatesScreenModel(
                     }
                 }
         }
+
+        // KMK -->
+        // Garasu: titles whose last library update failed, shown at the top of Updates
+        screenModelScope.launchIO {
+            getLibraryUpdateErrorWithRelations.subscribeAll()
+                .map { errors -> errors.size }
+                .distinctUntilChanged()
+                .catch { logcat(LogPriority.ERROR, it) }
+                .collectLatest { count -> mutableState.update { it.copy(updateErrorCount = count) } }
+        }
+        // KMK <--
 
         screenModelScope.launchIO {
             merge(downloadManager.statusFlow(), downloadManager.progressFlow())
@@ -593,6 +608,7 @@ class UpdatesScreenModel(
         val items: PersistentList<UpdatesItem> = persistentListOf(),
         // KMK -->
         val expandedState: Set<String> = persistentSetOf(),
+        val updateErrorCount: Int = 0,
         // KMK <--
         val dialog: Dialog? = null,
     ) {

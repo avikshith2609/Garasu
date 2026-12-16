@@ -1,3 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <plurals name="garasu_update_errors_count">
+        <item quantity="one">%d title failed to update</item>
+        <item quantity="other">%d titles failed to update</item>
+    </plurals>
 </resources>
