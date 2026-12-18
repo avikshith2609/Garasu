@@ -4,4 +4,8 @@
         <item quantity="one">%d title failed to update</item>
         <item quantity="other">%d titles failed to update</item>
     </plurals>
+    <plurals name="garasu_updating_titles">
+        <item quantity="one">Updating %d title</item>
+        <item quantity="other">Updating %d titles</item>
+    </plurals>
 </resources>

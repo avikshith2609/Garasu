@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FindReplace
 import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material.icons.outlined.VerticalAlignTop
@@ -69,6 +70,10 @@ fun LibraryUpdateErrorScreen(
     onErrorDelete: (Long) -> Unit,
     onErrorSelected: (LibraryUpdateErrorItem, Boolean, Boolean) -> Unit,
     navigateUp: () -> Unit,
+    // KMK -->
+    onRetryAll: () -> Unit,
+    onRetrySelected: () -> Unit,
+    // KMK <--
 ) {
     BackHandler(enabled = state.selectionMode, onBack = { onSelectAll(false) })
 
@@ -120,6 +125,10 @@ fun LibraryUpdateErrorScreen(
                 onClickInvertSelection = onInvertSelection,
                 onClickDeleteErrors = onErrorsDelete,
                 scrollBehavior = scrollBehavior,
+                // KMK -->
+                onClickRetryAll = onRetryAll,
+                onClickRetrySelected = onRetrySelected,
+                // KMK <--
             )
         },
         bottomBar = {
@@ -313,6 +322,10 @@ private fun LibraryUpdateErrorAppBar(
     onClickInvertSelection: () -> Unit,
     onClickDeleteErrors: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
+    // KMK -->
+    onClickRetryAll: () -> Unit,
+    onClickRetrySelected: () -> Unit,
+    // KMK <--
 ) {
     AppBar(
         title = title,
@@ -321,6 +334,14 @@ private fun LibraryUpdateErrorAppBar(
             if (itemCnt > 0) {
                 AppBarActions(
                     persistentListOf(
+                        // KMK -->
+                        // Garasu: update just these titles again
+                        AppBar.Action(
+                            title = stringResource(KMR.strings.garasu_update_errors_retry_all),
+                            icon = Icons.Outlined.Refresh,
+                            onClick = onClickRetryAll,
+                        ),
+                        // KMK <--
                         AppBar.Action(
                             title = stringResource(MR.strings.action_select_all),
                             icon = Icons.Outlined.SelectAll,
@@ -335,6 +356,13 @@ private fun LibraryUpdateErrorAppBar(
         actionModeActions = {
             AppBarActions(
                 persistentListOf(
+                    // KMK -->
+                    AppBar.Action(
+                        title = stringResource(KMR.strings.garasu_update_errors_retry_selected),
+                        icon = Icons.Outlined.Refresh,
+                        onClick = onClickRetrySelected,
+                    ),
+                    // KMK <--
                     AppBar.Action(
                         title = stringResource(MR.strings.action_delete),
                         icon = Icons.Outlined.DeleteOutline,

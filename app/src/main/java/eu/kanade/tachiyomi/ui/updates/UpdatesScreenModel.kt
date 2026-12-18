@@ -153,10 +153,10 @@ class UpdatesScreenModel(
         // Garasu: titles whose last library update failed, shown at the top of Updates
         screenModelScope.launchIO {
             getLibraryUpdateErrorWithRelations.subscribeAll()
-                .map { errors -> errors.size }
+                .map { errors -> errors.map { it.mangaId }.distinct() }
                 .distinctUntilChanged()
                 .catch { logcat(LogPriority.ERROR, it) }
-                .collectLatest { count -> mutableState.update { it.copy(updateErrorCount = count) } }
+                .collectLatest { ids -> mutableState.update { it.copy(updateErrorMangaIds = ids) } }
         }
         // KMK <--
 
@@ -227,6 +227,18 @@ class UpdatesScreenModel(
                 )
             }
     }
+
+    // KMK -->
+    /** Garasu: update only the titles whose last update failed. */
+    fun retryFailedUpdates() {
+        val mangaIds = state.value.updateErrorMangaIds
+        if (mangaIds.isEmpty()) return
+        val started = LibraryUpdateJob.startNow(Injekt.get<Application>(), mangaIds = mangaIds)
+        screenModelScope.launch {
+            _events.send(Event.FailedUpdatesRetried(started, mangaIds.size))
+        }
+    }
+    // KMK <--
 
     fun updateLibrary(): Boolean {
         val started = LibraryUpdateJob.startNow(Injekt.get<Application>())
@@ -608,10 +620,14 @@ class UpdatesScreenModel(
         val items: PersistentList<UpdatesItem> = persistentListOf(),
         // KMK -->
         val expandedState: Set<String> = persistentSetOf(),
-        val updateErrorCount: Int = 0,
+        val updateErrorMangaIds: List<Long> = emptyList(),
         // KMK <--
         val dialog: Dialog? = null,
     ) {
+        // KMK -->
+        val updateErrorCount: Int get() = updateErrorMangaIds.size
+        // KMK <--
+
         val selected = items.filter { it.selected }
         val selectionMode = selected.isNotEmpty()
 
@@ -656,6 +672,10 @@ class UpdatesScreenModel(
     sealed interface Event {
         data object InternalError : Event
         data class LibraryUpdateTriggered(val started: Boolean) : Event
+
+        // KMK -->
+        data class FailedUpdatesRetried(val started: Boolean, val count: Int) : Event
+        // KMK <--
     }
 }
 

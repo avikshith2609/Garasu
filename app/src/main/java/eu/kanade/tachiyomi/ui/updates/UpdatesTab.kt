@@ -35,9 +35,11 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.updates.UpdatesScreenModel.Event
 import kotlinx.coroutines.flow.collectLatest
 import mihon.feature.upcoming.UpcomingScreen
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
@@ -117,6 +119,7 @@ data object UpdatesTab : Tab {
             usePanoramaCover = usePanoramaCover,
             collapseToggle = screenModel::toggleExpandedState,
             onClickUpdateErrors = { navigator.push(LibraryUpdateErrorScreen()) },
+            onRetryFailedUpdates = screenModel::retryFailedUpdates,
             // KMK <--
         )
 
@@ -151,6 +154,16 @@ data object UpdatesTab : Tab {
                         }
                         screenModel.snackbarHostState.showSnackbar(context.stringResource(msg))
                     }
+                    // KMK -->
+                    is Event.FailedUpdatesRetried -> {
+                        val msg = if (event.started) {
+                            context.pluralStringResource(KMR.plurals.garasu_updating_titles, event.count, event.count)
+                        } else {
+                            context.stringResource(MR.strings.update_already_running)
+                        }
+                        screenModel.snackbarHostState.showSnackbar(msg)
+                    }
+                    // KMK <--
                 }
             }
         }

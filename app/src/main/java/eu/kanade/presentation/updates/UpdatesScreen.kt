@@ -83,6 +83,7 @@ fun UpdateScreen(
     usePanoramaCover: Boolean,
     collapseToggle: (key: String) -> Unit,
     onClickUpdateErrors: () -> Unit,
+    onRetryFailedUpdates: () -> Unit,
     // KMK <--
 ) {
     BackHandler(enabled = state.selectionMode) {
@@ -118,7 +119,11 @@ fun UpdateScreen(
             state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
             // KMK -->
             state.items.isEmpty() && state.updateErrorCount > 0 -> Column(Modifier.padding(contentPadding)) {
-                UpdateErrorsCard(count = state.updateErrorCount, onClick = onClickUpdateErrors)
+                UpdateErrorsCard(
+                    count = state.updateErrorCount,
+                    onClick = onClickUpdateErrors,
+                    onRetry = onRetryFailedUpdates,
+                )
                 EmptyScreen(
                     stringRes = MR.strings.information_no_recent,
                     modifier = Modifier.weight(1f),
@@ -161,6 +166,7 @@ fun UpdateScreen(
                                 UpdateErrorsCard(
                                     count = state.updateErrorCount,
                                     onClick = onClickUpdateErrors,
+                                    onRetry = onRetryFailedUpdates,
                                     modifier = Modifier.animateItemFastScroll(),
                                 )
                             }
@@ -301,11 +307,15 @@ sealed interface UpdatesUiModel {
 }
 
 // KMK -->
-/** Garasu: titles whose last library update failed, at the top of Updates; opens the list of errors. */
+/**
+ * Garasu: titles whose last library update failed, at the top of Updates: one row opens the list of errors,
+ * the other updates just those titles again.
+ */
 @Composable
 private fun UpdateErrorsCard(
     count: Int,
     onClick: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     GroupedCard(modifier = modifier) {
@@ -314,8 +324,14 @@ private fun UpdateErrorsCard(
             subtitle = stringResource(KMR.strings.garasu_update_errors_subtitle),
             icon = Icons.Outlined.ErrorOutline,
             tint = GroupedListColors.Red,
-            showDivider = false,
             onClick = onClick,
+        )
+        GroupedRow(
+            title = stringResource(KMR.strings.garasu_update_errors_retry),
+            icon = Icons.Outlined.Refresh,
+            tint = GroupedListColors.Blue,
+            showDivider = false,
+            onClick = onRetry,
         )
     }
 }
