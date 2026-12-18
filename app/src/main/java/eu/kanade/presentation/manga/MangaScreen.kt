@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -878,8 +880,6 @@ private fun MangaScreenLargeImpl(
     // KMK -->
     val uiPreferences = Injekt.get<UiPreferences>()
     val relatedMangasEnabled by Injekt.get<SourcePreferences>().relatedMangas.collectAsState()
-    val expandRelatedMangas by uiPreferences.expandRelatedMangas.collectAsState()
-    val showRelatedMangasInOverflow by uiPreferences.relatedMangasInOverflow.collectAsState()
 
     // Garasu: on tablets the continue button sits under the cover (see startContent), not floating
     // KMK <--
@@ -917,9 +917,10 @@ private fun MangaScreenLargeImpl(
                 onClickSourceSettings = onClickSourceSettingsClicked,
                 onClearManga = onClearManga,
                 onOpenMangaFolder = onOpenMangaFolder,
+                // Garasu: tablets have no suggestions row above the chapters, so related titles are in the menu
                 onClickRelatedMangas = onRelatedMangasScreenClick.takeIf {
-                    !expandRelatedMangas &&
-                        showRelatedMangasInOverflow &&
+                    relatedMangasEnabled &&
+                        state.source !is StubSource &&
                         state.manga.source != MERGED_SOURCE_ID
                 },
                 // KMK <--
@@ -1061,6 +1062,15 @@ private fun MangaScreenLargeImpl(
                             },
                             // SY <--
                         )
+                        // KMK -->
+                        // Garasu: how far along the series is, then See Recommendations
+                        GarasuProgressCard(
+                            manga = state.manga,
+                            chapters = state.chapters,
+                            nextUpdate = nextUpdate,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+                        )
+                        // KMK <--
                         // SY -->
                         if (!state.showRecommendationsInOverflow || state.showMergeWithAnother) {
                             MangaInfoButtons(
@@ -1080,13 +1090,7 @@ private fun MangaScreenLargeImpl(
                         }
                         // SY <--
                         // KMK -->
-                        // Garasu: the free space under the details shows how far along the series is
-                        GarasuProgressCard(
-                            manga = state.manga,
-                            chapters = state.chapters,
-                            nextUpdate = nextUpdate,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-                        )
+                        Spacer(Modifier.height(16.dp))
                         // KMK <--
                     }
                 },
@@ -1104,48 +1108,8 @@ private fun MangaScreenLargeImpl(
                             ),
                         ) {
                             // KMK -->
-                            if (state.source !is StubSource &&
-                                relatedMangasEnabled &&
-                                state.manga.source != MERGED_SOURCE_ID
-                            ) {
-                                if (expandRelatedMangas) {
-                                    if (state.relatedMangasSorted?.isNotEmpty() != false) {
-                                        item(
-                                            key = MangaScreenItem.RELATED_MANGAS,
-                                            contentType = MangaScreenItem.RELATED_MANGAS,
-                                        ) {
-                                            Column {
-                                                RelatedMangaTitle(
-                                                    title = stringResource(KMR.strings.pref_source_related_mangas)
-                                                        .uppercase(),
-                                                    subtitle = null,
-                                                    onClick = onRelatedMangasScreenClick,
-                                                    onLongClick = null,
-                                                    modifier = Modifier
-                                                        .padding(horizontal = MaterialTheme.padding.medium),
-                                                )
-                                                RelatedMangasRow(
-                                                    relatedMangas = state.relatedMangasSorted,
-                                                    getMangaState = getMangaState,
-                                                    onMangaClick = onRelatedMangaClick,
-                                                    onMangaLongClick = onRelatedMangaLongClick,
-                                                )
-                                            }
-                                        }
-                                        item { HorizontalDivider() }
-                                    }
-                                } else if (!showRelatedMangasInOverflow) {
-                                    item(
-                                        key = MangaScreenItem.RELATED_MANGAS,
-                                        contentType = MangaScreenItem.RELATED_MANGAS,
-                                    ) {
-                                        OutlinedButtonWithArrow(
-                                            text = stringResource(KMR.strings.pref_source_related_mangas),
-                                            onClick = onRelatedMangasScreenClick,
-                                        )
-                                    }
-                                }
-                            }
+                            // Garasu: no suggestions row here; the chapters start at the top (related titles
+                            // are in the menu, and See Recommendations is on the left)
                             // KMK <--
 
                             item(
