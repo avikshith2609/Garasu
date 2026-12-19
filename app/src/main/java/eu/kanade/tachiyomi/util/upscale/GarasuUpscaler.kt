@@ -23,18 +23,13 @@ object GarasuUpscaler {
     /** Input tile size in pixels; tiles overlap by 10 pixels, mirrored at the page edges. */
     private const val TILE = 192
 
-    private val libraryLoaded: Boolean by lazy {
-        try {
-            System.loadLibrary("garasu-upscale")
-            true
-        } catch (e: Throwable) {
-            logcat(LogPriority.INFO) { "Garasu: no page upscaler in this build (${e.message})" }
-            false
-        }
-    }
-
+    /** 0 until loaded, 1 if the library loaded, -1 if this build doesn't have it. */
     @Volatile
-    private var ready = false
+    private var library = 0
+
+    /** Null until a model is loaded; then whether it runs on the GPU. */
+    @Volatile
+    private var readyOnGpu: Boolean? = null
 
     private const val PENDING_FILE = "garasu_upscale.pending"
 
@@ -66,39 +61,57 @@ object GarasuUpscaler {
         }
     }
 
-    /** Whether this build has the upscaler for this device. */
+    /** Whether this build has the upscaler for this device (loads its library the first time). */
+    @Synchronized
     fun isAvailable(context: Context): Boolean {
-        if (Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a" || !libraryLoaded) return false
-        return try {
+        if (Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a") return false
+        try {
             context.assets.open(PARAM).close()
-            true
         } catch (e: Exception) {
-            false
+            return false
         }
+        if (library == 0) {
+            library = noted(context, "starting the upscaler") {
+                try {
+                    System.loadLibrary("garasu-upscale")
+                    1
+                } catch (e: Throwable) {
+                    logcat(LogPriority.INFO) { "Garasu: no page upscaler in this build (${e.message})" }
+                    -1
+                }
+            }
+        }
+        return library == 1
     }
 
-    /** Loads the model (once); false if it can't be loaded. Slow the first time: call off the main thread. */
+    /**
+     * Loads the model, on the GPU if [useGpu] (and there is one) or on the CPU; false if it can't be loaded.
+     * Slow the first time: call off the main thread.
+     */
     @Synchronized
-    fun prepare(context: Context): Boolean {
-        if (ready) return true
+    fun prepare(context: Context, useGpu: Boolean = true): Boolean {
+        if (readyOnGpu == useGpu) return true
         if (!isAvailable(context)) return false
-        ready = try {
-            noted(context, "loading") { nativeInit(context.assets, PARAM, MODEL) }
+        return try {
+            val gpu = useGpu && noted(context, "setting up the GPU") { nativeCreateGpu() }
+            val step = if (gpu) "loading the model on the GPU" else "loading the model on the CPU"
+            val loaded = noted(context, step) { nativeLoadModel(context.assets, PARAM, MODEL, gpu) }
+            readyOnGpu = if (loaded) useGpu else null
+            loaded
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Garasu: couldn't load the upscaling model" }
             false
         }
-        return ready
     }
 
-    /** The GPU's name, or "CPU" when there's no Vulkan. */
-    fun device(): String = if (ready) nativeDevice() else ""
+    /** The GPU's name, or "CPU". */
+    fun device(): String = if (readyOnGpu != null) nativeDevice() else ""
 
-    fun usesGpu(): Boolean = ready && nativeUsesGpu()
+    fun usesGpu(): Boolean = readyOnGpu != null && nativeUsesGpu()
 
     /** [source] at twice its size, or null if it couldn't be done. Call [prepare] first, off the main thread. */
     fun upscale2x(context: Context, source: Bitmap): Bitmap? {
-        if (!ready) return null
+        if (readyOnGpu == null) return null
         // The native code reads ARGB_8888 pixels (hardware bitmaps and other formats are copied first)
         val input = if (source.config == Bitmap.Config.ARGB_8888) {
             source
@@ -116,7 +129,8 @@ object GarasuUpscaler {
         return output
     }
 
-    private external fun nativeInit(assets: AssetManager, param: String, model: String): Boolean
+    private external fun nativeCreateGpu(): Boolean
+    private external fun nativeLoadModel(assets: AssetManager, param: String, model: String, useGpu: Boolean): Boolean
     private external fun nativeDevice(): String
     private external fun nativeUsesGpu(): Boolean
     private external fun nativeUpscale(source: Bitmap, destination: Bitmap, tileSize: Int): Int

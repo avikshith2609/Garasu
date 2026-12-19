@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +64,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.glass.GlassIconButton
 import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
@@ -81,10 +84,13 @@ fun UpscaleTestDialog(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
-    // If the upscaler closed the app last time, say at which step (this run tries again)
+    // If the upscaler closed the app last time, say at which step and let them choose how to try again
     val crashedStep = remember { GarasuUpscaler.crashedLastTime(context) }
-    val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page) {
-        value = withIOContext { runUpscaleTest(context, page) { withUIContext { value = it } } }
+    var useGpu by remember { mutableStateOf(if (crashedStep == null) true else null) }
+    val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page, useGpu) {
+        val gpu = useGpu ?: return@produceState
+        value = UpscaleTestState.LoadingModel
+        value = withIOContext { runUpscaleTest(context, page, gpu) { withUIContext { value = it } } }
     }
 
     Dialog(
@@ -96,29 +102,22 @@ fun UpscaleTestDialog(
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            when (val current = state) {
-                UpscaleTestState.LoadingModel ->
-                    Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
-                UpscaleTestState.Upscaling ->
-                    Progress(stringResource(KMR.strings.garasu_upscale_test_working))
-                UpscaleTestState.Unavailable ->
-                    Message(stringResource(KMR.strings.garasu_upscale_test_unavailable))
-                UpscaleTestState.Failed ->
-                    Message(stringResource(KMR.strings.garasu_upscale_test_failed))
-                is UpscaleTestState.Done -> Comparison(current, page.chapter.pages?.size ?: 0)
-            }
-
-            if (crashedStep != null && state !is UpscaleTestState.Done) {
-                Text(
-                    text = stringResource(KMR.strings.garasu_upscale_test_crashed, crashedStep),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(24.dp),
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
+            val current = state
+            when {
+                useGpu == null -> CrashedLastTime(
+                    step = crashedStep.orEmpty(),
+                    onTryGpu = { useGpu = true },
+                    onTryCpu = { useGpu = false },
                 )
+                current == UpscaleTestState.LoadingModel ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
+                current == UpscaleTestState.Upscaling ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_working))
+                current == UpscaleTestState.Unavailable ->
+                    Message(stringResource(KMR.strings.garasu_upscale_test_unavailable))
+                current == UpscaleTestState.Failed ->
+                    Message(stringResource(KMR.strings.garasu_upscale_test_failed))
+                current is UpscaleTestState.Done -> Comparison(current, page.chapter.pages?.size ?: 0)
             }
 
             Row(
@@ -163,10 +162,11 @@ private sealed interface UpscaleTestState {
 private suspend fun runUpscaleTest(
     context: Context,
     page: ReaderPage,
+    useGpu: Boolean,
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
     if (!GarasuUpscaler.isAvailable(context)) return UpscaleTestState.Unavailable
-    if (!GarasuUpscaler.prepare(context)) return UpscaleTestState.Failed
+    if (!GarasuUpscaler.prepare(context, useGpu)) return UpscaleTestState.Failed
     onProgress(UpscaleTestState.Upscaling)
 
     val open = page.stream ?: return UpscaleTestState.Failed
@@ -218,6 +218,38 @@ private fun decodeRegion(open: () -> InputStream, rect: Rect): Bitmap? {
         decoder.decodeRegion(rect, options)
     } finally {
         decoder.recycle()
+    }
+}
+
+/** The app closed during [step] last time: try the same way again, or on the CPU. */
+@Composable
+private fun CrashedLastTime(step: String, onTryGpu: () -> Unit, onTryCpu: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(KMR.strings.garasu_upscale_test_crashed, step),
+            color = Color.White,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        GlassExtendedFab(
+            text = { Text(stringResource(KMR.strings.garasu_upscale_test_try_gpu)) },
+            icon = { Icon(imageVector = Icons.Outlined.Refresh, contentDescription = null) },
+            onClick = onTryGpu,
+            containerColor = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(12.dp))
+        GlassExtendedFab(
+            text = { Text(stringResource(KMR.strings.garasu_upscale_test_try_cpu)) },
+            icon = { Icon(imageVector = Icons.Outlined.Memory, contentDescription = null) },
+            onClick = onTryCpu,
+        )
     }
 }
 

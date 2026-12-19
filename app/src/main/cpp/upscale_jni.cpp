@@ -57,21 +57,33 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM*, void*) {
     return JNI_VERSION_1_6;
 }
 
+// Sets up Vulkan; true if there's a GPU to use.
 extern "C" JNIEXPORT jboolean JNICALL
-Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeInit(
-    JNIEnv* env, jobject, jobject assetManager, jstring paramPath, jstring modelPath) {
+Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeCreateGpu(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(gLock);
-    if (gNet != nullptr) return JNI_TRUE;
-
-    AAssetManager* assets = AAssetManager_fromJava(env, assetManager);
-    if (assets == nullptr) return JNI_FALSE;
-
     ncnn::create_gpu_instance();
     gGpu = ncnn::get_gpu_count() > 0;
     gDevice = gGpu ? ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name() : "CPU";
+    LOGI("GPU: %s", gDevice.c_str());
+    return gGpu ? JNI_TRUE : JNI_FALSE;
+}
+
+// Loads the model, on the GPU if useGpu and there is one (after nativeCreateGpu), otherwise on the CPU.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeLoadModel(
+    JNIEnv* env, jobject, jobject assetManager, jstring paramPath, jstring modelPath, jboolean useGpu) {
+    std::lock_guard<std::mutex> lock(gLock);
+    AAssetManager* assets = AAssetManager_fromJava(env, assetManager);
+    if (assets == nullptr) return JNI_FALSE;
+
+    delete gNet;
+    gNet = nullptr;
+
+    const bool gpu = useGpu == JNI_TRUE && gGpu;
+    if (!gpu) gDevice = "CPU";
 
     auto* net = new ncnn::Net();
-    net->opt.use_vulkan_compute = gGpu;
+    net->opt.use_vulkan_compute = gpu;
     net->opt.num_threads = 2;
 
     const char* param = env->GetStringUTFChars(paramPath, nullptr);
@@ -87,6 +99,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeInit(
         return JNI_FALSE;
     }
     gNet = net;
+    gGpu = gpu;
     LOGI("Ready on %s", gDevice.c_str());
     return JNI_TRUE;
 }
