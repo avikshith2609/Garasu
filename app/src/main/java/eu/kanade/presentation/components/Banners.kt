@@ -4,13 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -18,11 +19,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -32,24 +31,28 @@ import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMaxBy
 import dev.icerock.moko.resources.StringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
 import java.math.RoundingMode
 import java.text.NumberFormat
 
-val DownloadedOnlyBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.tertiary
-val IncognitoModeBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.primary
-val IndexingBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.secondary
-
 // KMK -->
+// Garasu: the banners sit on the app's own surface (a glass capsule carries the message), so the strip under
+// the status bar matches the screens instead of a bright accent colour
+val DownloadedOnlyBannerBackgroundColor
+    @Composable get() = MaterialTheme.colorScheme.surface
+val IncognitoModeBannerBackgroundColor
+    @Composable get() = MaterialTheme.colorScheme.surface
+val IndexingBannerBackgroundColor
+    @Composable get() = MaterialTheme.colorScheme.surface
+
 val RestoringBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.error
+    @Composable get() = MaterialTheme.colorScheme.surface
 val SyncingBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.secondary
+    @Composable get() = MaterialTheme.colorScheme.surface
 val UpdatingBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.tertiary
+    @Composable get() = MaterialTheme.colorScheme.surface
 // KMK <--
 
 @Composable
@@ -105,6 +108,9 @@ fun AppStateBanners(
             ) {
                 IndexingDownloadBanner(
                     modifier = Modifier.windowInsetsPadding(mainInsets),
+                    // KMK -->
+                    progress = progress.takeIf { updating || syncing || restoring },
+                    // KMK <--
                     // KMK -->
                     text = when {
                         updating -> progress?.let {
@@ -171,32 +177,20 @@ fun AppStateBanners(
 
 @Composable
 private fun DownloadedOnlyModeBanner(modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(MR.strings.label_downloaded_only),
-        modifier = Modifier
-            .background(DownloadedOnlyBannerBackgroundColor)
-            .fillMaxWidth()
-            .padding(4.dp)
-            .then(modifier),
-        color = MaterialTheme.colorScheme.onTertiary,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.labelMedium,
-    )
+    // KMK -->
+    GlassBannerStrip(color = DownloadedOnlyBannerBackgroundColor, modifier = modifier) {
+        BannerText(text = stringResource(MR.strings.label_downloaded_only))
+    }
+    // KMK <--
 }
 
 @Composable
 private fun IncognitoModeBanner(modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(MR.strings.pref_incognito_mode),
-        modifier = Modifier
-            .background(IncognitoModeBannerBackgroundColor)
-            .fillMaxWidth()
-            .padding(4.dp)
-            .then(modifier),
-        color = MaterialTheme.colorScheme.onPrimary,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.labelMedium,
-    )
+    // KMK -->
+    GlassBannerStrip(color = IncognitoModeBannerBackgroundColor, modifier = modifier) {
+        BannerText(text = stringResource(MR.strings.pref_incognito_mode))
+    }
+    // KMK <--
 }
 
 @Composable
@@ -204,36 +198,75 @@ private fun IndexingDownloadBanner(
     modifier: Modifier = Modifier,
     // KMK -->
     text: String = stringResource(MR.strings.download_notifier_cache_renewal),
+    progress: Float? = null,
     // KMK <--
 ) {
-    val density = LocalDensity.current
-    Row(
-        modifier = Modifier
-            .background(color = IndexingBannerBackgroundColor)
-            .fillMaxWidth()
-            .padding(8.dp)
-            .then(modifier),
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        var textHeight by remember { mutableStateOf(0.dp) }
-        CircularProgressIndicator(
-            modifier = Modifier.requiredSize(textHeight),
-            color = MaterialTheme.colorScheme.onSecondary,
-            strokeWidth = textHeight / 8,
-        )
+    // KMK -->
+    GlassBannerStrip(color = IndexingBannerBackgroundColor, modifier = modifier) {
+        val ringModifier = Modifier.size(14.dp)
+        val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+        if (progress != null) {
+            CircularProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = ringModifier,
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+                trackColor = trackColor,
+            )
+        } else {
+            CircularProgressIndicator(
+                modifier = ringModifier,
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+                trackColor = trackColor,
+            )
+        }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            // KMK -->
-            text = text,
-            // KMK <--
-            color = MaterialTheme.colorScheme.onSecondary,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelMedium,
-            onTextLayout = {
-                with(density) {
-                    textHeight = it.size.height.toDp()
-                }
-            },
-        )
+        BannerText(text = text)
+    }
+    // KMK <--
+}
+
+// KMK -->
+/**
+ * Garasu: a strip in the app's surface colour (under the status bar) with the message on a small glass capsule
+ * in the middle.
+ */
+@Composable
+private fun GlassBannerStrip(
+    color: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .background(color)
+            .fillMaxWidth()
+            .then(modifier)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            style = GlassDefaults.chrome(),
+            shadowElevation = 2.dp,
+            backdrop = null,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
     }
 }
+
+@Composable
+private fun BannerText(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelMedium,
+    )
+}
+// KMK <--
