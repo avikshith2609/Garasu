@@ -100,8 +100,6 @@ import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
-import eu.kanade.tachiyomi.util.system.isPreviewBuildType
-import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.DebugToggles
@@ -205,11 +203,12 @@ class MainActivity : BaseActivity() {
 
         super.onCreate(savedInstanceState)
 
-        val didMigration = if (isLaunch) {
+        // KMK -->
+        // Garasu: the result only decided the "Updated to …" dialog, which is gone
+        if (isLaunch) {
             Migrator.awaitAndRelease()
-        } else {
-            false
         }
+        // KMK <--
 
         // Do not let the launcher create a new activity http://stackoverflow.com/questions/16283079
         if (!isTaskRoot) {
@@ -274,14 +273,8 @@ class MainActivity : BaseActivity() {
             val previewCurrentVersion = BuildConfig.COMMIT_COUNT.toInt()
             var isCheckingWhatsNew by remember { mutableStateOf(false) }
 
-            // Saved so the just-updated dialog survives recreation (didMigration is false then), and a
-            // pending app update keeps waiting for it
-            var showChangelog by rememberSaveable {
-                mutableStateOf(
-                    (isReleaseBuildType && didMigration) ||
-                        (isPreviewBuildType && previewCurrentVersion > previewLastVersion.get()),
-                )
-            }
+            // Garasu: no "Updated to …" dialog after an update; the release notes are on the Releases page
+            var showChangelog by rememberSaveable { mutableStateOf(false) }
             previewLastVersion.set(previewCurrentVersion)
             // KMK <--
 
