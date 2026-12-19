@@ -1,5 +1,10 @@
 ### What's new
 
+- **Upscale test, broken result fixed:** on some GPUs (the Mali-G925 among them) the upscaler's default half-precision
+  maths overflowed and covered the page in black blocks. It now uses full-precision maths, checks every result
+  against the original page, and if it still comes out wrong moves to a safer set-up (full-precision GPU, then the
+  CPU), remembering the one that works. Switch between **Fast GPU**, **Full-precision GPU** and **CPU** under the
+  comparison to see each one's look and time.
 - **Upscale test, crash fixed:** the crash wasn't the upscaler. Reading a page of a downloaded chapter (CBZ)
   the way the test did could hand back more data than asked for, which overran memory and closed the app. Reading
   from downloaded chapters now never returns more than asked, and the test loads the page into memory first.

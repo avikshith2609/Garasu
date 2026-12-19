@@ -11,7 +11,7 @@ import java.io.File
 // KMK -->
 /**
  * Garasu: doubles the size of a page image with Real-ESRGAN's anime video model (realesr-animevideov3), on the
- * GPU through Vulkan (ncnn), in the native library built from src/main/cpp.
+ * GPU through Vulkan (ncnn) or on the CPU, in the native library built from src/main/cpp.
  *
  * Only arm64 builds made by the CI include the library and the model; elsewhere [isAvailable] is false.
  */
@@ -27,9 +27,21 @@ object GarasuUpscaler {
     @Volatile
     private var library = 0
 
-    /** Null until a model is loaded; then whether it runs on the GPU. */
+    /** The GPU with half-precision storage and full-precision maths: fastest. */
+    const val MODE_GPU = 0
+
+    /** The GPU at full precision, for GPUs that draw [MODE_GPU] wrong. */
+    const val MODE_GPU_FULL = 1
+
+    /** The CPU at full precision: slowest. */
+    const val MODE_CPU = 2
+
+    private const val PREFS = "garasu_upscaler"
+    private const val PREF_MODE = "mode"
+
+    /** Null until a model is loaded; then its MODE_*. */
     @Volatile
-    private var readyOnGpu: Boolean? = null
+    private var readyMode: Int? = null
 
     @PublishedApi
     internal const val PENDING_FILE = "garasu_upscale.pending"
@@ -86,18 +98,23 @@ object GarasuUpscaler {
     }
 
     /**
-     * Loads the model, on the GPU if [useGpu] (and there is one) or on the CPU; false if it can't be loaded.
+     * Loads the model in [mode] (MODE_*; the GPU modes use the CPU if there's no GPU); false if it can't be loaded.
      * Slow the first time: call off the main thread.
      */
     @Synchronized
-    fun prepare(context: Context, useGpu: Boolean = true): Boolean {
-        if (readyOnGpu == useGpu) return true
+    fun prepare(context: Context, mode: Int): Boolean {
+        if (readyMode == mode) return true
         if (!isAvailable(context)) return false
         return try {
-            val gpu = useGpu && noted(context, "setting up the GPU") { nativeCreateGpu() }
-            val step = if (gpu) "loading the model on the GPU" else "loading the model on the CPU"
-            val loaded = noted(context, step) { nativeLoadModel(context.assets, PARAM, MODEL, gpu) }
-            readyOnGpu = if (loaded) useGpu else null
+            val gpu = mode != MODE_CPU && noted(context, "setting up the GPU") { nativeCreateGpu() }
+            val actual = if (gpu) mode else MODE_CPU
+            val step = when (actual) {
+                MODE_GPU -> "loading the model on the GPU"
+                MODE_GPU_FULL -> "loading the model on the GPU at full precision"
+                else -> "loading the model on the CPU"
+            }
+            val loaded = noted(context, step) { nativeLoadModel(context.assets, PARAM, MODEL, actual) }
+            readyMode = if (loaded) actual else null
             loaded
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Garasu: couldn't load the upscaling model" }
@@ -105,14 +122,60 @@ object GarasuUpscaler {
         }
     }
 
-    /** The GPU's name, or "CPU". */
-    fun device(): String = if (readyOnGpu != null) nativeDevice() else ""
+    /** The MODE_* the model is loaded in, or null. */
+    fun mode(): Int? = readyMode
 
-    fun usesGpu(): Boolean = readyOnGpu != null && nativeUsesGpu()
+    /** The GPU's name, or "CPU". */
+    fun device(): String = if (readyMode != null) nativeDevice() else ""
+
+    /** The set-up that last gave a good result on this device (MODE_GPU until one has). */
+    fun savedMode(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(PREF_MODE, MODE_GPU)
+
+    fun saveMode(context: Context, mode: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(PREF_MODE, mode).apply()
+    }
+
+    /**
+     * Whether [upscaled] came out wrong for [original] (blocks, stripes or noise from a GPU that computes the model
+     * wrongly). Each 2×2 block of a good result averages back to about the original pixel; a broken one has many
+     * pixels far off. Samples every other row of [original].
+     */
+    fun looksBroken(original: Bitmap, upscaled: Bitmap): Boolean {
+        val width = original.width
+        val height = original.height
+        if (upscaled.width != width * 2 || upscaled.height != height * 2) return true
+        val row = IntArray(width)
+        val top = IntArray(width * 2)
+        val bottom = IntArray(width * 2)
+        var checked = 0
+        var far = 0
+        for (y in 0 until height step 2) {
+            original.getPixels(row, 0, width, 0, y, width, 1)
+            upscaled.getPixels(top, 0, width * 2, 0, y * 2, width * 2, 1)
+            upscaled.getPixels(bottom, 0, width * 2, 0, y * 2 + 1, width * 2, 1)
+            for (x in 0 until width) {
+                val a = top[x * 2]
+                val b = top[x * 2 + 1]
+                val c = bottom[x * 2]
+                val d = bottom[x * 2 + 1]
+                var diff = 0
+                for (shift in intArrayOf(16, 8, 0)) {
+                    val mean = ((a shr shift and 0xFF) + (b shr shift and 0xFF) + (c shr shift and 0xFF) +
+                        (d shr shift and 0xFF)) / 4
+                    diff = maxOf(diff, kotlin.math.abs(mean - (row[x] shr shift and 0xFF)))
+                }
+                checked++
+                if (diff > 96) far++
+            }
+        }
+        // A good result has almost no pixel this far off; the broken GPU result had about a third
+        return checked > 0 && far * 100 > checked
+    }
 
     /** [source] at twice its size, or null if it couldn't be done. Call [prepare] first, off the main thread. */
     fun upscale2x(context: Context, source: Bitmap): Bitmap? {
-        if (readyOnGpu == null) return null
+        if (readyMode == null) return null
         // The native code reads ARGB_8888 pixels (hardware bitmaps and other formats are copied first)
         val input = if (source.config == Bitmap.Config.ARGB_8888) {
             source
@@ -131,9 +194,8 @@ object GarasuUpscaler {
     }
 
     private external fun nativeCreateGpu(): Boolean
-    private external fun nativeLoadModel(assets: AssetManager, param: String, model: String, useGpu: Boolean): Boolean
+    private external fun nativeLoadModel(assets: AssetManager, param: String, model: String, mode: Int): Boolean
     private external fun nativeDevice(): String
-    private external fun nativeUsesGpu(): Boolean
     private external fun nativeUpscale(source: Bitmap, destination: Bitmap, tileSize: Int): Int
 }
 // KMK <--

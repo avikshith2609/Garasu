@@ -57,21 +57,30 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM*, void*) {
     return JNI_VERSION_1_6;
 }
 
-// Sets up Vulkan; true if there's a GPU to use.
+// Sets up Vulkan (once); true if there's a GPU to use.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeCreateGpu(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(gLock);
-    ncnn::create_gpu_instance();
-    gGpu = ncnn::get_gpu_count() > 0;
+    static bool created = false;
+    static bool hasGpu = false;
+    if (!created) {
+        ncnn::create_gpu_instance();
+        hasGpu = ncnn::get_gpu_count() > 0;
+        created = true;
+    }
+    gGpu = hasGpu;
     gDevice = gGpu ? ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name() : "CPU";
     LOGI("GPU: %s", gDevice.c_str());
     return gGpu ? JNI_TRUE : JNI_FALSE;
 }
 
-// Loads the model, on the GPU if useGpu and there is one (after nativeCreateGpu), otherwise on the CPU.
+// Loads the model in one of three set-ups (GarasuUpscaler.MODE_*): 0 the GPU with half-precision storage and
+// full-precision maths (Real-ESRGAN-ncnn-vulkan's own set-up), 1 the GPU at full precision with its matrix units
+// off, 2 the CPU at full precision. Half-precision maths (ncnn's default) overflows on some GPUs, which leaves
+// black blocks all over the result. Modes 0 and 1 fall back to the CPU if there's no GPU (after nativeCreateGpu).
 extern "C" JNIEXPORT jboolean JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeLoadModel(
-    JNIEnv* env, jobject, jobject assetManager, jstring paramPath, jstring modelPath, jboolean useGpu) {
+    JNIEnv* env, jobject, jobject assetManager, jstring paramPath, jstring modelPath, jint mode) {
     std::lock_guard<std::mutex> lock(gLock);
     AAssetManager* assets = AAssetManager_fromJava(env, assetManager);
     if (assets == nullptr) return JNI_FALSE;
@@ -79,12 +88,26 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeLoadModel(
     delete gNet;
     gNet = nullptr;
 
-    const bool gpu = useGpu == JNI_TRUE && gGpu;
+    const bool gpu = mode != 2 && gGpu;
     if (!gpu) gDevice = "CPU";
 
     auto* net = new ncnn::Net();
     net->opt.use_vulkan_compute = gpu;
     net->opt.num_threads = 2;
+    const bool halfStorage = gpu && mode == 0;
+    net->opt.use_fp16_packed = halfStorage;
+    net->opt.use_fp16_storage = halfStorage;
+    net->opt.use_fp16_arithmetic = false;
+    net->opt.use_bf16_storage = false;
+    net->opt.use_bf16_packed = false;
+    net->opt.use_int8_inference = false;
+    net->opt.use_int8_packed = false;
+    net->opt.use_int8_storage = false;
+    net->opt.use_int8_arithmetic = false;
+    if (gpu && mode == 1) {
+        net->opt.use_cooperative_matrix = false;
+        net->opt.use_shader_local_memory = false;
+    }
 
     const char* param = env->GetStringUTFChars(paramPath, nullptr);
     const char* model = env->GetStringUTFChars(modelPath, nullptr);
@@ -100,7 +123,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeLoadModel(
     }
     gNet = net;
     gGpu = gpu;
-    LOGI("Ready on %s", gDevice.c_str());
+    LOGI("Ready on %s (mode %d)", gDevice.c_str(), gpu ? mode : 2);
     return JNI_TRUE;
 }
 
@@ -108,12 +131,6 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeDevice(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(gLock);
     return env->NewStringUTF(gDevice.c_str());
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeUsesGpu(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(gLock);
-    return gGpu ? JNI_TRUE : JNI_FALSE;
 }
 
 // Fills dst (twice src's size, both ARGB_8888) with src upscaled. 0 on success.

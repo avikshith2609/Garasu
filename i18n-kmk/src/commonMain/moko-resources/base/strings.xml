@@ -99,6 +99,12 @@
     <string name="garasu_upscale_test_crashed">Last time the upscaler closed the app while %1$s.</string>
     <string name="garasu_upscale_test_try_gpu">Try again</string>
     <string name="garasu_upscale_test_try_cpu">Try on the CPU (slower)</string>
+    <string name="garasu_upscale_test_retrying">That came out wrong. Trying %1$s…</string>
+    <string name="garasu_upscale_test_wrong">%1$s draws this page wrong on this device</string>
+    <string name="garasu_upscale_test_fell_back">%1$s drew this page wrong on this device, so this used %2$s</string>
+    <string name="garasu_upscale_mode_gpu">Fast GPU</string>
+    <string name="garasu_upscale_mode_gpu_full">Full-precision GPU</string>
+    <string name="garasu_upscale_mode_cpu">CPU</string>
     <string name="garasu_upscale_test_hint">Pinch or double-tap to zoom in on the lines, and slide to compare</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>

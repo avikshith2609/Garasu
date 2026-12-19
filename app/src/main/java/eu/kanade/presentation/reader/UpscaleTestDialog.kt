@@ -66,6 +66,7 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.glass.GlassIconButton
+import tachiyomi.presentation.core.glass.GlassSegmentedControl
 import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale
@@ -85,11 +86,14 @@ fun UpscaleTestDialog(
     val context = LocalContext.current
     // If the upscaler closed the app last time, say at which step and let them choose how to try again
     val crashedStep = remember { GarasuUpscaler.crashedLastTime(context) }
-    var useGpu by remember { mutableStateOf(if (crashedStep == null) true else null) }
-    val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page, useGpu) {
-        val gpu = useGpu ?: return@produceState
+    // Starts with the set-up that last worked here, and moves to a safer one if the result comes out wrong
+    var request by remember {
+        mutableStateOf(if (crashedStep == null) TestRequest(GarasuUpscaler.savedMode(context), true) else null)
+    }
+    val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page, request) {
+        val current = request ?: return@produceState
         value = UpscaleTestState.LoadingModel
-        value = withIOContext { runUpscaleTest(context, page, gpu) { withUIContext { value = it } } }
+        value = withIOContext { runUpscaleTest(context, page, current) { withUIContext { value = it } } }
     }
 
     Dialog(
@@ -103,20 +107,29 @@ fun UpscaleTestDialog(
         ) {
             val current = state
             when {
-                useGpu == null -> CrashedLastTime(
+                request == null -> CrashedLastTime(
                     step = crashedStep.orEmpty(),
-                    onTryGpu = { useGpu = true },
-                    onTryCpu = { useGpu = false },
+                    onTryGpu = { request = TestRequest(GarasuUpscaler.savedMode(context), true) },
+                    onTryCpu = { request = TestRequest(GarasuUpscaler.MODE_CPU, false) },
                 )
                 current == UpscaleTestState.LoadingModel ->
                     Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
-                current == UpscaleTestState.Upscaling ->
-                    Progress(stringResource(KMR.strings.garasu_upscale_test_working))
+                current is UpscaleTestState.Upscaling -> Progress(
+                    if (current.retrying) {
+                        stringResource(KMR.strings.garasu_upscale_test_retrying, modeName(current.mode))
+                    } else {
+                        stringResource(KMR.strings.garasu_upscale_test_working)
+                    },
+                )
                 current == UpscaleTestState.Unavailable ->
                     Message(stringResource(KMR.strings.garasu_upscale_test_unavailable))
                 current == UpscaleTestState.Failed ->
                     Message(stringResource(KMR.strings.garasu_upscale_test_failed))
-                current is UpscaleTestState.Done -> Comparison(current, page.chapter.pages?.size ?: 0)
+                current is UpscaleTestState.Done -> Comparison(
+                    result = current,
+                    chapterPages = page.chapter.pages?.size ?: 0,
+                    onMode = { request = TestRequest(it, false) },
+                )
             }
 
             Row(
@@ -143,9 +156,12 @@ fun UpscaleTestDialog(
     }
 }
 
+/** Run in [mode] (GarasuUpscaler.MODE_*); with [fallback], move to safer set-ups while the result comes out wrong. */
+private data class TestRequest(val mode: Int, val fallback: Boolean)
+
 private sealed interface UpscaleTestState {
     data object LoadingModel : UpscaleTestState
-    data object Upscaling : UpscaleTestState
+    data class Upscaling(val mode: Int, val retrying: Boolean) : UpscaleTestState
     data object Unavailable : UpscaleTestState
     data object Failed : UpscaleTestState
     data class Done(
@@ -154,24 +170,25 @@ private sealed interface UpscaleTestState {
         val millis: Long,
         val pageMillis: Long,
         val device: String,
-        val gpu: Boolean,
+        val mode: Int,
+        /** The result still looks wrong (blocks or stripes). */
+        val broken: Boolean,
+        /** The first set-up tried, when it came out wrong and a safer one was used. */
+        val fellBackFrom: Int?,
     ) : UpscaleTestState
 }
 
 private suspend fun runUpscaleTest(
     context: Context,
     page: ReaderPage,
-    useGpu: Boolean,
+    request: TestRequest,
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
     if (!GarasuUpscaler.isAvailable(context)) return UpscaleTestState.Unavailable
-    if (!GarasuUpscaler.prepare(context, useGpu)) return UpscaleTestState.Failed
-    onProgress(UpscaleTestState.Upscaling)
-
     val open = page.stream ?: return UpscaleTestState.Failed
     return try {
         // Read the page once into memory and decode from there
-        val band = GarasuUpscaler.noted(context, "reading the page") {
+        val (band, height) = GarasuUpscaler.noted(context, "reading the page") {
             val bytes = open().use { it.readBytes() }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -181,31 +198,57 @@ private suspend fun runUpscaleTest(
             val top = (bounds.outHeight - bandHeight) / 2
             decodeRegion(bytes, Rect(0, top, bounds.outWidth, top + bandHeight))?.let { it to bounds.outHeight }
         } ?: return UpscaleTestState.Failed
-        val (bandBitmap, height) = band
-        val width = bandBitmap.width
-        val bandHeight = bandBitmap.height
 
-        // The first run sets up the GPU; a small one first, so the time below is the upscaling alone
-        Bitmap.createBitmap(bandBitmap, 0, 0, min(64, width), min(64, bandHeight)).let { warmUp ->
-            GarasuUpscaler.upscale2x(context, warmUp)?.recycle()
-            if (warmUp !== bandBitmap) warmUp.recycle()
+        var mode = request.mode
+        var firstBroken: Int? = null
+        // At most once per set-up
+        repeat(3) {
+            if (!GarasuUpscaler.prepare(context, mode)) return UpscaleTestState.Failed
+            val actual = GarasuUpscaler.mode() ?: return UpscaleTestState.Failed
+            onProgress(UpscaleTestState.Upscaling(actual, retrying = firstBroken != null))
+
+            // The first run sets up the GPU; a small one first, so the time below is the upscaling alone
+            Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { warmUp ->
+                GarasuUpscaler.upscale2x(context, warmUp)?.recycle()
+                if (warmUp !== band) warmUp.recycle()
+            }
+
+            val start = SystemClock.elapsedRealtime()
+            val upscaled = GarasuUpscaler.upscale2x(context, band) ?: return UpscaleTestState.Failed
+            val millis = SystemClock.elapsedRealtime() - start
+            val broken = GarasuUpscaler.looksBroken(band, upscaled)
+            if (!broken || !request.fallback || actual == GarasuUpscaler.MODE_CPU) {
+                if (!broken) GarasuUpscaler.saveMode(context, actual)
+                return UpscaleTestState.Done(
+                    original = band.asImageBitmap(),
+                    upscaled = upscaled.asImageBitmap(),
+                    millis = millis,
+                    pageMillis = millis * height / band.height,
+                    device = GarasuUpscaler.device(),
+                    mode = actual,
+                    broken = broken,
+                    fellBackFrom = firstBroken,
+                )
+            }
+            upscaled.recycle()
+            if (firstBroken == null) firstBroken = actual
+            mode = actual + 1
+            onProgress(UpscaleTestState.Upscaling(mode, retrying = true))
         }
-
-        val start = SystemClock.elapsedRealtime()
-        val upscaled = GarasuUpscaler.upscale2x(context, bandBitmap) ?: return UpscaleTestState.Failed
-        val millis = SystemClock.elapsedRealtime() - start
-        UpscaleTestState.Done(
-            original = bandBitmap.asImageBitmap(),
-            upscaled = upscaled.asImageBitmap(),
-            millis = millis,
-            pageMillis = millis * height / bandHeight,
-            device = GarasuUpscaler.device(),
-            gpu = GarasuUpscaler.usesGpu(),
-        )
+        UpscaleTestState.Failed
     } catch (e: Exception) {
         UpscaleTestState.Failed
     }
 }
+
+@Composable
+private fun modeName(mode: Int): String = stringResource(
+    when (mode) {
+        GarasuUpscaler.MODE_GPU -> KMR.strings.garasu_upscale_mode_gpu
+        GarasuUpscaler.MODE_GPU_FULL -> KMR.strings.garasu_upscale_mode_gpu_full
+        else -> KMR.strings.garasu_upscale_mode_cpu
+    },
+)
 
 private fun decodeRegion(bytes: ByteArray, rect: Rect): Bitmap? {
     val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -282,7 +325,7 @@ private fun Message(text: String) {
 
 /** The page as the reader draws it now (left of the divider) and upscaled (right), pinch to zoom. */
 @Composable
-private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int) {
+private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode: (Int) -> Unit) {
     var split by remember { mutableFloatStateOf(0.5f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -356,7 +399,39 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int) {
                     )
                 }
                 Slider(value = split, onValueChange = { split = it })
-                val where = if (result.gpu) "${result.device} (GPU)" else result.device
+                GlassSegmentedControl(
+                    options = listOf(
+                        modeName(GarasuUpscaler.MODE_GPU),
+                        modeName(GarasuUpscaler.MODE_GPU_FULL),
+                        modeName(GarasuUpscaler.MODE_CPU),
+                    ),
+                    selectedIndex = result.mode,
+                    onSelect = { if (it != result.mode) onMode(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.size(8.dp))
+                if (result.broken) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_wrong, modeName(result.mode)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (result.fellBackFrom != null) {
+                    Text(
+                        text = stringResource(
+                            KMR.strings.garasu_upscale_test_fell_back,
+                            modeName(result.fellBackFrom),
+                            modeName(result.mode),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                    )
+                }
+                val where = if (result.mode == GarasuUpscaler.MODE_CPU) {
+                    result.device
+                } else {
+                    "${result.device} (${modeName(result.mode)})"
+                }
                 Text(
                     text = stringResource(
                         KMR.strings.garasu_upscale_test_part,
