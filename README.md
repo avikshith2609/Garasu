@@ -56,6 +56,8 @@ smaller `Garasu-r<number>-arm64-v8a.apk` for nearly every phone and tablet from 
   current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
   most read series and a library overview.
 - **More** in rounded groups with coloured icons, with the settings categories right there.
+- **Sharpen lines** (Android 13+): smooths and crisps the lines of drawings on the GPU while pages are drawn,
+  at a strength picked for each chapter or set from 1 to 10 (reader settings → Filter).
 - **Zoom for long strips:** pick a zoom from 100% down to 30% in the reader settings, or pinch in (fingers
   together) to make the pages narrower. The zoom is kept for every series (one for portrait, one for
   landscape). The lock button at the bottom of the reader stops pinches and double taps from zooming;

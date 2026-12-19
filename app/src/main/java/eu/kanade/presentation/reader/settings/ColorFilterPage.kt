@@ -1,26 +1,39 @@
 package eu.kanade.presentation.reader.settings
 
+import android.os.Build
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.ColorFilterMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
+import eu.kanade.tachiyomi.ui.reader.viewer.GarasuLineSharpening
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
+import tachiyomi.presentation.core.components.SettingsItemsPaddings
 import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
 internal fun ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
+    // KMK -->
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        GarasuLineSharpeningSettings(screenModel)
+    }
+    // KMK <--
+
     val customBrightness by screenModel.preferences.customBrightness.collectAsState()
     CheckboxItem(
         label = stringResource(MR.strings.pref_custom_brightness),
@@ -130,3 +143,45 @@ private const val ALPHA_MASK: Long = 0xFF000000
 private const val RED_MASK: Long = 0x00FF0000
 private const val GREEN_MASK: Long = 0x0000FF00
 private const val BLUE_MASK: Long = 0x000000FF
+
+// KMK -->
+/** Garasu: sharpen the lines of drawings, at a strength picked for each chapter or set by hand. */
+@Composable
+private fun GarasuLineSharpeningSettings(screenModel: ReaderSettingsScreenModel) {
+    val preferences = screenModel.preferences
+    val enabled by preferences.garasuLineSharpening.collectAsState()
+    CheckboxItem(
+        label = stringResource(KMR.strings.garasu_line_sharpening),
+        pref = preferences.garasuLineSharpening,
+    )
+    if (!enabled) return
+
+    val auto by preferences.garasuLineSharpeningAuto.collectAsState()
+    CheckboxItem(
+        label = stringResource(KMR.strings.garasu_line_sharpening_auto),
+        pref = preferences.garasuLineSharpeningAuto,
+    )
+    if (auto) {
+        val picked by preferences.garasuLineSharpeningAutoValue.collectAsState()
+        Text(
+            text = if (picked > 0) {
+                stringResource(KMR.strings.garasu_line_sharpening_auto_picked, picked)
+            } else {
+                stringResource(KMR.strings.garasu_line_sharpening_auto_summary)
+            },
+            modifier = Modifier.padding(horizontal = SettingsItemsPaddings.Horizontal, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        val strength by preferences.garasuLineSharpeningStrength.collectAsState()
+        SliderItem(
+            value = strength,
+            valueRange = GarasuLineSharpening.MIN_STRENGTH..GarasuLineSharpening.MAX_STRENGTH,
+            label = stringResource(KMR.strings.garasu_line_sharpening_strength),
+            onChange = { preferences.garasuLineSharpeningStrength.set(it) },
+            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+    }
+}
+// KMK <--

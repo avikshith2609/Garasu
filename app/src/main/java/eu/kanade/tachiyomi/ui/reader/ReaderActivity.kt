@@ -67,7 +67,6 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.presentation.reader.ChapterListDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
@@ -79,6 +78,7 @@ import eu.kanade.presentation.reader.appbars.NavBarType
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
+import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
@@ -101,6 +101,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.viewer.GarasuLineSharpening
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
@@ -126,6 +127,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
@@ -150,6 +152,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
+import kotlin.math.min
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -996,6 +999,9 @@ class ReaderActivity : BaseActivity() {
         viewModel.onViewerLoaded(newViewer)
         updateViewerInset(readerPreferences.fullscreen.get(), readerPreferences.drawUnderCutout.get())
         binding.viewerContainer.addView(newViewer.getView())
+        // KMK -->
+        garasuApplyLineSharpening()
+        // KMK <--
 
         // SY -->
         if (newViewer is PagerViewer) {
@@ -1186,6 +1192,9 @@ class ReaderActivity : BaseActivity() {
      * bottom menu and delegates the change to the presenter.
      */
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean = false) {
+        // KMK -->
+        garasuSampleForLineSharpening(page)
+        // KMK <--
         // SY -->
         val currentPageText = if (hasExtraPage) {
             val invertDoublePage = (viewModel.state.value.viewer as? PagerViewer)?.config?.invertDoublePages ?: false
@@ -1411,6 +1420,24 @@ class ReaderActivity : BaseActivity() {
                 .onEach(::setCustomBrightness)
                 .launchIn(lifecycleScope)
 
+            // KMK -->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                readerPreferences.garasuLineSharpeningAuto.changes()
+                    .onEach { garasuSampledChapterId = null }
+                    .launchIn(lifecycleScope)
+                merge(
+                    readerPreferences.garasuLineSharpening.changes().map { },
+                    readerPreferences.garasuLineSharpeningAuto.changes().map { },
+                    readerPreferences.garasuLineSharpeningStrength.changes().map { },
+                    readerPreferences.garasuWebtoonZoomPortrait.changes().map { },
+                    readerPreferences.garasuWebtoonZoomLandscape.changes().map { },
+                    readerPreferences.webtoonSidePadding.changes().map { },
+                )
+                    .onEach { garasuApplyLineSharpening() }
+                    .launchIn(lifecycleScope)
+            }
+            // KMK <--
+
             combine(
                 readerPreferences.grayscale.changes(),
                 readerPreferences.invertedColors.changes(),
@@ -1543,6 +1570,69 @@ class ReaderActivity : BaseActivity() {
             binding.viewerContainer.setLayerType(LAYER_TYPE_HARDWARE, paint)
         }
     }
+
+    // KMK -->
+    // Garasu: line sharpening on the page area (see GarasuLineSharpening)
+    private var garasuLineSample: GarasuLineSharpening.PageSample? = null
+    private var garasuSampledChapterId: Long? = null
+    private var garasuAppliedStrength = 0
+
+    /** Puts the line sharpening on the page area at the strength the settings call for, or takes it off. */
+    private fun garasuApplyLineSharpening() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val strength = when {
+            !readerPreferences.garasuLineSharpening.get() -> 0
+            !readerPreferences.garasuLineSharpeningAuto.get() ->
+                readerPreferences.garasuLineSharpeningStrength.get()
+                    .coerceIn(GarasuLineSharpening.MIN_STRENGTH, GarasuLineSharpening.MAX_STRENGTH)
+            else -> garasuAutoLineStrength()
+        }
+        if (strength == garasuAppliedStrength) return
+        garasuAppliedStrength = strength
+        binding.viewerContainer.setRenderEffect(
+            if (strength > 0) GarasuLineSharpening.createEffect(strength) else null,
+        )
+    }
+
+    /** The strength for the chapter being read, from how much its pages are stretched on this screen. */
+    private fun garasuAutoLineStrength(): Int {
+        val sample = garasuLineSample ?: return GarasuLineSharpening.DEFAULT_STRENGTH
+        val container = binding.viewerContainer
+        val containerWidth = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val containerHeight = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val shownWidth = if (viewModel.state.value.viewer is WebtoonViewer) {
+            val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val zoom = if (landscape) {
+                readerPreferences.garasuWebtoonZoomLandscape.get()
+            } else {
+                readerPreferences.garasuWebtoonZoomPortrait.get()
+            }
+            val sidePadding = readerPreferences.webtoonSidePadding.get() / 100f
+            containerWidth * (1f - 2f * sidePadding) * zoom
+        } else {
+            sample.width * min(containerWidth.toFloat() / sample.width, containerHeight.toFloat() / sample.height)
+        }
+        val strength = GarasuLineSharpening.autoStrength(shownWidth / sample.width, sample.blocky)
+        readerPreferences.garasuLineSharpeningAutoValue.set(strength)
+        return strength
+    }
+
+    /** Measures the first page shown of each chapter, so the automatic strength fits that chapter. */
+    private fun garasuSampleForLineSharpening(page: ReaderPage) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (!readerPreferences.garasuLineSharpening.get() || !readerPreferences.garasuLineSharpeningAuto.get()) return
+        val chapterId = page.chapter.chapter.id ?: return
+        if (chapterId == garasuSampledChapterId || page.stream == null) return
+        garasuSampledChapterId = chapterId
+        lifecycleScope.launchIO {
+            val sample = GarasuLineSharpening.sample(page) ?: return@launchIO
+            withUIContext {
+                garasuLineSample = sample
+                garasuApplyLineSharpening()
+            }
+        }
+    }
+    // KMK <--
 
     // KMK -->
     /**
