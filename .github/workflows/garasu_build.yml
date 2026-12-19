@@ -59,6 +59,24 @@ jobs:
       - name: Set up gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The page upscaler builds against ncnn (Tencent, BSD licence) and runs Real-ESRGAN's anime video model
+      # (BSD licence), both downloaded here
+      - name: Get ncnn and the upscaling model
+        run: |
+          set -e
+          mkdir -p third_party app/src/main/assets/realesrgan
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/ncnn.zip" \
+            https://github.com/Tencent/ncnn/releases/download/20260113/ncnn-20260113-android-vulkan.zip
+          unzip -q "$RUNNER_TEMP/ncnn.zip" -d third_party/
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/realesrgan.zip" \
+            https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip
+          unzip -q -j -o "$RUNNER_TEMP/realesrgan.zip" '*realesr-animevideov3-x2.*' -d app/src/main/assets/realesrgan/
+          ls -la app/src/main/assets/realesrgan
+          test -s app/src/main/assets/realesrgan/realesr-animevideov3-x2.param
+          test -s app/src/main/assets/realesrgan/realesr-animevideov3-x2.bin
+          head -c 400 app/src/main/assets/realesrgan/realesr-animevideov3-x2.param; echo
+          tail -c 300 app/src/main/assets/realesrgan/realesr-animevideov3-x2.param; echo
+
       - name: Format code
         run: ./gradlew spotlessApply
         continue-on-error: true

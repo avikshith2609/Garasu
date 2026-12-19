@@ -1387,6 +1387,14 @@ class ReaderViewModel @JvmOverloads constructor(
     /**
      * Sets the image of the selected page as cover and notifies the UI of the result.
      */
+    // KMK -->
+    /** Garasu: tries the page upscaler on the page whose actions are open. */
+    fun openUpscaleTest() {
+        val page = (state.value.dialog as? Dialog.PageActions)?.page ?: return
+        mutableState.update { it.copy(dialog = Dialog.UpscaleTest(page)) }
+    }
+    // KMK <--
+
     fun setAsCover(useExtraPage: Boolean) {
         // SY -->
         val page = if (useExtraPage) {
@@ -1527,6 +1535,11 @@ class ReaderViewModel @JvmOverloads constructor(
             val extraPage: ReaderPage? = null,
             // SY <--
         ) : Dialog
+
+        // KMK -->
+        /** Garasu: the page upscaler tried on [page]. */
+        data class UpscaleTest(val page: ReaderPage) : Dialog
+        // KMK <--
 
         // SY -->
         data object AutoScrollHelp : Dialog

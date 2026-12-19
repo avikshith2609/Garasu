@@ -86,6 +86,17 @@
     <string name="garasu_zoom_now">Zoom: %1$s in portrait, %2$s in landscape</string>
     <string name="garasu_zoom_reset">Reset zoom</string>
     <string name="garasu_page_copy">Copy</string>
+    <string name="garasu_upscale_test">Upscale</string>
+    <string name="garasu_upscale_test_title">Upscale test</string>
+    <string name="garasu_upscale_test_loading">Loading the upscaler…</string>
+    <string name="garasu_upscale_test_working">Upscaling part of this page…</string>
+    <string name="garasu_upscale_test_unavailable">This build doesn\'t have the upscaler for this device</string>
+    <string name="garasu_upscale_test_failed">The upscaler couldn\'t process this page</string>
+    <string name="garasu_upscale_test_now">Now</string>
+    <string name="garasu_upscale_test_upscaled">Upscaled</string>
+    <string name="garasu_upscale_test_part">This part (%1$s px): %2$s on %3$s</string>
+    <string name="garasu_upscale_test_estimate">Whole page: about %1$s · this chapter (%2$d pages): about %3$s</string>
+    <string name="garasu_upscale_test_hint">Pinch or double-tap to zoom in on the lines, and slide to compare</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>
     <string name="garasu_update_errors_retry_selected">Update selected again</string>

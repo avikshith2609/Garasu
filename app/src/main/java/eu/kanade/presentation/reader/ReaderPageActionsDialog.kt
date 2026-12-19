@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Save
@@ -53,6 +54,9 @@ fun ReaderPageActionsDialog(
     onSaveCombined: () -> Unit,
     hasExtraPage: Boolean,
     // SY <--
+    // KMK -->
+    onUpscaleTest: () -> Unit = {},
+    // KMK <--
 ) {
     var showSetCoverDialog by remember { mutableStateOf(false) }
     // SY -->
@@ -145,6 +149,17 @@ fun ReaderPageActionsDialog(
                         onDismissRequest()
                     },
                 )
+                // KMK -->
+                // Garasu: try the page upscaler on this page
+                if (!hasExtraPage) {
+                    GlassPageAction(
+                        modifier = Modifier.weight(1f),
+                        title = stringResource(KMR.strings.garasu_upscale_test),
+                        icon = Icons.Outlined.AutoAwesome,
+                        onClick = onUpscaleTest,
+                    )
+                }
+                // KMK <--
             }
             if (hasExtraPage) {
                 Row(

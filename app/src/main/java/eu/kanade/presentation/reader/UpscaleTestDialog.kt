@@ -1,0 +1,353 @@
+package eu.kanade.presentation.reader
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassIconButton
+import tachiyomi.presentation.core.glass.GlassSurface
+import tachiyomi.presentation.core.i18n.stringResource
+import java.io.InputStream
+import java.util.Locale
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+// KMK -->
+/**
+ * Garasu: tries the page upscaler on a band from the middle of [page], then shows it next to the page as the
+ * reader draws it now, with a divider to slide and pinch to zoom, and how long it took.
+ */
+@Composable
+fun UpscaleTestDialog(
+    page: ReaderPage,
+    onDismissRequest: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page) {
+        value = withIOContext { runUpscaleTest(context, page) { withUIContext { value = it } } }
+    }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            when (val current = state) {
+                UpscaleTestState.LoadingModel ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
+                UpscaleTestState.Upscaling ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_working))
+                UpscaleTestState.Unavailable ->
+                    Message(stringResource(KMR.strings.garasu_upscale_test_unavailable))
+                UpscaleTestState.Failed ->
+                    Message(stringResource(KMR.strings.garasu_upscale_test_failed))
+                is UpscaleTestState.Done -> Comparison(current, page.chapter.pages?.size ?: 0)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassSurface(style = GlassDefaults.chrome(), backdrop = null) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_title),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                GlassIconButton(onClick = onDismissRequest) {
+                    Icon(imageVector = Icons.Outlined.Close, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+private sealed interface UpscaleTestState {
+    data object LoadingModel : UpscaleTestState
+    data object Upscaling : UpscaleTestState
+    data object Unavailable : UpscaleTestState
+    data object Failed : UpscaleTestState
+    data class Done(
+        val original: ImageBitmap,
+        val upscaled: ImageBitmap,
+        val millis: Long,
+        val pageMillis: Long,
+        val device: String,
+        val gpu: Boolean,
+    ) : UpscaleTestState
+}
+
+private suspend fun runUpscaleTest(
+    context: Context,
+    page: ReaderPage,
+    onProgress: suspend (UpscaleTestState) -> Unit,
+): UpscaleTestState {
+    if (!GarasuUpscaler.isAvailable(context)) return UpscaleTestState.Unavailable
+    if (!GarasuUpscaler.prepare(context)) return UpscaleTestState.Failed
+    onProgress(UpscaleTestState.Upscaling)
+
+    val open = page.stream ?: return UpscaleTestState.Failed
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open().use { BitmapFactory.decodeStream(it, null, bounds) }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) return UpscaleTestState.Failed
+
+        // A band from the middle of the page, about the shape of a screen
+        val bandHeight = min(height, (width * 1.3f).roundToInt())
+        val top = (height - bandHeight) / 2
+        val band = decodeRegion(open, Rect(0, top, width, top + bandHeight)) ?: return UpscaleTestState.Failed
+
+        // The first run sets up the GPU; a small one first, so the time below is the upscaling alone
+        Bitmap.createBitmap(band, 0, 0, min(64, width), min(64, bandHeight)).let { warmUp ->
+            GarasuUpscaler.upscale2x(warmUp)?.recycle()
+            if (warmUp !== band) warmUp.recycle()
+        }
+
+        val start = SystemClock.elapsedRealtime()
+        val upscaled = GarasuUpscaler.upscale2x(band) ?: return UpscaleTestState.Failed
+        val millis = SystemClock.elapsedRealtime() - start
+        UpscaleTestState.Done(
+            original = band.asImageBitmap(),
+            upscaled = upscaled.asImageBitmap(),
+            millis = millis,
+            pageMillis = millis * height / bandHeight,
+            device = GarasuUpscaler.device(),
+            gpu = GarasuUpscaler.usesGpu(),
+        )
+    } catch (e: Exception) {
+        UpscaleTestState.Failed
+    }
+}
+
+private fun decodeRegion(open: () -> InputStream, rect: Rect): Bitmap? {
+    val decoder = open().use { stream ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(stream)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(stream, false)
+        }
+    } ?: return null
+    return try {
+        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        decoder.decodeRegion(rect, options)
+    } finally {
+        decoder.recycle()
+    }
+}
+
+@Composable
+private fun Progress(text: String) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        CircularProgressIndicator(color = Color.White)
+        Spacer(Modifier.height(16.dp))
+        Text(text = text, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun Message(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(32.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The page as the reader draws it now (left of the divider) and upscaled (right), pinch to zoom. */
+@Composable
+private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int) {
+    var split by remember { mutableFloatStateOf(0.5f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, panChange, zoomChange, _ ->
+                        zoom = (zoom * zoomChange).coerceIn(1f, 8f)
+                        pan = if (zoom == 1f) Offset.Zero else pan + panChange
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            zoom = if (zoom > 1f) 1f else 3f
+                            pan = Offset.Zero
+                        },
+                    )
+                },
+        ) {
+            val original = result.original
+            val fit = min(size.width / original.width, size.height / original.height)
+            val drawWidth = original.width * fit * zoom
+            val drawHeight = original.height * fit * zoom
+            val left = (size.width - drawWidth) / 2f + pan.x
+            val top = (size.height - drawHeight) / 2f + pan.y
+            val offset = IntOffset(left.roundToInt(), top.roundToInt())
+            val drawSize = IntSize(drawWidth.roundToInt(), drawHeight.roundToInt())
+            val splitX = size.width * split
+            // The reader stretches pages with bilinear filtering, as here
+            clipRect(right = splitX) {
+                drawImage(original, dstOffset = offset, dstSize = drawSize, filterQuality = FilterQuality.Low)
+            }
+            clipRect(left = splitX) {
+                drawImage(result.upscaled, dstOffset = offset, dstSize = drawSize, filterQuality = FilterQuality.Low)
+            }
+            drawLine(
+                color = Color.White,
+                start = Offset(splitX, 0f),
+                end = Offset(splitX, size.height),
+                strokeWidth = 2.dp.toPx(),
+            )
+        }
+
+        GlassSurface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(12.dp)
+                .widthIn(max = 640.dp)
+                .fillMaxWidth(),
+            style = GlassDefaults.chrome(),
+            cornerRadius = 24.dp,
+            backdrop = null,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_now),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_upscaled),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                }
+                Slider(value = split, onValueChange = { split = it })
+                val where = if (result.gpu) "${result.device} (GPU)" else result.device
+                Text(
+                    text = stringResource(
+                        KMR.strings.garasu_upscale_test_part,
+                        "${result.original.width}×${result.original.height}",
+                        formatDuration(result.millis),
+                        where,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+                Text(
+                    text = stringResource(
+                        KMR.strings.garasu_upscale_test_estimate,
+                        formatDuration(result.pageMillis),
+                        chapterPages,
+                        formatDuration(result.pageMillis * chapterPages),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = stringResource(KMR.strings.garasu_upscale_test_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+            }
+        }
+    }
+}
+
+private fun formatDuration(millis: Long): String {
+    val seconds = millis / 1000.0
+    return when {
+        seconds < 60 -> String.format(Locale.getDefault(), "%.1f s", seconds)
+        else -> {
+            val total = seconds.roundToInt()
+            "${total / 60} min ${total % 60} s"
+        }
+    }
+}
+// KMK <--
