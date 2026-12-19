@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import mihon.feature.upcoming.UpcomingScreen
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -144,6 +145,11 @@ data object UpdatesTab : Tab {
                         context.stringResource(MR.strings.internal_error),
                     )
                     is Event.LibraryUpdateTriggered -> {
+                        // KMK -->
+                        // Garasu: the banner at the top already says the library is updating
+                        val bannerShown = Injekt.get<LibraryPreferences>().showUpdatingProgressBanner.get()
+                        if (event.started && bannerShown) return@collectLatest
+                        // KMK <--
                         val msg = if (event.started) {
                             MR.strings.updating_library
                         } else {

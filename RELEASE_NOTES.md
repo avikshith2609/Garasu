@@ -1,5 +1,7 @@
 ### What's new
 
+- **One "Updating library" message:** starting an update no longer also pops up a message at the bottom, since
+  the banner at the top says it. (If you've turned that banner off, the message still shows.)
 - **Status bar banners on glass:** "Updating library…" (and the syncing, restoring, downloaded only and
   incognito banners) no longer paint a bright bar under the status bar. The strip matches the screen, and the
   message sits on a small glass capsule with a progress ring.

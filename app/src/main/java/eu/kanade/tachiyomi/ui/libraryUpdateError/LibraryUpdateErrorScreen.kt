@@ -15,8 +15,11 @@ import eu.kanade.tachiyomi.util.system.toast
 import mihon.feature.migration.config.MigrationConfigScreen
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class LibraryUpdateErrorScreen : Screen() {
 
@@ -32,13 +35,21 @@ class LibraryUpdateErrorScreen : Screen() {
             val mangaIds = ids.distinct()
             if (mangaIds.isNotEmpty()) {
                 val started = LibraryUpdateJob.startNow(context, mangaIds = mangaIds)
-                context.toast(
-                    if (started) {
-                        context.pluralStringResource(KMR.plurals.garasu_updating_titles, mangaIds.size, mangaIds.size)
-                    } else {
-                        context.stringResource(MR.strings.update_already_running)
-                    },
-                )
+                // The banner at the top already says the library is updating
+                val bannerShown = Injekt.get<LibraryPreferences>().showUpdatingProgressBanner.get()
+                if (!started || !bannerShown) {
+                    context.toast(
+                        if (started) {
+                            context.pluralStringResource(
+                                KMR.plurals.garasu_updating_titles,
+                                mangaIds.size,
+                                mangaIds.size,
+                            )
+                        } else {
+                            context.stringResource(MR.strings.update_already_running)
+                        },
+                    )
+                }
             }
         }
         // KMK <--

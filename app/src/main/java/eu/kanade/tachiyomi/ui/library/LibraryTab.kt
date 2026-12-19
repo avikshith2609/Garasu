@@ -73,6 +73,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -132,14 +133,22 @@ data object LibraryTab : Tab {
                 },
             )
             // SY <--
-            scope.launch {
-                val msgRes = when {
-                    !started -> MR.strings.update_already_running
-                    category != null -> MR.strings.updating_category
-                    else -> MR.strings.updating_library
+            // KMK -->
+            // Garasu: the banner at the top already says the library is updating
+            val bannerShown = Injekt.get<LibraryPreferences>().showUpdatingProgressBanner.get()
+            if (!started || !bannerShown) {
+                // KMK <--
+                scope.launch {
+                    val msgRes = when {
+                        !started -> MR.strings.update_already_running
+                        category != null -> MR.strings.updating_category
+                        else -> MR.strings.updating_library
+                    }
+                    snackbarHostState.showSnackbar(context.stringResource(msgRes))
                 }
-                snackbarHostState.showSnackbar(context.stringResource(msgRes))
+                // KMK -->
             }
+            // KMK <--
             started
         }
 
