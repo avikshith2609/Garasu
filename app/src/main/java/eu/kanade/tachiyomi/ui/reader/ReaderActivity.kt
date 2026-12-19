@@ -1431,11 +1431,14 @@ class ReaderActivity : BaseActivity() {
                 binding.viewerContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     garasuApplyLineSharpening()
                 }
-                readerPreferences.garasuLineSharpeningAuto.changes()
+                // Measure the chapter again when it's turned on
+                readerPreferences.garasuLineSharpening.changes()
                     .onEach { garasuSampledChapterId = null }
                     .launchIn(lifecycleScope)
                 merge(
                     readerPreferences.garasuLineSharpening.changes().map { },
+                    readerPreferences.garasuLineSmoothing.changes().map { },
+                    readerPreferences.garasuLineSharpen.changes().map { },
                     readerPreferences.garasuLineSharpeningAuto.changes().map { },
                     readerPreferences.garasuLineSharpeningStrength.changes().map { },
                     readerPreferences.garasuWebtoonZoomPortrait.changes().map { },
@@ -1585,6 +1588,8 @@ class ReaderActivity : BaseActivity() {
     private var garasuLineSample: GarasuLineSharpening.PageSample? = null
     private var garasuSampledChapterId: Long? = null
     private var garasuAppliedStrength = 0
+    private var garasuAppliedSmooth = false
+    private var garasuAppliedReach = 0f
     private var garasuAppliedWidth = 0
     private var garasuAppliedHeight = 0
     private var garasuAppliedTarget: View? = null
@@ -1592,12 +1597,19 @@ class ReaderActivity : BaseActivity() {
     /** Puts the line sharpening on the page area at the strength the settings call for, or takes it off. */
     private fun garasuApplyLineSharpening() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val enabled = readerPreferences.garasuLineSharpening.get()
+        val smooth = enabled && readerPreferences.garasuLineSmoothing.get()
+        val stretch = garasuLineStretch()
+        val reach = stretch?.let(GarasuLineSharpening::smoothingReach) ?: GarasuLineSharpening.DEFAULT_REACH
         val strength = when {
-            !readerPreferences.garasuLineSharpening.get() -> 0
+            !enabled || !readerPreferences.garasuLineSharpen.get() -> 0
             !readerPreferences.garasuLineSharpeningAuto.get() ->
                 readerPreferences.garasuLineSharpeningStrength.get()
                     .coerceIn(GarasuLineSharpening.MIN_STRENGTH, GarasuLineSharpening.MAX_STRENGTH)
-            else -> garasuAutoLineStrength()
+            stretch == null -> GarasuLineSharpening.DEFAULT_STRENGTH
+            else -> GarasuLineSharpening.autoStrength(stretch).also {
+                readerPreferences.garasuLineSharpeningAutoValue.set(it)
+            }
         }
         // The effect goes on the viewer's own view: the container keeps a hardware layer for the colour filters
         val target = binding.viewerContainer.getChildAt(0) ?: return
@@ -1605,6 +1617,8 @@ class ReaderActivity : BaseActivity() {
         val height = target.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         if (target === garasuAppliedTarget &&
             strength == garasuAppliedStrength &&
+            smooth == garasuAppliedSmooth &&
+            reach == garasuAppliedReach &&
             width == garasuAppliedWidth &&
             height == garasuAppliedHeight
         ) {
@@ -1612,16 +1626,18 @@ class ReaderActivity : BaseActivity() {
         }
         garasuAppliedTarget = target
         garasuAppliedStrength = strength
+        garasuAppliedSmooth = smooth
+        garasuAppliedReach = reach
         garasuAppliedWidth = width
         garasuAppliedHeight = height
-        if (strength == 0) {
+        if (strength == 0 && !smooth) {
             target.setRenderEffect(null)
             GarasuLineSharpening.disarm(this)
             return
         }
         // Noted until the effect has been drawn for a while, so a crash turns it off next time
         GarasuLineSharpening.arm(this)
-        val effect = GarasuLineSharpening.createEffect(strength, width, height)
+        val effect = GarasuLineSharpening.createEffect(smooth, strength, reach, width, height)
         target.setRenderEffect(effect)
         if (effect == null) {
             GarasuLineSharpening.disarm(this)
@@ -1630,9 +1646,9 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
-    /** The strength for the chapter being read, from how much its pages are stretched on this screen. */
-    private fun garasuAutoLineStrength(): Int {
-        val sample = garasuLineSample ?: return GarasuLineSharpening.DEFAULT_STRENGTH
+    /** How much the chapter being read is stretched on this screen (shown width / image width), if known. */
+    private fun garasuLineStretch(): Float? {
+        val sample = garasuLineSample ?: return null
         val container = binding.viewerContainer
         val containerWidth = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val containerHeight = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
@@ -1648,15 +1664,13 @@ class ReaderActivity : BaseActivity() {
         } else {
             sample.width * min(containerWidth.toFloat() / sample.width, containerHeight.toFloat() / sample.height)
         }
-        val strength = GarasuLineSharpening.autoStrength(shownWidth / sample.width)
-        readerPreferences.garasuLineSharpeningAutoValue.set(strength)
-        return strength
+        return shownWidth / sample.width
     }
 
     /** Measures the first page shown of each chapter, so the automatic strength fits that chapter. */
     private fun garasuSampleForLineSharpening(page: ReaderPage) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (!readerPreferences.garasuLineSharpening.get() || !readerPreferences.garasuLineSharpeningAuto.get()) return
+        if (!readerPreferences.garasuLineSharpening.get()) return
         val chapterId = page.chapter.chapter.id ?: return
         if (chapterId == garasuSampledChapterId || page.stream == null) return
         garasuSampledChapterId = chapterId

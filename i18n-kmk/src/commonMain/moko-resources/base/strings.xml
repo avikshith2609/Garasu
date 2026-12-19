@@ -86,12 +86,14 @@
     <string name="garasu_zoom_now">Zoom: %1$s in portrait, %2$s in landscape</string>
     <string name="garasu_zoom_reset">Reset zoom</string>
     <string name="garasu_page_copy">Copy</string>
-    <string name="garasu_line_sharpening">Sharpen lines</string>
+    <string name="garasu_line_sharpening">Clean up lines</string>
+    <string name="garasu_line_smoothing">Smooth jagged edges</string>
+    <string name="garasu_line_sharpen">Sharpen</string>
     <string name="garasu_line_sharpening_auto">Pick the strength for each chapter</string>
     <string name="garasu_line_sharpening_auto_summary">Based on how much the pages are stretched on this screen</string>
     <string name="garasu_line_sharpening_auto_picked">Strength for this chapter: %1$d of 10</string>
     <string name="garasu_line_sharpening_strength">Strength</string>
-    <string name="garasu_line_sharpening_crashed">Sharpen lines was turned off: it closed the reader on this device</string>
+    <string name="garasu_line_sharpening_crashed">Clean up lines was turned off: it closed the reader on this device</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>
     <string name="garasu_update_errors_retry_selected">Update selected again</string>

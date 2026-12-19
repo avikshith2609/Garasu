@@ -1,7 +1,7 @@
 ### What's new
 
-- **Sharpen lines, fixed:** turning it on could close the reader. It's now simpler (one sharpening step, and
-  the automatic strength only reads each chapter's page size), and it's attached to the pages themselves
-  instead of the layer the colour filters use. It starts off again after this update: turn it back on in the
-  reader settings (Filter) or in Settings → Reader. If it ever closes the reader again, it turns itself off and
-  tells you, so the reader keeps opening.
+- **Clean up lines:** the line filter (formerly Sharpen lines) now also smooths jagged edges. Stretched pages on a
+  big screen get stair-stepped lines; the smoothing blends along each line (never across it), so the steps
+  even out while the line stays crisp, then the sharpening firms it up. Both can be turned on or off on their
+  own in the reader settings (Filter), and the smoothing reaches further on pages that are stretched more. If
+  it ever closes the reader, it turns itself off and tells you.

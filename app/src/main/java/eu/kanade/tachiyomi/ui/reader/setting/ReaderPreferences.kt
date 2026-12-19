@@ -124,6 +124,10 @@ class ReaderPreferences(
     // (a new key: the first version could close the reader on some devices, so it starts off again)
     val garasuLineSharpening: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_line_sharpening_on", false)
+    val garasuLineSmoothing: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_line_smoothing", true)
+    val garasuLineSharpen: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_line_sharpen", true)
     val garasuLineSharpeningAuto: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_line_sharpening_auto", true)
     val garasuLineSharpeningStrength: Preference<Int> =

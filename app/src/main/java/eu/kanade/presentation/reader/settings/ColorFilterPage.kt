@@ -145,7 +145,10 @@ private const val GREEN_MASK: Long = 0x0000FF00
 private const val BLUE_MASK: Long = 0x000000FF
 
 // KMK -->
-/** Garasu: sharpen the lines of drawings, at a strength picked for each chapter or set by hand. */
+/**
+ * Garasu: clean up the lines of drawings: smooth their jagged edges and sharpen them, at a strength picked for each
+ * chapter or set by hand.
+ */
 @Composable
 private fun GarasuLineSharpeningSettings(screenModel: ReaderSettingsScreenModel) {
     val preferences = screenModel.preferences
@@ -155,6 +158,17 @@ private fun GarasuLineSharpeningSettings(screenModel: ReaderSettingsScreenModel)
         pref = preferences.garasuLineSharpening,
     )
     if (!enabled) return
+
+    CheckboxItem(
+        label = stringResource(KMR.strings.garasu_line_smoothing),
+        pref = preferences.garasuLineSmoothing,
+    )
+    val sharpen by preferences.garasuLineSharpen.collectAsState()
+    CheckboxItem(
+        label = stringResource(KMR.strings.garasu_line_sharpen),
+        pref = preferences.garasuLineSharpen,
+    )
+    if (!sharpen) return
 
     val auto by preferences.garasuLineSharpeningAuto.collectAsState()
     CheckboxItem(
