@@ -88,7 +88,6 @@
     <string name="garasu_page_copy">Copy</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>
-    <string name="garasu_update_errors_retry_all">Update all again</string>
     <string name="garasu_update_errors_retry_selected">Update selected again</string>
     <string name="garasu_progress_title">Your progress</string>
     <string name="garasu_progress_read">%1$d of %2$d chapters read</string>

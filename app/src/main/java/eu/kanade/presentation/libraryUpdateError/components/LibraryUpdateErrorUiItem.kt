@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -25,10 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.components.GroupedCardSegment
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.animateItemFastScroll
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorItem
@@ -49,7 +51,10 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
     onClickCover: (LibraryUpdateErrorItem) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
-    uiModels.forEach { uiModel ->
+    // KMK -->
+    // Garasu: each error's titles on one rounded card, like the days in Updates
+    uiModels.forEachIndexed { index, uiModel ->
+        // KMK <--
         when (uiModel) {
             is LibraryUpdateErrorUiModel.Header -> {
                 stickyHeader(
@@ -59,7 +64,9 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                     ListGroupHeader(
                         modifier = Modifier.animateItemFastScroll(),
                         text = uiModel.errorMessage,
-                        tonalElevation = 1.dp,
+                        // KMK -->
+                        tonalElevation = 0.dp,
+                        // KMK <--
                         count = uiModel.count,
                     )
                 }
@@ -70,33 +77,43 @@ internal fun LazyListScope.libraryUpdateErrorUiItems(
                     contentType = "item",
                 ) {
                     val libraryUpdateErrorItem = uiModel.item
-                    LibraryUpdateErrorUiItem(
+                    // KMK -->
+                    GroupedCardSegment(
+                        isFirst = uiModels.getOrNull(index - 1) !is LibraryUpdateErrorUiModel.Item,
+                        isLast = uiModels.getOrNull(index + 1) !is LibraryUpdateErrorUiModel.Item,
                         modifier = Modifier.animateItemFastScroll(),
-                        error = libraryUpdateErrorItem.error,
-                        mangaCover = libraryUpdateErrorItem.mangaCover,
-                        sourceName = libraryUpdateErrorItem.sourceName,
-                        selected = libraryUpdateErrorItem.selected,
-                        onClick = {
-                            when {
-                                selectionMode -> onErrorSelected(
+                    ) {
+                        // KMK <--
+                        LibraryUpdateErrorUiItem(
+                            modifier = Modifier,
+                            error = libraryUpdateErrorItem.error,
+                            mangaCover = libraryUpdateErrorItem.mangaCover,
+                            sourceName = libraryUpdateErrorItem.sourceName,
+                            selected = libraryUpdateErrorItem.selected,
+                            onClick = {
+                                when {
+                                    selectionMode -> onErrorSelected(
+                                        libraryUpdateErrorItem,
+                                        !libraryUpdateErrorItem.selected,
+                                        false,
+                                    )
+
+                                    else -> onClick(libraryUpdateErrorItem)
+                                }
+                            },
+                            onLongClick = {
+                                onErrorSelected(
                                     libraryUpdateErrorItem,
                                     !libraryUpdateErrorItem.selected,
-                                    false,
+                                    true,
                                 )
-
-                                else -> onClick(libraryUpdateErrorItem)
-                            }
-                        },
-                        onLongClick = {
-                            onErrorSelected(
-                                libraryUpdateErrorItem,
-                                !libraryUpdateErrorItem.selected,
-                                true,
-                            )
-                        },
-                        onClickCover = { onClickCover(libraryUpdateErrorItem) }.takeIf { !selectionMode },
-                        onSwipe = { onDelete(libraryUpdateErrorItem.error.errorId) },
-                    )
+                            },
+                            onClickCover = { onClickCover(libraryUpdateErrorItem) }.takeIf { !selectionMode },
+                            onSwipe = { onDelete(libraryUpdateErrorItem.error.errorId) },
+                        )
+                        // KMK -->
+                    }
+                    // KMK <--
                 }
             }
         }
@@ -137,7 +154,9 @@ private fun LibraryUpdateErrorUiItem(
     ) {
         Row(
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.surface)
+                // KMK -->
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                // KMK <--
                 .selectedBackground(selected)
                 .combinedClickable(
                     onClick = onClick,
@@ -146,16 +165,18 @@ private fun LibraryUpdateErrorUiItem(
                         onLongClick()
                     },
                 )
-                .padding(horizontal = MaterialTheme.padding.medium),
-            verticalAlignment = Alignment.Top,
+                // KMK -->
+                .padding(horizontal = MaterialTheme.padding.medium, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            MangaCover.Square(
-                modifier = Modifier
-                    .padding(vertical = 6.dp)
-                    .height(48.dp),
+            // Garasu: a book cover like the ones in Updates
+            MangaCover.Book(
+                modifier = Modifier.width(48.dp),
                 data = mangaCover,
                 onClick = onClickCover,
+                size = MangaCover.Size.Medium,
             )
+            // KMK <--
 
             Column(
                 modifier = Modifier
@@ -165,7 +186,10 @@ private fun LibraryUpdateErrorUiItem(
                 Text(
                     text = error.mangaTitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    overflow = TextOverflow.Visible,
+                    // KMK -->
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // KMK <--
                 )
 
                 Row(modifier = Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,7 +216,9 @@ fun DismissBackground(dismissState: SwipeToDismissBoxState) {
     val backgroundColor by animateColorAsState(
         when (direction) {
             Settled ->
-                MaterialTheme.colorScheme.surface
+                // KMK -->
+                Color.Transparent
+            // KMK <--
             StartToEnd ->
                 MaterialTheme.colorScheme.errorContainer
                     .copy(alpha = if (targetState == Settled) 0.45f else 1f)

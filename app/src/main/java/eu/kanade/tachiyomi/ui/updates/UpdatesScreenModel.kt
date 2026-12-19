@@ -228,18 +228,6 @@ class UpdatesScreenModel(
             }
     }
 
-    // KMK -->
-    /** Garasu: update only the titles whose last update failed. */
-    fun retryFailedUpdates() {
-        val mangaIds = state.value.updateErrorMangaIds
-        if (mangaIds.isEmpty()) return
-        val started = LibraryUpdateJob.startNow(Injekt.get<Application>(), mangaIds = mangaIds)
-        screenModelScope.launch {
-            _events.send(Event.FailedUpdatesRetried(started, mangaIds.size))
-        }
-    }
-    // KMK <--
-
     fun updateLibrary(): Boolean {
         val started = LibraryUpdateJob.startNow(Injekt.get<Application>())
         screenModelScope.launch {
@@ -672,10 +660,6 @@ class UpdatesScreenModel(
     sealed interface Event {
         data object InternalError : Event
         data class LibraryUpdateTriggered(val started: Boolean) : Event
-
-        // KMK -->
-        data class FailedUpdatesRetried(val started: Boolean, val count: Int) : Event
-        // KMK <--
     }
 }
 

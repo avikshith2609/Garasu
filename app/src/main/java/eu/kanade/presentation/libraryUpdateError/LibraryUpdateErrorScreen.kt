@@ -1,16 +1,18 @@
 package eu.kanade.presentation.libraryUpdateError
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -21,10 +23,11 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.material3.FabPosition
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -33,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -53,6 +57,9 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.glass.GlassDefaults
+import tachiyomi.presentation.core.glass.GlassExtendedFab
+import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -125,12 +132,32 @@ fun LibraryUpdateErrorScreen(
                 onClickInvertSelection = onInvertSelection,
                 onClickDeleteErrors = onErrorsDelete,
                 scrollBehavior = scrollBehavior,
-                // KMK -->
-                onClickRetryAll = onRetryAll,
-                onClickRetrySelected = onRetrySelected,
-                // KMK <--
             )
         },
+        // KMK -->
+        // Garasu: one glass button updates the failed titles again (or only the selected ones)
+        floatingActionButton = {
+            if (state.items.isNotEmpty()) {
+                GlassExtendedFab(
+                    text = {
+                        Text(
+                            text = stringResource(
+                                if (state.selectionMode) {
+                                    KMR.strings.garasu_update_errors_retry_selected
+                                } else {
+                                    KMR.strings.garasu_update_errors_retry
+                                },
+                            ),
+                        )
+                    },
+                    icon = { Icon(imageVector = Icons.Outlined.Refresh, contentDescription = null) },
+                    onClick = if (state.selectionMode) onRetrySelected else onRetryAll,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        floatingActionButtonPosition = FabPosition.Center,
+        // KMK <--
         bottomBar = {
             LibraryUpdateErrorBottomBar(
                 selected = state.selected,
@@ -180,8 +207,12 @@ fun LibraryUpdateErrorScreen(
             else -> {
                 FastScrollLazyColumn(
                     // Using modifier instead of contentPadding so we can use stickyHeader
-                    modifier = Modifier.padding(contentPadding),
+                    // KMK -->
+                    // Garasu: the list runs under the floating glass bar and button
+                    modifier = Modifier.padding(top = contentPadding.calculateTopPadding()),
                     state = listState,
+                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 80.dp),
+                    // KMK <--
                 ) {
                     libraryUpdateErrorUiItems(
                         uiModels = uiModels,
@@ -212,20 +243,20 @@ private fun LibraryUpdateErrorBottomBar(
     scrollToNext: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val animatedElevation by animateDpAsState(
-        targetValue = if (selected.isNotEmpty()) 3.dp else 0.dp,
-        label = "elevation",
-    )
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large.copy(
-            bottomEnd = ZeroCornerSize,
-            bottomStart = ZeroCornerSize,
-        ),
-        color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-            elevation = animatedElevation,
-        ),
+    // KMK -->
+    // Garasu: a floating glass bar, like the selection bar elsewhere
+    GlassSurface(
+        modifier = modifier
+            .padding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues())
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 640.dp),
+        style = GlassDefaults.bar(),
+        cornerRadius = 30.dp,
+        shadowElevation = 10.dp,
     ) {
+        // KMK <--
         val haptic = LocalHapticFeedback.current
         val confirm = remember { mutableStateListOf(false, false, false, false, false) }
         var resetJob by remember { mutableStateOf<Job?>(null) }
@@ -240,12 +271,9 @@ private fun LibraryUpdateErrorBottomBar(
         }
         Row(
             modifier = Modifier
-                .padding(
-                    WindowInsets.navigationBars
-                        .only(WindowInsetsSides.Bottom)
-                        .asPaddingValues(),
-                )
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+                // KMK -->
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            // KMK <--
         ) {
             Button(
                 title = stringResource(KMR.strings.action_scroll_to_top),
@@ -322,10 +350,6 @@ private fun LibraryUpdateErrorAppBar(
     onClickInvertSelection: () -> Unit,
     onClickDeleteErrors: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
-    // KMK -->
-    onClickRetryAll: () -> Unit,
-    onClickRetrySelected: () -> Unit,
-    // KMK <--
 ) {
     AppBar(
         title = title,
@@ -334,14 +358,6 @@ private fun LibraryUpdateErrorAppBar(
             if (itemCnt > 0) {
                 AppBarActions(
                     persistentListOf(
-                        // KMK -->
-                        // Garasu: update just these titles again
-                        AppBar.Action(
-                            title = stringResource(KMR.strings.garasu_update_errors_retry_all),
-                            icon = Icons.Outlined.Refresh,
-                            onClick = onClickRetryAll,
-                        ),
-                        // KMK <--
                         AppBar.Action(
                             title = stringResource(MR.strings.action_select_all),
                             icon = Icons.Outlined.SelectAll,
@@ -356,13 +372,6 @@ private fun LibraryUpdateErrorAppBar(
         actionModeActions = {
             AppBarActions(
                 persistentListOf(
-                    // KMK -->
-                    AppBar.Action(
-                        title = stringResource(KMR.strings.garasu_update_errors_retry_selected),
-                        icon = Icons.Outlined.Refresh,
-                        onClick = onClickRetrySelected,
-                    ),
-                    // KMK <--
                     AppBar.Action(
                         title = stringResource(MR.strings.action_delete),
                         icon = Icons.Outlined.DeleteOutline,

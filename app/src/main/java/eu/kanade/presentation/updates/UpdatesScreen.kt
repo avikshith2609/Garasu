@@ -9,7 +9,6 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +82,6 @@ fun UpdateScreen(
     usePanoramaCover: Boolean,
     collapseToggle: (key: String) -> Unit,
     onClickUpdateErrors: () -> Unit,
-    onRetryFailedUpdates: () -> Unit,
     // KMK <--
 ) {
     BackHandler(enabled = state.selectionMode) {
@@ -119,11 +117,7 @@ fun UpdateScreen(
             state.isLoading -> LoadingScreen(Modifier.padding(contentPadding))
             // KMK -->
             state.items.isEmpty() && state.updateErrorCount > 0 -> Column(Modifier.padding(contentPadding)) {
-                UpdateErrorsCard(
-                    count = state.updateErrorCount,
-                    onClick = onClickUpdateErrors,
-                    onRetry = onRetryFailedUpdates,
-                )
+                UpdateErrorsCard(count = state.updateErrorCount, onClick = onClickUpdateErrors)
                 EmptyScreen(
                     stringRes = MR.strings.information_no_recent,
                     modifier = Modifier.weight(1f),
@@ -166,7 +160,6 @@ fun UpdateScreen(
                                 UpdateErrorsCard(
                                     count = state.updateErrorCount,
                                     onClick = onClickUpdateErrors,
-                                    onRetry = onRetryFailedUpdates,
                                     modifier = Modifier.animateItemFastScroll(),
                                 )
                             }
@@ -308,14 +301,13 @@ sealed interface UpdatesUiModel {
 
 // KMK -->
 /**
- * Garasu: titles whose last library update failed, at the top of Updates: one row opens the list of errors,
- * the other updates just those titles again.
+ * Garasu: titles whose last library update failed, at the top of Updates; opens the list of errors, where a
+ * button updates them again.
  */
 @Composable
 private fun UpdateErrorsCard(
     count: Int,
     onClick: () -> Unit,
-    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     GroupedCard(modifier = modifier) {
@@ -324,14 +316,8 @@ private fun UpdateErrorsCard(
             subtitle = stringResource(KMR.strings.garasu_update_errors_subtitle),
             icon = Icons.Outlined.ErrorOutline,
             tint = GroupedListColors.Red,
-            onClick = onClick,
-        )
-        GroupedRow(
-            title = stringResource(KMR.strings.garasu_update_errors_retry),
-            icon = Icons.Outlined.Refresh,
-            tint = GroupedListColors.Blue,
             showDivider = false,
-            onClick = onRetry,
+            onClick = onClick,
         )
     }
 }
