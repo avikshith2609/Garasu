@@ -31,7 +31,8 @@ object GarasuUpscaler {
     @Volatile
     private var readyOnGpu: Boolean? = null
 
-    private const val PENDING_FILE = "garasu_upscale.pending"
+    @PublishedApi
+    internal const val PENDING_FILE = "garasu_upscale.pending"
 
     /** A step of the upscaler that was under way when the app last closed (null if none); clears the note. */
     fun crashedLastTime(context: Context): String? {
@@ -46,8 +47,8 @@ object GarasuUpscaler {
         }
     }
 
-    /** Notes [step] until [block] returns, so a crash in the native code can be reported the next time. */
-    private inline fun <T> noted(context: Context, step: String, block: () -> T): T {
+    /** Notes [step] until [block] returns, so a crash during it can be reported the next time. */
+    inline fun <T> noted(context: Context, step: String, block: () -> T): T {
         val file = File(context.filesDir, PENDING_FILE)
         try {
             file.writeText(step)

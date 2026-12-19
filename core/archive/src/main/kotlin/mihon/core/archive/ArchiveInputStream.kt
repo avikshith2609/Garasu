@@ -47,9 +47,17 @@ class ArchiveInputStream(
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
+        // KMK -->
+        // Read only into b[off, off + len): clear() widened the window to the whole array, so a read could return
+        // more than len bytes, written from index 0. BitmapFactory.decodeStream copies what read returns into a
+        // native buffer of len bytes, so that overflowed it and crashed the app (the Upscale test on downloads).
+        if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
+        if (len == 0) return 0
         val buffer = ByteBuffer.wrap(b, off, len)
-        read(buffer)
-        return if (buffer.hasRemaining()) buffer.remaining() else -1
+        Archive.readData(archive, buffer)
+        val read = buffer.position() - off
+        return if (read > 0) read else -1
+        // KMK <--
     }
 
     private fun read(buffer: ByteBuffer) {

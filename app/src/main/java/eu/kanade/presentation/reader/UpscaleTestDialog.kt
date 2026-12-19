@@ -68,7 +68,6 @@ import tachiyomi.presentation.core.glass.GlassExtendedFab
 import tachiyomi.presentation.core.glass.GlassIconButton
 import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
-import java.io.InputStream
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -171,28 +170,32 @@ private suspend fun runUpscaleTest(
 
     val open = page.stream ?: return UpscaleTestState.Failed
     return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open().use { BitmapFactory.decodeStream(it, null, bounds) }
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-        if (width <= 0 || height <= 0) return UpscaleTestState.Failed
-
-        // A band from the middle of the page, about the shape of a screen
-        val bandHeight = min(height, (width * 1.3f).roundToInt())
-        val top = (height - bandHeight) / 2
-        val band = decodeRegion(open, Rect(0, top, width, top + bandHeight)) ?: return UpscaleTestState.Failed
+        // Read the page once into memory and decode from there
+        val band = GarasuUpscaler.noted(context, "reading the page") {
+            val bytes = open().use { it.readBytes() }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return UpscaleTestState.Failed
+            // A band from the middle of the page, about the shape of a screen
+            val bandHeight = min(bounds.outHeight, (bounds.outWidth * 1.3f).roundToInt())
+            val top = (bounds.outHeight - bandHeight) / 2
+            decodeRegion(bytes, Rect(0, top, bounds.outWidth, top + bandHeight))?.let { it to bounds.outHeight }
+        } ?: return UpscaleTestState.Failed
+        val (bandBitmap, height) = band
+        val width = bandBitmap.width
+        val bandHeight = bandBitmap.height
 
         // The first run sets up the GPU; a small one first, so the time below is the upscaling alone
-        Bitmap.createBitmap(band, 0, 0, min(64, width), min(64, bandHeight)).let { warmUp ->
+        Bitmap.createBitmap(bandBitmap, 0, 0, min(64, width), min(64, bandHeight)).let { warmUp ->
             GarasuUpscaler.upscale2x(context, warmUp)?.recycle()
-            if (warmUp !== band) warmUp.recycle()
+            if (warmUp !== bandBitmap) warmUp.recycle()
         }
 
         val start = SystemClock.elapsedRealtime()
-        val upscaled = GarasuUpscaler.upscale2x(context, band) ?: return UpscaleTestState.Failed
+        val upscaled = GarasuUpscaler.upscale2x(context, bandBitmap) ?: return UpscaleTestState.Failed
         val millis = SystemClock.elapsedRealtime() - start
         UpscaleTestState.Done(
-            original = band.asImageBitmap(),
+            original = bandBitmap.asImageBitmap(),
             upscaled = upscaled.asImageBitmap(),
             millis = millis,
             pageMillis = millis * height / bandHeight,
@@ -204,14 +207,12 @@ private suspend fun runUpscaleTest(
     }
 }
 
-private fun decodeRegion(open: () -> InputStream, rect: Rect): Bitmap? {
-    val decoder = open().use { stream ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            BitmapRegionDecoder.newInstance(stream)
-        } else {
-            @Suppress("DEPRECATION")
-            BitmapRegionDecoder.newInstance(stream, false)
-        }
+private fun decodeRegion(bytes: ByteArray, rect: Rect): Bitmap? {
+    val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
+    } else {
+        @Suppress("DEPRECATION")
+        BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
     } ?: return null
     return try {
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
