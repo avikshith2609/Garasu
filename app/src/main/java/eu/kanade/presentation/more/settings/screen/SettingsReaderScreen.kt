@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -158,6 +159,14 @@ object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.showPageNumber,
                     title = stringResource(MR.strings.pref_show_page_number),
                 ),
+                // KMK -->
+                // Garasu: also here, so it can be turned off without opening the reader
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuLineSharpening,
+                    title = stringResource(KMR.strings.garasu_line_sharpening),
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                ),
+                // KMK <--
             ),
         )
     }

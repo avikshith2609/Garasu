@@ -91,6 +91,7 @@
     <string name="garasu_line_sharpening_auto_summary">Based on how much the pages are stretched on this screen</string>
     <string name="garasu_line_sharpening_auto_picked">Strength for this chapter: %1$d of 10</string>
     <string name="garasu_line_sharpening_strength">Strength</string>
+    <string name="garasu_line_sharpening_crashed">Sharpen lines was turned off: it closed the reader on this device</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>
     <string name="garasu_update_errors_retry_selected">Update selected again</string>

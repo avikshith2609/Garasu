@@ -1,9 +1,7 @@
 ### What's new
 
-- **Sharpen lines:** a new reader setting (reader settings → Filter → Sharpen lines, Android 13 and newer)
-  smooths the stair steps on the lines of drawings and makes them crisper, while pages are drawn. It helps
-  most on a big screen, where pages are stretched to about twice their size. Let it pick the strength for
-  each chapter (from how much its pages are stretched and how compressed they are), or set it yourself from
-  1 to 10.
-- **One "Updating library" message:** starting an update no longer also pops up a message at the bottom, since
-  the banner at the top says it. (If you've turned that banner off, the message still shows.)
+- **Sharpen lines, fixed:** turning it on could close the reader. It's now simpler (one sharpening step, and
+  the automatic strength only reads each chapter's page size), and it's attached to the pages themselves
+  instead of the layer the colour filters use. It starts off again after this update: turn it back on in the
+  reader settings (Filter) or in Settings → Reader. If it ever closes the reader again, it turns itself off and
+  tells you, so the reader keeps opening.

@@ -1422,6 +1422,11 @@ class ReaderActivity : BaseActivity() {
 
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // If the reader closed while the effect was being set up or first drawn, turn it off
+                if (GarasuLineSharpening.crashedLastTime(this@ReaderActivity)) {
+                    readerPreferences.garasuLineSharpening.set(false)
+                    toast(KMR.strings.garasu_line_sharpening_crashed, Toast.LENGTH_LONG)
+                }
                 // The effect is built for the page area's size
                 binding.viewerContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     garasuApplyLineSharpening()
@@ -1582,6 +1587,7 @@ class ReaderActivity : BaseActivity() {
     private var garasuAppliedStrength = 0
     private var garasuAppliedWidth = 0
     private var garasuAppliedHeight = 0
+    private var garasuAppliedTarget: View? = null
 
     /** Puts the line sharpening on the page area at the strength the settings call for, or takes it off. */
     private fun garasuApplyLineSharpening() {
@@ -1593,16 +1599,35 @@ class ReaderActivity : BaseActivity() {
                     .coerceIn(GarasuLineSharpening.MIN_STRENGTH, GarasuLineSharpening.MAX_STRENGTH)
             else -> garasuAutoLineStrength()
         }
-        val container = binding.viewerContainer
-        val width = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val height = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        if (strength == garasuAppliedStrength && width == garasuAppliedWidth && height == garasuAppliedHeight) return
+        // The effect goes on the viewer's own view: the container keeps a hardware layer for the colour filters
+        val target = binding.viewerContainer.getChildAt(0) ?: return
+        val width = target.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val height = target.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        if (target === garasuAppliedTarget &&
+            strength == garasuAppliedStrength &&
+            width == garasuAppliedWidth &&
+            height == garasuAppliedHeight
+        ) {
+            return
+        }
+        garasuAppliedTarget = target
         garasuAppliedStrength = strength
         garasuAppliedWidth = width
         garasuAppliedHeight = height
-        container.setRenderEffect(
-            if (strength > 0) GarasuLineSharpening.createEffect(strength, width, height) else null,
-        )
+        if (strength == 0) {
+            target.setRenderEffect(null)
+            GarasuLineSharpening.disarm(this)
+            return
+        }
+        // Noted until the effect has been drawn for a while, so a crash turns it off next time
+        GarasuLineSharpening.arm(this)
+        val effect = GarasuLineSharpening.createEffect(strength, width, height)
+        target.setRenderEffect(effect)
+        if (effect == null) {
+            GarasuLineSharpening.disarm(this)
+        } else {
+            target.postDelayed({ GarasuLineSharpening.disarm(this) }, 3000)
+        }
     }
 
     /** The strength for the chapter being read, from how much its pages are stretched on this screen. */
@@ -1623,7 +1648,7 @@ class ReaderActivity : BaseActivity() {
         } else {
             sample.width * min(containerWidth.toFloat() / sample.width, containerHeight.toFloat() / sample.height)
         }
-        val strength = GarasuLineSharpening.autoStrength(shownWidth / sample.width, sample.blocky)
+        val strength = GarasuLineSharpening.autoStrength(shownWidth / sample.width)
         readerPreferences.garasuLineSharpeningAutoValue.set(strength)
         return strength
     }

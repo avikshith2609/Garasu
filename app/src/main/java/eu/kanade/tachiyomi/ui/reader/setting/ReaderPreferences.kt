@@ -121,8 +121,9 @@ class ReaderPreferences(
 
     // Garasu: smooth and sharpen the lines of drawings on the GPU (Android 13+), at a strength from 1 to 10 or
     // one picked for each chapter
+    // (a new key: the first version could close the reader on some devices, so it starts off again)
     val garasuLineSharpening: Preference<Boolean> =
-        preferenceStore.getBoolean("pref_garasu_line_sharpening", false)
+        preferenceStore.getBoolean("pref_garasu_line_sharpening_on", false)
     val garasuLineSharpeningAuto: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_line_sharpening_auto", true)
     val garasuLineSharpeningStrength: Preference<Int> =
