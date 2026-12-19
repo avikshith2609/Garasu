@@ -81,6 +81,8 @@ fun UpscaleTestDialog(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
+    // If the upscaler closed the app last time, say at which step (this run tries again)
+    val crashedStep = remember { GarasuUpscaler.crashedLastTime(context) }
     val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page) {
         value = withIOContext { runUpscaleTest(context, page) { withUIContext { value = it } } }
     }
@@ -104,6 +106,19 @@ fun UpscaleTestDialog(
                 UpscaleTestState.Failed ->
                     Message(stringResource(KMR.strings.garasu_upscale_test_failed))
                 is UpscaleTestState.Done -> Comparison(current, page.chapter.pages?.size ?: 0)
+            }
+
+            if (crashedStep != null && state !is UpscaleTestState.Done) {
+                Text(
+                    text = stringResource(KMR.strings.garasu_upscale_test_crashed, crashedStep),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(24.dp),
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
             }
 
             Row(
@@ -169,12 +184,12 @@ private suspend fun runUpscaleTest(
 
         // The first run sets up the GPU; a small one first, so the time below is the upscaling alone
         Bitmap.createBitmap(band, 0, 0, min(64, width), min(64, bandHeight)).let { warmUp ->
-            GarasuUpscaler.upscale2x(warmUp)?.recycle()
+            GarasuUpscaler.upscale2x(context, warmUp)?.recycle()
             if (warmUp !== band) warmUp.recycle()
         }
 
         val start = SystemClock.elapsedRealtime()
-        val upscaled = GarasuUpscaler.upscale2x(band) ?: return UpscaleTestState.Failed
+        val upscaled = GarasuUpscaler.upscale2x(context, band) ?: return UpscaleTestState.Failed
         val millis = SystemClock.elapsedRealtime() - start
         UpscaleTestState.Done(
             original = band.asImageBitmap(),

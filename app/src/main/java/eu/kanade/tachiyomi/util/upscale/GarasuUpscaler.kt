@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import java.io.File
 
 // KMK -->
 /**
@@ -35,6 +36,36 @@ object GarasuUpscaler {
     @Volatile
     private var ready = false
 
+    private const val PENDING_FILE = "garasu_upscale.pending"
+
+    /** A step of the upscaler that was under way when the app last closed (null if none); clears the note. */
+    fun crashedLastTime(context: Context): String? {
+        val file = File(context.filesDir, PENDING_FILE)
+        if (!file.exists()) return null
+        return try {
+            file.readText().ifBlank { "?" }
+        } catch (e: Exception) {
+            "?"
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Notes [step] until [block] returns, so a crash in the native code can be reported the next time. */
+    private inline fun <T> noted(context: Context, step: String, block: () -> T): T {
+        val file = File(context.filesDir, PENDING_FILE)
+        try {
+            file.writeText(step)
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e)
+        }
+        return try {
+            block()
+        } finally {
+            file.delete()
+        }
+    }
+
     /** Whether this build has the upscaler for this device. */
     fun isAvailable(context: Context): Boolean {
         if (Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a" || !libraryLoaded) return false
@@ -52,7 +83,7 @@ object GarasuUpscaler {
         if (ready) return true
         if (!isAvailable(context)) return false
         ready = try {
-            nativeInit(context.assets, PARAM, MODEL)
+            noted(context, "loading") { nativeInit(context.assets, PARAM, MODEL) }
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Garasu: couldn't load the upscaling model" }
             false
@@ -66,7 +97,7 @@ object GarasuUpscaler {
     fun usesGpu(): Boolean = ready && nativeUsesGpu()
 
     /** [source] at twice its size, or null if it couldn't be done. Call [prepare] first, off the main thread. */
-    fun upscale2x(source: Bitmap): Bitmap? {
+    fun upscale2x(context: Context, source: Bitmap): Bitmap? {
         if (!ready) return null
         // The native code reads ARGB_8888 pixels (hardware bitmaps and other formats are copied first)
         val input = if (source.config == Bitmap.Config.ARGB_8888) {
@@ -75,7 +106,7 @@ object GarasuUpscaler {
             source.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         }
         val output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
-        val result = nativeUpscale(input, output, TILE)
+        val result = noted(context, "upscaling") { nativeUpscale(input, output, TILE) }
         if (input !== source) input.recycle()
         if (result != 0) {
             logcat(LogPriority.ERROR) { "Garasu: upscaling failed ($result)" }

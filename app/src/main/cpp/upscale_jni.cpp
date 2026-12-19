@@ -43,6 +43,20 @@ inline uint8_t toByte(float v) {
 
 }  // namespace
 
+// ncnn's Android build includes LLVM OpenMP. On some Android kernels, cores going offline between its CPU
+// count and its topology discovery trip an assertion that ends the whole app (SIGABRT). Turn its affinity
+// handling off before anything can start it (as in Mihon Upscale, Apache-2.0).
+extern "C" void kmp_set_defaults(char const* defaults);
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM*, void*) {
+    setenv("KMP_AFFINITY", "disabled", 1);
+    setenv("KMP_TOPOLOGY_METHOD", "flat", 1);
+    setenv("OMP_PROC_BIND", "false", 1);
+    unsetenv("OMP_PLACES");
+    kmp_set_defaults("KMP_AFFINITY=disabled|KMP_TOPOLOGY_METHOD=flat");
+    return JNI_VERSION_1_6;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeInit(
     JNIEnv* env, jobject, jobject assetManager, jstring paramPath, jstring modelPath) {
@@ -58,7 +72,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeInit(
 
     auto* net = new ncnn::Net();
     net->opt.use_vulkan_compute = gGpu;
-    net->opt.num_threads = 4;
+    net->opt.num_threads = 2;
 
     const char* param = env->GetStringUTFChars(paramPath, nullptr);
     const char* model = env->GetStringUTFChars(modelPath, nullptr);

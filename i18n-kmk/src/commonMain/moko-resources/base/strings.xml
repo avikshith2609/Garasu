@@ -96,6 +96,7 @@
     <string name="garasu_upscale_test_upscaled">Upscaled</string>
     <string name="garasu_upscale_test_part">This part (%1$s px): %2$s on %3$s</string>
     <string name="garasu_upscale_test_estimate">Whole page: about %1$s · this chapter (%2$d pages): about %3$s</string>
+    <string name="garasu_upscale_test_crashed">Last time the upscaler closed the app while %1$s. Trying again…</string>
     <string name="garasu_upscale_test_hint">Pinch or double-tap to zoom in on the lines, and slide to compare</string>
     <string name="garasu_update_errors_subtitle">See why each one failed</string>
     <string name="garasu_update_errors_retry">Update them again</string>
