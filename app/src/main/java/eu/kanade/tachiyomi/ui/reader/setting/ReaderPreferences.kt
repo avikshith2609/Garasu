@@ -118,20 +118,6 @@ class ReaderPreferences(
         preferenceStore.getFloat("pref_garasu_webtoon_zoom_landscape", 1f)
     val garasuWebtoonZoomLocked: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_webtoon_zoom_locked", false)
-
-    // Garasu: smooth and sharpen the lines of drawings on the GPU (Android 13+), at a strength from 1 to 10 or
-    // one picked for each chapter
-    // (a new key: the first version could close the reader on some devices, so it starts off again)
-    val garasuLineSharpening: Preference<Boolean> =
-        preferenceStore.getBoolean("pref_garasu_line_sharpening_on", false)
-    val garasuLineSharpeningAuto: Preference<Boolean> =
-        preferenceStore.getBoolean("pref_garasu_line_sharpening_auto", true)
-    val garasuLineSharpeningStrength: Preference<Int> =
-        preferenceStore.getInt("pref_garasu_line_sharpening_strength", 5)
-
-    /** The strength picked for the chapter being read (0 until one is picked); shown in the reader settings. */
-    val garasuLineSharpeningAutoValue: Preference<Int> =
-        preferenceStore.getInt(Preference.appStateKey("garasu_line_sharpening_auto_value"), 0)
     // KMK <--
 
     // KMK -->
