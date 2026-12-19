@@ -1422,6 +1422,10 @@ class ReaderActivity : BaseActivity() {
 
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // The effect is built for the page area's size
+                binding.viewerContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    garasuApplyLineSharpening()
+                }
                 readerPreferences.garasuLineSharpeningAuto.changes()
                     .onEach { garasuSampledChapterId = null }
                     .launchIn(lifecycleScope)
@@ -1576,6 +1580,8 @@ class ReaderActivity : BaseActivity() {
     private var garasuLineSample: GarasuLineSharpening.PageSample? = null
     private var garasuSampledChapterId: Long? = null
     private var garasuAppliedStrength = 0
+    private var garasuAppliedWidth = 0
+    private var garasuAppliedHeight = 0
 
     /** Puts the line sharpening on the page area at the strength the settings call for, or takes it off. */
     private fun garasuApplyLineSharpening() {
@@ -1587,10 +1593,15 @@ class ReaderActivity : BaseActivity() {
                     .coerceIn(GarasuLineSharpening.MIN_STRENGTH, GarasuLineSharpening.MAX_STRENGTH)
             else -> garasuAutoLineStrength()
         }
-        if (strength == garasuAppliedStrength) return
+        val container = binding.viewerContainer
+        val width = container.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val height = container.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        if (strength == garasuAppliedStrength && width == garasuAppliedWidth && height == garasuAppliedHeight) return
         garasuAppliedStrength = strength
-        binding.viewerContainer.setRenderEffect(
-            if (strength > 0) GarasuLineSharpening.createEffect(strength) else null,
+        garasuAppliedWidth = width
+        garasuAppliedHeight = height
+        container.setRenderEffect(
+            if (strength > 0) GarasuLineSharpening.createEffect(strength, width, height) else null,
         )
     }
 
