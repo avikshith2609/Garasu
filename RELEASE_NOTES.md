@@ -5,6 +5,9 @@
   GPU fallback below is on: where it can't run, pages stay as they are. The first page takes a few seconds more
   while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **Pages are upscaled with the smoothed 8-bit Real-ESRGAN:** as good as the 16-bit-values version to the eye,
+  about three times as fast (a 9-page chapter in about 15 s instead of 45 s on the Tab S11 Ultra). Pages already
+  upscaled stay as they are; the pages ahead of where you're reading are done again with it.
 - **Upscale test: 8-bit Real-ESRGAN, smoothed:** the 8-bit version's grain in gradients and soft shading (skies,
   glows, hair) is smoothed away as its tiles are read: each value becomes the mean of the nearby values within 5
   levels of it, so changes of a few levels go and every edge and line stays. In a simulation it ends up with less

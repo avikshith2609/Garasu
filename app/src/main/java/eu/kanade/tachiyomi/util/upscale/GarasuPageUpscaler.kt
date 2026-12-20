@@ -88,11 +88,12 @@ object GarasuPageUpscaler {
     fun isEnabled(): Boolean = readerPreferences.garasuUpscaleDownloads.get()
 
     /**
-     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles with 8-bit weights and 16-bit values (as
-     * good as full precision to the eye, and cleaner in flat colour than the fine-tuned 8-bit one, which stays in
-     * the Upscale test), or the next best this build has.
+     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles in 8 bits, fine-tuned for its own rounding
+     * and smoothed as it's read (GarasuNpu.upscale2x), as good as 16-bit values to the eye at about three times the
+     * speed; or the next best this build has.
      */
     private val pageModels = listOf(
+        GarasuNpu.Model.RealEsrgan420Int8,
         GarasuNpu.Model.RealEsrgan420Int16,
         GarasuNpu.Model.RealEsrgan420,
         GarasuNpu.Model.RealEsrgan,
