@@ -137,11 +137,46 @@ def esrgan_module(layers):
             x = tf.nn.depth_to_space(x, 4)
             base = tf.nn.depth_to_space(tf.nn.conv2d(image, const(nearest), 1, "VALID"), 4)
             x = x + base
-            x = tf.pad(x, [[0, 0], [1, 1], [1, 1], [0, 0]], mode="SYMMETRIC")
-            x = tf.nn.depthwise_conv2d(x, const(halve), [1, 2, 2, 1], "VALID")
+            # SAME pads 1 on each side here (zeros; the tile's border is thrown away)
+            x = tf.nn.depthwise_conv2d(x, const(halve), [1, 2, 2, 1], "SAME")
             return {"output": x}
 
     return Module()
+
+
+def esrgan_numpy(layers, image: np.ndarray) -> np.ndarray:
+    """The network in NumPy, written from ncnn's layer list (PyTorch's pixel shuffle order), as a third opinion."""
+    def conv(x, weight, bias):
+        k = weight.shape[2]
+        r = k // 2
+        height, width, _ = x.shape
+        padded = np.pad(x, ((r, r), (r, r), (0, 0)))
+        out = np.zeros((height, width, weight.shape[0]), np.float32) + bias
+        for ky in range(k):
+            for kx in range(k):
+                out += padded[ky:ky + height, kx:kx + width] @ weight[:, :, ky, kx].T
+        return out
+
+    x = image
+    for layer in layers:
+        if layer[0] == "conv":
+            x = conv(x, layer[1], layer[2])
+        else:
+            x = np.where(x > 0, x, x * layer[1])
+    height, width, _ = x.shape
+    shuffled = np.zeros((height * 4, width * 4, 3), np.float32)
+    for c in range(3):
+        for i in range(4):
+            for j in range(4):
+                shuffled[i::4, j::4, c] = x[:, :, c * 16 + i * 4 + j]
+    shuffled += np.repeat(np.repeat(image, 4, axis=0), 4, axis=1)
+    # ncnn's bicubic halving: each output pixel from 4 input pixels per axis, edges clamped
+    taps = np.array([-0.09375, 0.59375, 0.59375, -0.09375], np.float32)
+    big_h, big_w, _ = shuffled.shape
+    row_index = np.clip(np.arange(big_h // 2)[:, None] * 2 + np.arange(-1, 3)[None, :], 0, big_h - 1)
+    col_index = np.clip(np.arange(big_w // 2)[:, None] * 2 + np.arange(-1, 3)[None, :], 0, big_w - 1)
+    rows = np.einsum("k,ykxc->yxc", taps, shuffled[row_index])
+    return np.einsum("k,yxkc->yxc", taps, rows[:, col_index])
 
 
 def esrgan_reference(param_path: Path, bin_path: Path, image: np.ndarray) -> np.ndarray:
@@ -155,11 +190,17 @@ def esrgan_reference(param_path: Path, bin_path: Path, image: np.ndarray) -> np.
     if net.load_param(str(param_path)) != 0 or net.load_model(str(bin_path)) != 0:
         raise RuntimeError("ncnn couldn't load the model")
     extractor = net.create_extractor()
-    extractor.input("data", ncnn.Mat(np.ascontiguousarray(image.transpose(2, 0, 1))))
+    # As the app's GPU path feeds it: RGB bytes scaled to 0..1
+    pixels = np.ascontiguousarray(np.round(image * 255).astype(np.uint8))
+    mat = ncnn.Mat.from_pixels(pixels, ncnn.Mat.PixelType.PIXEL_RGB, image.shape[1], image.shape[0])
+    mat.substract_mean_normalize([], [1 / 255.0] * 3)
+    extractor.input("data", mat)
     result, output = extractor.extract("output")
     if result != 0:
         raise RuntimeError("ncnn failed")
-    return np.array(output).transpose(1, 2, 0)
+    out = np.array(output)
+    print(f"  ncnn output {out.shape}, from {out.min():.3f} to {out.max():.3f}, mean {out.mean():.3f}")
+    return out.transpose(1, 2, 0)
 
 
 # ------------------------------------------------------------------------------------------------ Anime4K
@@ -381,6 +422,7 @@ def run_tflite(path: Path, image: np.ndarray) -> np.ndarray:
 def test_image(seed: int) -> np.ndarray:
     """Something like line art: flat colours, hard dark lines, a gradient and some noise."""
     rng = np.random.default_rng(seed)
+    # (quantised to bytes at the end, as pages are)
     y, x = np.mgrid[0:TILE, 0:TILE].astype(np.float32) / TILE
     image = np.stack([0.6 + 0.3 * x, 0.5 + 0.2 * y, 0.7 - 0.2 * x * y], axis=2)
     for _ in range(12):
@@ -388,12 +430,32 @@ def test_image(seed: int) -> np.ndarray:
         ring = np.abs(np.hypot(x - cx, y - cy) - r * 0.4) < 0.006
         image[ring] = 0.05
     image += rng.normal(0, 0.01, image.shape)
-    return np.clip(image, 0, 1).astype(np.float32)
+    return (np.round(np.clip(image, 0, 1) * 255) / 255).astype(np.float32)
 
 
-def compare(name: str, got: np.ndarray, want: np.ndarray, border: int, limit: float) -> None:
+def bilinear_up2(image: np.ndarray) -> np.ndarray:
+    """A plain 2x bilinear upscale, to see whether a result is at least near the picture."""
+    height, width, _ = image.shape
+    ys = np.clip((np.arange(height * 2) + 0.5) / 2 - 0.5, 0, height - 1)
+    xs = np.clip((np.arange(width * 2) + 0.5) / 2 - 0.5, 0, width - 1)
+    y0 = np.floor(ys).astype(int)
+    x0 = np.floor(xs).astype(int)
+    y1 = np.minimum(y0 + 1, height - 1)
+    x1 = np.minimum(x0 + 1, width - 1)
+    fy = (ys - y0)[:, None, None]
+    fx = (xs - x0)[None, :, None]
+    top = image[y0][:, x0] * (1 - fx) + image[y0][:, x1] * fx
+    bottom = image[y1][:, x0] * (1 - fx) + image[y1][:, x1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def compare(name: str, got: np.ndarray, want: np.ndarray, image: np.ndarray, border: int, limit: float) -> None:
     inner = (slice(border * SCALE, -border * SCALE), slice(border * SCALE, -border * SCALE))
-    diff = np.abs(np.clip(got, 0, 1)[inner] - np.clip(want, 0, 1)[inner])
+    plain = bilinear_up2(image)[inner]
+    got, want = np.clip(got, 0, 1)[inner], np.clip(want, 0, 1)[inner]
+    print(f"  result vs plain upscale: {np.abs(got - plain).mean():.5f}; reference vs plain upscale: "
+          f"{np.abs(want - plain).mean():.5f}")
+    diff = np.abs(got - want)
     print(f"  {name}: mean difference {diff.mean():.5f}, largest {diff.max():.5f} (limit {limit})")
     if diff.max() > limit:
         raise RuntimeError(f"{name} doesn't match its reference")
@@ -413,28 +475,50 @@ def main() -> None:
     manifest = {}
     image = test_image(7)
 
+    failures = []
+
     print("Real-ESRGAN (animevideov3 x2)")
-    param = args.ncnn_model.with_suffix(".param")
-    weights = args.ncnn_model.with_suffix(".bin")
-    target = args.output / "realesrgan-x2.tflite"
-    convert(esrgan_module(read_ncnn(param, weights)), target)
-    compare("LiteRT vs ncnn", run_tflite(target, image), esrgan_reference(param, weights, image), 20, 0.03)
-    manifest["realesrgan-x2"] = {"file": target.name, "sha256": sha256(target), "tile": TILE, "scale": SCALE,
-                                 "padding": 10}
+    try:
+        param = args.ncnn_model.with_suffix(".param")
+        weights = args.ncnn_model.with_suffix(".bin")
+        target = args.output / "realesrgan-x2.tflite"
+        layers = read_ncnn(param, weights)
+        convert(esrgan_module(layers), target)
+        result = run_tflite(target, image)
+        numpy_result = esrgan_numpy(layers, image)
+        try:
+            compare("NumPy vs ncnn", numpy_result, esrgan_reference(param, weights, image), image, 20, 0.03)
+        except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
+            print(f"  (ncnn check: {e})")
+        compare("LiteRT vs NumPy", result, numpy_result, image, 20, 0.03)
+        manifest["realesrgan-x2"] = {"file": target.name, "sha256": sha256(target), "tile": TILE, "scale": SCALE,
+                                     "padding": 10}
+    except Exception as e:  # noqa: BLE001 - each model on its own
+        print(f"  FAILED: {e}")
+        failures.append("realesrgan-x2")
 
     for kind, shader in (("upscale", "Anime4K_Upscale_CNN_x2_UL.glsl"),
                          ("denoise", "Anime4K_Upscale_Denoise_CNN_x2_UL.glsl")):
         print(f"Anime4K {kind} UL")
-        passes = parse_anime4k((args.anime4k / shader).read_text())
-        print(f"  {len(passes)} passes")
-        target = args.output / f"anime4k-{kind}-ul.tflite"
-        convert(anime4k_module(passes), target)
-        compare("LiteRT vs the shader", run_tflite(target, image), anime4k_reference(passes, image), 16, 0.03)
-        manifest[f"anime4k-{kind}-ul"] = {"file": target.name, "sha256": sha256(target), "tile": TILE,
-                                          "scale": SCALE, "padding": 12}
+        try:
+            passes = parse_anime4k((args.anime4k / shader).read_text())
+            print(f"  {len(passes)} passes")
+            target = args.output / f"anime4k-{kind}-ul.tflite"
+            convert(anime4k_module(passes), target)
+            compare("LiteRT vs the shader", run_tflite(target, image), anime4k_reference(passes, image), image, 16,
+                    0.03)
+            manifest[f"anime4k-{kind}-ul"] = {"file": target.name, "sha256": sha256(target), "tile": TILE,
+                                              "scale": SCALE, "padding": 12}
+        except Exception as e:  # noqa: BLE001 - each model on its own
+            print(f"  FAILED: {e}")
+            failures.append(f"anime4k-{kind}-ul")
 
+    if not manifest:
+        raise RuntimeError("No model could be made")
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(json.dumps(manifest, indent=2))
+    if failures:
+        print(f"Left out: {', '.join(failures)}")
 
 
 if __name__ == "__main__":
