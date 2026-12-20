@@ -1,5 +1,13 @@
 ### What's new
 
+- **Downloads finish in order:** the NPU takes the first chapter in the queue's pages first, so chapters finish one
+  after another instead of all creeping along together. Several still download at once.
+- **The GPU beside the NPU:** downloads also upscale pages on the GPU at the same time (Settings → Downloads →
+  Upscaling → **Use the GPU too**, on by default): more pages at once, but warmer and more battery. It waits while
+  you scroll, and turns itself off if it ever closes the app. Its pages say **Upscaled · GPU · 32-bit**.
+- **Two pages at once on the NPU, if it's faster:** the Upscale test (Real-ESRGAN on the NPU) now also times two
+  pages at once, and the NPU and the GPU together. If two at once is at least 1.25 times as fast, downloads do that
+  too. Settings → Downloads shows what it found.
 - **Fixed: finished downloads ending in an error** (r119): the file noting each page's upscaling was counted as a
   page, so a chapter with every page downloaded and upscaled was taken as failed and stayed in the queue. Resume the
   queue and those chapters finish (their pages aren't downloaded or upscaled again).

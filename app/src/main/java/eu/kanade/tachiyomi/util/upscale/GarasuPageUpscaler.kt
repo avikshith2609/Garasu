@@ -1,20 +1,20 @@
 package eu.kanade.tachiyomi.util.upscale
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
@@ -23,6 +23,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.OutputStream
+import java.util.EnumMap
 import java.util.concurrent.ConcurrentHashMap
 
 // KMK -->
@@ -32,9 +33,11 @@ import java.util.concurrent.ConcurrentHashMap
  * (older downloads, while charging). Where the NPU can't run, pages stay as they are, or, with the GPU fallback on,
  * are upscaled with the same network on the GPU (LiteRT's GPU accelerator).
  *
- * One page at a time, so memory stays at about one page's worth: the reader's pages go first, and downloads and
- * the background wait while one is waiting. Work that isn't for the page about to be shown pauses for a moment
- * between groups of tiles while the reader scrolls.
+ * One page at a time in each [Lane]: the reader's pages go first, and downloads and the background wait while one
+ * is waiting. Download pages go in the order of the download queue (the first chapter's pages first, so chapters
+ * finish one after another), and can also use the NPU a second time at once (where the Upscale test found that
+ * faster) and the GPU beside it (Settings → Downloads). Work that isn't for the page about to be shown pauses for a
+ * moment between groups of tiles while the reader scrolls.
  */
 object GarasuPageUpscaler {
 
@@ -43,6 +46,21 @@ object GarasuPageUpscaler {
      * downloads, then the background. Work below one that's waiting gives the NPU up between tiles.
      */
     enum class Priority { Now, Reader, Download, Background }
+
+    /**
+     * Where pages are upscaled at the same time, each one lane of GarasuNpu ([native]). Every page can go to [Main];
+     * download and background pages also to [Second] and [Gpu], where those are on ([lanesFor]).
+     */
+    enum class Lane(val native: Int) {
+        /** The NPU (or the GPU, as the fallback where the NPU can't be used). */
+        Main(0),
+
+        /** The NPU again, beside [Main], where the Upscale test found two pages at once faster. */
+        Second(1),
+
+        /** The GPU beside the NPU, where Settings → Downloads says so. */
+        Gpu(2),
+    }
 
     enum class Result {
         /** The JPEG was written. */
@@ -87,33 +105,241 @@ object GarasuPageUpscaler {
     /** The NPU couldn't take the model on this device: pages go to the GPU, if the fallback is on. */
     private const val PREF_NPU_FAILED = "npu_failed"
 
+    /** The Upscale test found two pages at once on the NPU faster: downloads use [Lane.Second]. */
+    private const val PREF_TWO_AT_ONCE = "two_at_once"
+
+    /** The app closed (natively) while [Lane.Second] was at work, which then turned itself off. */
+    private const val PREF_SECOND_CRASHED = "second_crashed"
+
+    /** The app closed (natively) while [Lane.Gpu] was at work, which then turned itself off. */
+    private const val PREF_GPU_CRASHED = "gpu_crashed"
+
+    /** The lanes beside [Lane.Main] at work, noted so a native crash during one turns it off (see checkSideLanes). */
+    private const val SIDE_LANES_FILE = "garasu-side-lanes"
+
     private val readerPreferences: ReaderPreferences by lazy { Injekt.get<ReaderPreferences>() }
-    private val gate = Mutex()
 
-    /** How many jobs of each [Priority] wait for the NPU. */
-    private val waiting = MutableStateFlow(IntArray(Priority.entries.size))
+    /** A job waiting for a lane: the best one goes first ([priority], then [rank], then whoever came first). */
+    private class Ticket(
+        val priority: Priority,
+        val rank: () -> Long,
+        val lanes: Set<Lane>,
+        val order: Long,
+        /** Every lane at once (the Upscale test). */
+        val whole: Boolean = false,
+    ) {
+        val granted = CompletableDeferred<Lane>()
 
-    private fun countWaiting(priority: Priority, by: Int) =
-        waiting.update { counts -> counts.copyOf().also { it[priority.ordinal] += by } }
-
-    private fun anyWaitingAbove(priority: Priority): Boolean {
-        val counts = waiting.value
-        return (0 until priority.ordinal).any { counts[it] > 0 }
+        /** The lane it was given (set under lanesLock). */
+        var lane: Lane? = null
     }
 
-    /** Takes the NPU, after every job above [priority] that's waiting. */
-    private suspend fun acquire(priority: Priority) {
-        countWaiting(priority, 1)
-        try {
-            waiting.first { counts -> (0 until priority.ordinal).all { counts[it] == 0 } }
-            gate.lock()
-        } finally {
-            countWaiting(priority, -1)
+    private val lanesLock = Any()
+
+    /** Jobs waiting for a lane. */
+    private val tickets = mutableListOf<Ticket>()
+
+    /** The lanes in use, and the priority of the job in each. */
+    private val holders = EnumMap<Lane, Priority>(Lane::class.java)
+    private var nextOrder = 0L
+
+    private val ticketOrder = compareBy<Ticket>({ it.priority }, { it.rank() }, { it.order })
+
+    /** The lanes beside [Lane.Main] turned off for this run of the app (they failed). */
+    private val failedLanes = ConcurrentHashMap.newKeySet<Lane>()
+
+    /** A page for the reader waits or is being upscaled: [Lane.Second] steps aside meanwhile, as it shares the NPU. */
+    private fun readerBusy(): Boolean =
+        tickets.any { it.priority <= Priority.Reader } || holders.values.any { it <= Priority.Reader }
+
+    /** Gives each free lane to the best job waiting for it (under [lanesLock]). */
+    private fun dispatch() {
+        tickets.firstOrNull { it.whole }?.let { whole ->
+            if (holders.isEmpty()) {
+                tickets.remove(whole)
+                Lane.entries.forEach { holders[it] = whole.priority }
+                whole.lane = Lane.Main
+                whole.granted.complete(Lane.Main)
+            }
+            return
+        }
+        for (lane in Lane.entries) {
+            if (tickets.isEmpty()) return
+            if (lane in holders || (lane == Lane.Second && readerBusy())) continue
+            val best = tickets.filter { lane in it.lanes }.minWithOrNull(ticketOrder) ?: continue
+            tickets.remove(best)
+            holders[lane] = best.priority
+            best.lane = lane
+            best.granted.complete(lane)
         }
     }
 
+    /**
+     * Takes one of [lanes] (or, [whole], all of them), after every job above [priority] waiting for it, and the
+     * same priority's with a lower [rank] (an earlier place in the download queue).
+     */
+    private suspend fun acquire(
+        priority: Priority,
+        lanes: Set<Lane>,
+        rank: () -> Long = { 0L },
+        whole: Boolean = false,
+    ): Lane {
+        val ticket = synchronized(lanesLock) {
+            Ticket(priority, rank, lanes, nextOrder++, whole).also {
+                tickets += it
+                dispatch()
+            }
+        }
+        try {
+            return ticket.granted.await()
+        } catch (e: CancellationException) {
+            synchronized(lanesLock) {
+                // Given a lane just as it stopped: it's given back
+                if (!tickets.remove(ticket)) {
+                    if (whole) holders.clear() else ticket.lane?.let { holders.remove(it) }
+                }
+                dispatch()
+            }
+            throw e
+        }
+    }
+
+    private fun release(lane: Lane) = synchronized(lanesLock) {
+        holders.remove(lane)
+        dispatch()
+    }
+
+    /** Whether the job in [lane] should give it up for a moment (between tiles), for a job above it. */
+    private fun shouldGiveWay(lane: Lane, priority: Priority): Boolean = synchronized(lanesLock) {
+        tickets.any { it.priority < priority && lane in it.lanes } || (lane == Lane.Second && readerBusy())
+    }
+
+    /** The lanes a page of [priority] can use: download and background pages also those beside the NPU. */
+    private fun lanesFor(context: Context, priority: Priority): Set<Lane> {
+        if (priority < Priority.Download) return setOf(Lane.Main)
+        val (_, on) = engine(context) ?: return setOf(Lane.Main)
+        if (on != GarasuNpu.Accelerator.Npu) return setOf(Lane.Main)
+        checkSideLanes(context)
+        return buildSet {
+            add(Lane.Main)
+            if (twoAtOnce(context) && Lane.Second !in failedLanes) add(Lane.Second)
+            if (gpuToo(context) && Lane.Gpu !in failedLanes) add(Lane.Gpu)
+        }
+    }
+
+    /** Whether downloads upscale two pages at once on the NPU (the Upscale test found it faster). */
+    fun twoAtOnce(context: Context): Boolean = prefs(context).getBoolean(PREF_TWO_AT_ONCE, false)
+
+    /** The Upscale test's finding: two pages at once on the NPU are faster ([faster]) or not. */
+    fun setTwoAtOnce(context: Context, faster: Boolean) {
+        prefs(context).edit().putBoolean(PREF_TWO_AT_ONCE, faster).putBoolean(PREF_SECOND_CRASHED, false).apply()
+        failedLanes.remove(Lane.Second)
+    }
+
+    /** What's known of two pages at once on the NPU here, for Settings. */
+    enum class TwoAtOnce { Untested, On, Off, Crashed }
+
+    fun twoAtOnceState(context: Context): TwoAtOnce {
+        val prefs = prefs(context)
+        return when {
+            prefs.getBoolean(PREF_SECOND_CRASHED, false) -> TwoAtOnce.Crashed
+            !prefs.contains(PREF_TWO_AT_ONCE) -> TwoAtOnce.Untested
+            prefs.getBoolean(PREF_TWO_AT_ONCE, false) && Lane.Second !in failedLanes -> TwoAtOnce.On
+            else -> TwoAtOnce.Off
+        }
+    }
+
+    /** Whether downloads can use the GPU beside the NPU here (the setting aside). */
+    fun canUseGpuToo(context: Context): Boolean = npuUsable(context) && canUseGpu(context)
+
+    private fun gpuToo(context: Context): Boolean =
+        readerPreferences.garasuUpscaleGpuToo.get() && canUseGpuToo(context)
+
+    /** Whether the GPU beside the NPU was turned off because the app closed while it was upscaling. */
+    fun gpuTooCrashed(context: Context): Boolean = prefs(context).getBoolean(PREF_GPU_CRASHED, false)
+
+    /** Switched on again: the GPU is tried again beside the NPU. */
+    fun retryGpuToo(context: Context) {
+        prefs(context).edit().putBoolean(PREF_GPU_CRASHED, false).apply()
+        failedLanes.remove(Lane.Gpu)
+    }
+
+    /** The lanes beside [Lane.Main] at work now, as noted in [SIDE_LANES_FILE]. */
+    private val busySideLanes = ConcurrentHashMap.newKeySet<Lane>()
+
     @Volatile
-    private var checked = 0
+    private var sideLanesChecked = false
+
+    /**
+     * Once a run: if the app closed natively (a crash in the accelerator's driver, say) while a lane beside
+     * [Lane.Main] was at work, that lane is turned off (two at once until the Upscale test finds it fine again, and
+     * the GPU until it's switched on again), so it can't keep closing the app.
+     */
+    private fun checkSideLanes(context: Context) {
+        if (sideLanesChecked) return
+        synchronized(busySideLanes) {
+            if (sideLanesChecked) return
+            sideLanesChecked = true
+            val file = File(context.noBackupFilesDir, SIDE_LANES_FILE)
+            val busy = try {
+                if (file.isFile) {
+                    file.readText().split(',').mapNotNull { name -> Lane.entries.firstOrNull { it.name == name } }
+                } else {
+                    emptyList()
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            file.delete()
+            if (busy.isEmpty() || !crashedNatively(context)) return
+            logcat(LogPriority.ERROR) { "Garasu: the app closed while upscaling in $busy; turned off" }
+            busy.forEach { turnOffAfterCrash(context, it) }
+        }
+    }
+
+    /** The app closed while [lane] (beside [Lane.Main]) was at work: it's turned off, and that's noted. */
+    fun turnOffAfterCrash(context: Context, lane: Lane) {
+        when (lane) {
+            Lane.Main -> return
+            Lane.Second -> prefs(context).edit()
+                .putBoolean(PREF_TWO_AT_ONCE, false)
+                .putBoolean(PREF_SECOND_CRASHED, true)
+                .apply()
+            Lane.Gpu -> {
+                prefs(context).edit().putBoolean(PREF_GPU_CRASHED, true).apply()
+                readerPreferences.garasuUpscaleGpuToo.set(false)
+            }
+        }
+    }
+
+    /** Whether the app's last run ended in a native crash (Android 11+ says; before that, it's taken as one). */
+    private fun crashedNatively(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return true
+        return try {
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull()?.reason ==
+                ApplicationExitInfo.REASON_CRASH_NATIVE
+        } catch (e: Exception) {
+            true
+        }
+    }
+
+    /** Notes [lane] (beside [Lane.Main]) at work, or done ([busy] false). */
+    private fun noteSideLane(context: Context, lane: Lane, busy: Boolean) {
+        if (lane == Lane.Main) return
+        synchronized(busySideLanes) {
+            if (busy) busySideLanes.add(lane) else busySideLanes.remove(lane)
+            val file = File(context.noBackupFilesDir, SIDE_LANES_FILE)
+            try {
+                if (busySideLanes.isEmpty()) file.delete() else file.writeText(busySideLanes.joinToString(","))
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Garasu: couldn't note a lane at work" }
+            }
+        }
+    }
+
+    /** Results checked against their page this run of the app, in each lane (a broken one shows on the first). */
+    private val checked = IntArray(Lane.entries.size)
 
     /** How a page was upscaled: where, and with how many bits (8, 16, or 32 for full precision). */
     data class How(val on: GarasuNpu.Accelerator, val bits: Int)
@@ -275,7 +501,7 @@ object GarasuPageUpscaler {
     /** Turned on again: tries this device again (the NPU too). */
     fun clearBroken(context: Context) {
         prefs(context).edit().putBoolean(PREF_BROKEN, false).putBoolean(PREF_NPU_FAILED, false).apply()
-        checked = 0
+        synchronized(checked) { checked.fill(0) }
     }
 
     /** Whether pages can be upscaled now (switched on, and it works on this device). */
@@ -285,13 +511,33 @@ object GarasuPageUpscaler {
         prefs(context).edit().putBoolean(PREF_BROKEN, true).apply()
     }
 
-    /** Runs [block] with the upscaler to itself (between pages being upscaled for the reader or downloads). */
-    suspend fun <T> exclusive(block: suspend () -> T): T = gate.withLock { block() }
+    /**
+     * Runs [block] with the upscaler to itself, every lane (between pages being upscaled for the reader or
+     * downloads).
+     */
+    suspend fun <T> exclusive(block: suspend () -> T): T {
+        acquire(Priority.Now, Lane.entries.toSet(), whole = true)
+        try {
+            return block()
+        } finally {
+            synchronized(lanesLock) {
+                holders.clear()
+                dispatch()
+            }
+        }
+    }
+
+    /** Tiles per native call in [lane]: fewer on the GPU, so it steps aside for the reader's scrolling sooner. */
+    private fun batchOf(lane: Lane) = if (lane == Lane.Gpu) 2 else GarasuNpu.BATCH
+
+    /** A lane beside [Lane.Main] couldn't do a page: the page goes to another lane. */
+    private class LaneFailed : Exception()
 
     /**
      * Writes the upscaled JPEG of the image in [bytes] to [open]'s stream. [yieldToReader] says whether to pause
      * between groups of tiles while the reader scrolls (work nobody is waiting for); [onUpscaled] hears where it
      * was upscaled, when it was. [quick]: with [quickEngine] where there's one (a page the reader needs at once).
+     * [rank]: among pages of the same [priority], lower goes first (a download's place in the queue).
      */
     suspend fun upscaleToJpeg(
         context: Context,
@@ -302,6 +548,7 @@ object GarasuPageUpscaler {
         onUpscaled: (How) -> Unit = {},
         quick: Boolean = false,
         onKept: (Kept) -> Unit = {},
+        rank: () -> Long = { 0L },
         open: () -> OutputStream,
     ): Result {
         val kept = { reason: Kept ->
@@ -316,49 +563,66 @@ object GarasuPageUpscaler {
         if (bounds.outWidth < 16 || bounds.outHeight < 16) return kept(Kept.Size)
         if (bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE) return kept(Kept.Size)
 
-        acquire(priority)
-        var held = true
-        try {
-            return upscaleLocked(
-                context = context,
-                bytes = bytes,
-                yieldToReader = yieldToReader,
-                beforeBand = beforeBand,
-                onUpscaled = onUpscaled,
-                quick = quick,
-                open = open,
-                kept = kept,
-                // Between tiles: a job above this one is waiting, so it goes first (true: the NPU was given up and
-                // taken back, and this job's model has to be made the current one again)
-                giveWay = {
-                    if (anyWaitingAbove(priority)) {
-                        held = false
-                        gate.unlock()
-                        acquire(priority)
-                        held = true
-                        true
-                    } else {
-                        false
-                    }
-                },
-                // The JPEG is written without the NPU, which the next page can have meanwhile
-                release = {
-                    if (held) {
-                        held = false
-                        gate.unlock()
-                    }
-                },
-            )
-        } catch (e: OutOfMemoryError) {
-            logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
-            return kept(Kept.Memory)
-        } finally {
-            if (held) gate.unlock()
+        // (a lane beside the NPU that fails gives the page back, to go to another lane)
+        while (true) {
+            var lane = acquire(priority, lanesFor(context, priority), rank)
+            var held = true
+            noteSideLane(context, lane, true)
+            try {
+                return upscaleLocked(
+                    context = context,
+                    lane = lane,
+                    bytes = bytes,
+                    yieldToReader = yieldToReader,
+                    beforeBand = beforeBand,
+                    onUpscaled = onUpscaled,
+                    quick = quick,
+                    open = open,
+                    kept = kept,
+                    // Between tiles: a job above this one is waiting for its lane, so it goes first (true: the lane
+                    // was given up and taken back, and this job's model has to be made the current one again). The
+                    // page goes on in the same lane, before other pages of its kind.
+                    giveWay = {
+                        if (shouldGiveWay(lane, priority)) {
+                            held = false
+                            release(lane)
+                            lane = acquire(priority, setOf(lane), { Long.MIN_VALUE })
+                            held = true
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    // The JPEG is written without the lane, which the next page can have meanwhile
+                    release = {
+                        if (held) {
+                            held = false
+                            release(lane)
+                        }
+                    },
+                )
+            } catch (e: LaneFailed) {
+                failedLanes += lane
+                logcat(LogPriority.WARN) { "Garasu: the $lane lane failed; it's off for now" }
+            } catch (e: OutOfMemoryError) {
+                logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
+                return kept(Kept.Memory)
+            } finally {
+                noteSideLane(context, lane, false)
+                if (held) release(lane)
+            }
         }
+    }
+
+    /** The model and accelerator a page is upscaled with in [lane] (null: none): the GPU's in [Lane.Gpu]. */
+    private fun engineFor(context: Context, lane: Lane): Pair<GarasuNpu.Model, GarasuNpu.Accelerator>? = when (lane) {
+        Lane.Gpu -> gpuModel(context)?.let { it to GarasuNpu.Accelerator.Gpu }
+        else -> engine(context)
     }
 
     private suspend fun upscaleLocked(
         context: Context,
+        lane: Lane,
         bytes: ByteArray,
         yieldToReader: () -> Boolean,
         beforeBand: suspend () -> Unit,
@@ -369,9 +633,11 @@ object GarasuPageUpscaler {
         release: () -> Unit,
         kept: (Kept) -> Result,
     ): Result {
-        val (model, usual) = engine(context) ?: return kept(Kept.Off)
+        val side = lane != Lane.Main
+        val (model, usual) = engineFor(context, lane) ?: if (side) throw LaneFailed() else return kept(Kept.Off)
+        val native = lane.native
         // A page wanted at once: the quick engine, if it loads (otherwise the usual one)
-        val fast = if (quick) {
+        val fast = if (quick && !side) {
             quickEngine(context)?.takeIf { (fastModel, on) -> GarasuNpu.prepare(context, fastModel, on) == null }
         } else {
             null
@@ -379,7 +645,11 @@ object GarasuPageUpscaler {
         var accelerator = fast?.second ?: usual
         var used = fast?.first ?: model
         // (the first time, the model is compiled for the accelerator: a few seconds)
-        var error = if (fast != null) null else GarasuNpu.prepare(context, model, accelerator)
+        var error = if (fast != null) null else GarasuNpu.prepare(context, model, accelerator, native)
+        if (error != null && side) {
+            logcat(LogPriority.ERROR) { "Garasu: the $lane lane can't upscale pages ($error)" }
+            throw LaneFailed()
+        }
         if (error != null && accelerator == GarasuNpu.Accelerator.Npu && gpuFallback() && canUseGpu(context)) {
             logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); using the GPU" }
             prefs(context).edit().putBoolean(PREF_NPU_FAILED, true).apply()
@@ -396,26 +666,33 @@ object GarasuPageUpscaler {
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return kept(Kept.Unreadable)
         try {
-            val upscaled = GarasuNpu.upscale2x(page) {
-                // Work that was stopped (the reader wants another page at once) gives the NPU up between tiles
+            val upscaled = GarasuNpu.upscale2x(page, native, batchOf(lane)) {
+                // Work that was stopped (the reader wants another page at once) gives the lane up between tiles
                 currentCoroutineContext().ensureActive()
-                // So does work below a page that's waiting; when it has the NPU back, its model comes back too
+                // So does work below a page that's waiting; when it has the lane back, its model comes back too
                 if (giveWay()) {
-                    GarasuNpu.prepare(context, used, accelerator)?.let { error("The model didn't come back: $it") }
+                    GarasuNpu.prepare(context, used, accelerator, native)
+                        ?.let { error("The model didn't come back: $it") }
                 }
                 beforeBand()
-                // Leave the device to the reader for a moment while it scrolls
-                if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) delay(12)
-            } ?: return kept(Kept.Failed)
+                // Leave the device to the reader for a moment while it scrolls; the GPU, until it stops (the
+                // reader draws with it)
+                if (lane == Lane.Gpu) {
+                    GarasuChapterUpscaler.scrollingState.first { !it }
+                } else if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) {
+                    delay(12)
+                }
+            } ?: if (side) throw LaneFailed() else return kept(Kept.Failed)
             release()
             try {
-                if (checked < CHECKS) {
-                    checked++
-                    if (GarasuUpscaler.looksBroken(page, upscaled)) {
-                        logcat(LogPriority.ERROR) { "Garasu: $accelerator drew a page wrong; upscaling is off" }
-                        markBroken(context)
-                        return Result.Broken
-                    }
+                val check = synchronized(checked) {
+                    (checked[lane.ordinal] < CHECKS).also { if (it) checked[lane.ordinal]++ }
+                }
+                if (check && GarasuUpscaler.looksBroken(page, upscaled)) {
+                    logcat(LogPriority.ERROR) { "Garasu: $accelerator drew a page wrong in the $lane lane" }
+                    if (side) throw LaneFailed()
+                    markBroken(context)
+                    return Result.Broken
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
                 if (written) onUpscaled(How(accelerator, bitsOf(used)))
@@ -430,9 +707,16 @@ object GarasuPageUpscaler {
 
     /**
      * Downloader: upscales the page saved as "[name].*" in [dir] (and its parts, if a tall page was split) into
-     * "[name].jpg", replacing it. The original is set aside until the new file has its name.
+     * "[name].jpg", replacing it. The original is set aside until the new file has its name. [rank]: the page's
+     * place among the downloads' (lower goes first).
      */
-    suspend fun upscaleDownloadedPage(context: Context, chapterId: Long, dir: UniFile, name: String) {
+    suspend fun upscaleDownloadedPage(
+        context: Context,
+        chapterId: Long,
+        dir: UniFile,
+        name: String,
+        rank: () -> Long = { 0L },
+    ) {
         if (!canUpscale(context)) return
         val progress = progressOf(chapterId, dir)
         val files = dir.listFiles().orEmpty().filter { file ->
@@ -454,9 +738,14 @@ object GarasuPageUpscaler {
             var why: Kept? = null
             // (a page the upscaler fails on keeps its original: the download goes on)
             val result = try {
-                upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }, onKept = { why = it }) {
-                    temp.openOutputStream()
-                }
+                upscaleToJpeg(
+                    context = context,
+                    bytes = bytes,
+                    priority = Priority.Download,
+                    onUpscaled = { how = it },
+                    onKept = { why = it },
+                    rank = rank,
+                ) { temp.openOutputStream() }
             } catch (e: CancellationException) {
                 temp.delete()
                 throw e

@@ -1,9 +1,9 @@
 // Garasu: runs an upscaling model on the NPU with Google's LiteRT (MediaTek's NPU through NeuroPilot), a tile
-// at a time. LiteRT is loaded at run time from the app's native libraries (Maven: litert and
-// litert-npu-runtime-mediatek); the model is compiled for this NPU the first time and cached. Only the NPU is
-// used: a model the NPU can't take whole isn't run at all (no CPU or GPU behind it), and the reason is kept.
-// Adapted from the earlier NPU backend, itself from Mihon Upscale (github.com/HaoweiLi97/mihon_img_upscale,
-// Apache-2.0).
+// at a time, in up to three lanes at once (each with its own models and thread; see Lane). LiteRT is loaded at
+// run time from the app's native libraries (Maven: litert and litert-npu-runtime-mediatek); the model is compiled
+// for this NPU the first time and cached. A model the accelerator can't take whole isn't run at all (no CPU
+// behind it), and the reason is kept. Adapted from the earlier NPU backend, itself from Mihon Upscale
+// (github.com/HaoweiLi97/mihon_img_upscale, Apache-2.0).
 
 #include <android/bitmap.h>
 #include <android/log.h>
@@ -284,14 +284,6 @@ struct Runtime {
     }
 };
 
-std::mutex gLock;
-// The two models used last stay loaded (the 16-bit one for pages, and the 8-bit one for a page wanted at once), so
-// going back and forth between them is instant; gCurrent is the one the calls below use
-Runtime gRuntimes[2];
-int gCurrent = 0;
-
-Runtime& current() { return gRuntimes[gCurrent]; }
-
 // One long-lived thread makes every call that sets up, runs or closes a model, so the accelerator always sees the
 // same thread (a GPU driver may tie its context to one). The JNI thread fills and reads buffers meanwhile.
 class Worker {
@@ -337,17 +329,40 @@ private:
     bool done_ = true;
 };
 
-// Never destroyed: its thread waits for work for as long as the process lives
-Worker& gWorker = *new Worker();
+// A place pages are upscaled, beside the others: lane 0 the NPU (every page starts there), lane 1 the NPU again
+// (two pages at once, where that's faster), lane 2 the GPU. Each has its own models, its own thread and lock, and
+// its own timings, so a page in one doesn't wait for a page in another.
+struct Lane {
+    std::mutex lock;
+    // The two models used last stay loaded (the 16-bit one for pages, and the 8-bit one for a page wanted at once),
+    // so going back and forth between them is instant; [current] is the one the calls below use
+    Runtime runtimes[2];
+    int current = 0;
+    // Never destroyed: its thread waits for work for as long as the process lives
+    Worker* worker = new Worker();
+    // Where the time goes, since the last nativeTimings: tiles, then nanoseconds filling the input, running the
+    // model (with handing the buffers over) and reading the output, and tiles of one flat colour (written without
+    // the accelerator)
+    int64_t tiles = 0;
+    int64_t skipped = 0;
+    int64_t fillNs = 0;
+    int64_t runNs = 0;
+    int64_t readNs = 0;
 
-// Where the time goes, since the last nativeTimings: tiles, then nanoseconds filling the input, running the model
-// (with handing the buffers over) and reading the output
-int64_t gTiles = 0;
-// Tiles of one flat colour, written without the accelerator
-int64_t gSkipped = 0;
-int64_t gFillNs = 0;
-int64_t gRunNs = 0;
-int64_t gReadNs = 0;
+    Runtime& now() { return runtimes[current]; }
+};
+
+constexpr int kLanes = 3;
+
+// Never destroyed, like the workers
+Lane* gLanes = new Lane[kLanes];
+
+// Models are set up one at a time, whichever lane they're for (LiteRT's environment and its compiler cache are
+// shared)
+std::mutex gLoadLock;
+
+// The lane asked for, or null for one that doesn't exist
+Lane* laneOf(jint lane) { return lane >= 0 && lane < kLanes ? &gLanes[lane] : nullptr; }
 
 inline int64_t now() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -594,11 +609,13 @@ struct Tiler {
 
 }  // namespace
 
-// Gets [model] ready on the NPU (compiling it the first time); "" when ready, otherwise why it can't run.
+// Gets [model] ready in [lane] (compiling it the first time); "" when ready, otherwise why it can't run.
 extern "C" JNIEXPORT jstring JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeLoad(
-    JNIEnv* env, jobject, jstring model, jstring cache, jstring libraries, jboolean useGpu) {
-    std::lock_guard<std::mutex> lock(gLock);
+    JNIEnv* env, jobject, jint laneIndex, jstring model, jstring cache, jstring libraries, jboolean useGpu) {
+    Lane* lane = laneOf(laneIndex);
+    if (!lane) return env->NewStringUTF("No such lane");
+    std::lock_guard<std::mutex> lock(lane->lock);
     const char* m = env->GetStringUTFChars(model, nullptr);
     const char* c = env->GetStringUTFChars(cache, nullptr);
     const char* l = env->GetStringUTFChars(libraries, nullptr);
@@ -611,53 +628,61 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeLoad(
     bool ok = false;
     std::string error;
     const bool gpu = useGpu == JNI_TRUE;
-    gWorker.run([&] {
+    Runtime* runtimes = lane->runtimes;
+    int& current = lane->current;
+    lane->worker->run([&] {
         // Loaded already: it becomes the current one
         for (int i = 0; i < 2; i++) {
-            if (gRuntimes[i].compiled && gRuntimes[i].path == modelPath && gRuntimes[i].gpu == gpu) {
-                gCurrent = i;
+            if (runtimes[i].compiled && runtimes[i].path == modelPath && runtimes[i].gpu == gpu) {
+                current = i;
                 ok = true;
                 return;
             }
         }
+        std::lock_guard<std::mutex> loading(gLoadLock);
         // Otherwise in place of the one not in use, keeping the current one loaded
-        const int slot = gRuntimes[gCurrent].compiled ? 1 - gCurrent : gCurrent;
-        ok = gRuntimes[slot].load(modelPath, cacheDir, libraryDir, gpu);
-        if (!ok && slot != gCurrent) {
+        const int slot = runtimes[current].compiled ? 1 - current : current;
+        ok = runtimes[slot].load(modelPath, cacheDir, libraryDir, gpu);
+        if (!ok && slot != current) {
             // Maybe no room for two: the current one goes, and this one takes its place
-            gRuntimes[slot].close();
-            gRuntimes[gCurrent].close();
-            ok = gRuntimes[gCurrent].load(modelPath, cacheDir, libraryDir, gpu);
+            runtimes[slot].close();
+            runtimes[current].close();
+            ok = runtimes[current].load(modelPath, cacheDir, libraryDir, gpu);
             if (ok) return;
-            error = gRuntimes[gCurrent].error;
-            gRuntimes[gCurrent].close();
+            error = runtimes[current].error;
+            runtimes[current].close();
             return;
         }
         if (ok) {
-            gCurrent = slot;
+            current = slot;
         } else {
-            error = gRuntimes[slot].error;
-            gRuntimes[slot].close();
+            error = runtimes[slot].error;
+            runtimes[slot].close();
         }
     });
     return env->NewStringUTF(ok ? "" : error.c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject) {
-    std::lock_guard<std::mutex> lock(gLock);
-    return current().compiled ? current().tile : 0;
+Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject, jint laneIndex) {
+    Lane* lane = laneOf(laneIndex);
+    if (!lane) return 0;
+    std::lock_guard<std::mutex> lock(lane->lock);
+    return lane->now().compiled ? lane->now().tile : 0;
 }
 
-// Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size). Each tile
-// covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
+// Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size), in [lane]. Each
+// tile covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
 // While the accelerator runs a tile (on the worker thread), the next one is filled in and the one before read out
 // ([smooth]: and smoothed, see Tiler::smoothInto). 0 on success.
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
-    JNIEnv* env, jobject, jobject src, jobject dst, jint firstTile, jint count, jint padding, jboolean smooth) {
-    std::lock_guard<std::mutex> lock(gLock);
-    Runtime& rt = current();
+    JNIEnv* env, jobject, jint laneIndex, jobject src, jobject dst, jint firstTile, jint count, jint padding,
+    jboolean smooth) {
+    Lane* lane = laneOf(laneIndex);
+    if (!lane) return -1;
+    std::lock_guard<std::mutex> lock(lane->lock);
+    Runtime& rt = lane->now();
     if (!rt.compiled) return -1;
 
     AndroidBitmapInfo srcInfo;
@@ -698,23 +723,23 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
         uint8_t colour[3];
         if (tiler.flat(t, colour)) {
             tiler.writeFlat(t, colour);
-            gSkipped++;
+            lane->skipped++;
         } else {
             work.push_back(t);
         }
     }
-    gFillNs += now() - started;
+    lane->fillNs += now() - started;
     const int busy = static_cast<int>(work.size());
     if (busy > 0) {
         started = now();
         if (!tiler.fill(rt.slots[0], work[0])) result = -5;
-        gFillNs += now() - started;
+        lane->fillNs += now() - started;
         for (int k = 0; k < busy && result == 0; k++) {
             Slot& running = rt.slots[k & 1];
             Slot& other = rt.slots[(k + 1) & 1];
             LiteRtStatus status = kLiteRtStatusOk;
             int64_t runNs = 0;
-            gWorker.start([&] {
+            lane->worker->start([&] {
                 const int64_t start = now();
                 status = rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &running.input, 1, &running.output);
                 runNs = now() - start;
@@ -725,22 +750,22 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
             if (k + 1 < busy) ok = tiler.fill(other, work[k + 1]);
             const int64_t filled = now();
             if (ok && k > 0) ok = tiler.read(other, work[k - 1]);
-            gFillNs += filled - started;
-            gReadNs += now() - filled;
-            gWorker.finish();
-            gRunNs += runNs;
+            lane->fillNs += filled - started;
+            lane->readNs += now() - filled;
+            lane->worker->finish();
+            lane->runNs += runNs;
             if (!ok) {
                 result = -5;
             } else if (!rt.okay(status, "Running on the NPU")) {
                 result = -6;
             } else {
-                gTiles++;
+                lane->tiles++;
             }
         }
         if (result == 0) {
             started = now();
             if (!tiler.read(rt.slots[(busy - 1) & 1], work[busy - 1])) result = -5;
-            gReadNs += now() - started;
+            lane->readNs += now() - started;
         }
     }
 
@@ -749,23 +774,29 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     return result;
 }
 
-// Where the time went since the last call: [tiles, ns filling inputs, ns running, ns reading outputs, tiles skipped
-// (flat)]; resets.
+// Where the time went in [lane] since the last call: [tiles, ns filling inputs, ns running, ns reading outputs,
+// tiles skipped (flat)]; resets.
 extern "C" JNIEXPORT jlongArray JNICALL
-Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobject) {
-    std::lock_guard<std::mutex> lock(gLock);
-    const jlong values[] = {gTiles, gFillNs, gRunNs, gReadNs, gSkipped};
-    gTiles = gFillNs = gRunNs = gReadNs = gSkipped = 0;
+Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobject, jint laneIndex) {
+    Lane* lane = laneOf(laneIndex);
+    if (!lane) return env->NewLongArray(0);
+    std::lock_guard<std::mutex> lock(lane->lock);
+    const jlong values[] = {lane->tiles, lane->fillNs, lane->runNs, lane->readNs, lane->skipped};
+    lane->tiles = lane->fillNs = lane->runNs = lane->readNs = lane->skipped = 0;
     jlongArray array = env->NewLongArray(5);
     if (array) env->SetLongArrayRegion(array, 0, 5, values);
     return array;
 }
 
-// How many tiles a w x h page takes.
+// How many tiles a w x h page takes in [lane].
 extern "C" JNIEXPORT jint JNICALL
-Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileCount(JNIEnv*, jobject, jint w, jint h, jint padding) {
-    std::lock_guard<std::mutex> lock(gLock);
-    const int core = current().tile - 2 * padding;
-    if (!current().compiled || core <= 0) return 0;
+Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileCount(
+    JNIEnv*, jobject, jint laneIndex, jint w, jint h, jint padding) {
+    Lane* lane = laneOf(laneIndex);
+    if (!lane) return 0;
+    std::lock_guard<std::mutex> lock(lane->lock);
+    const Runtime& rt = lane->now();
+    const int core = rt.tile - 2 * padding;
+    if (!rt.compiled || core <= 0) return 0;
     return ((w + core - 1) / core) * ((h + core - 1) / core);
 }

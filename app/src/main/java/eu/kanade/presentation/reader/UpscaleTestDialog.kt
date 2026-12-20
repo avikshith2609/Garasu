@@ -65,6 +65,9 @@ import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
 import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.i18n.kmk.KMR
@@ -89,11 +92,20 @@ fun UpscaleTestDialog(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
-    // If the upscaler closed the app last time, say at which step and let them choose how to try again
-    val crashedStep = remember { GarasuUpscaler.crashedLastTime(context) }
+    // If the upscaler closed the app last time, say at which step and let them choose how to try again; if it was
+    // while trying lanes at once, that lane is turned off and the test goes on without trying it
+    val lastCrash = remember { GarasuUpscaler.crashedLastTime(context) }
+    val crashedTogether = remember {
+        when (lastCrash) {
+            STEP_TWO_AT_ONCE -> GarasuPageUpscaler.Lane.Second
+            STEP_WITH_GPU -> GarasuPageUpscaler.Lane.Gpu
+            else -> null
+        }?.also { GarasuPageUpscaler.turnOffAfterCrash(context, it) }
+    }
+    val crashedStep = lastCrash.takeIf { crashedTogether == null }
     // Starts with Anime4K as the app uses it; Real-ESRGAN starts with the set-up that last worked here and moves
     // to a safer one if the result comes out wrong
-    val defaultRequest = remember { TestRequest(defaultEngine(), false) }
+    val defaultRequest = remember { TestRequest(defaultEngine(), false, together = crashedTogether == null) }
     var request by remember { mutableStateOf(if (crashedStep == null) defaultRequest else null) }
     val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page, request) {
         val current = request ?: return@produceState
@@ -121,6 +133,8 @@ fun UpscaleTestDialog(
                     Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
                 current == UpscaleTestState.Preparing ->
                     Progress(stringResource(KMR.strings.garasu_upscale_test_npu_preparing))
+                current == UpscaleTestState.Measuring ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_together_working))
                 current is UpscaleTestState.Upscaling -> Progress(
                     if (current.retrying) {
                         stringResource(KMR.strings.garasu_upscale_test_retrying, modeName(current.mode))
@@ -154,6 +168,7 @@ fun UpscaleTestDialog(
                 }
                 current is UpscaleTestState.Done -> Comparison(
                     result = current,
+                    crashedTogether = crashedTogether,
                     chapterPages = page.chapter.pages?.size ?: 0,
                     onMode = { request = it },
                 )
@@ -187,8 +202,13 @@ fun UpscaleTestDialog(
  * Run in [mode]: [ENGINE_ANIME4K] (GPU), [ENGINE_NPU_ANIME4K], [ENGINE_NPU_ESRGAN], [ENGINE_GPU_ESRGAN] (LiteRT on
  * the GPU), or Real-ESRGAN with ncnn on the GPU in GarasuUpscaler.MODE_*; with [fallback], ncnn moves to safer
  * set-ups while the result comes out wrong. Anime4K uses its shader (with or without Clean up compression).
+ * [together]: on the NPU with Real-ESRGAN, also how fast two pages at once are, and the NPU and the GPU at once.
  */
-private data class TestRequest(val mode: Int, val fallback: Boolean)
+private data class TestRequest(val mode: Int, val fallback: Boolean, val together: Boolean = true)
+
+/** The steps noted while lanes run at once (GarasuUpscaler.noted), to know which one closed the app. */
+private const val STEP_TWO_AT_ONCE = "two pages at once on the NPU"
+private const val STEP_WITH_GPU = "the NPU and the GPU at once"
 
 private const val ENGINE_ANIME4K = 10
 private const val ENGINE_NPU_ANIME4K = 20
@@ -205,6 +225,9 @@ private sealed interface UpscaleTestState {
 
     /** Getting the NPU ready (compiling the model the first time). */
     data object Preparing : UpscaleTestState
+
+    /** Trying two pages at once on the NPU, and the NPU and the GPU at once. */
+    data object Measuring : UpscaleTestState
     data class Upscaling(val mode: Int, val retrying: Boolean) : UpscaleTestState
     data object Unavailable : UpscaleTestState
     data object Failed : UpscaleTestState
@@ -228,8 +251,28 @@ private sealed interface UpscaleTestState {
         val tileRuns: List<TileRun> = emptyList(),
         /** On the NPU: the model shown (the fastest). */
         val npuModel: GarasuNpu.Model? = null,
+        /** On the NPU with Real-ESRGAN: lanes at once. */
+        val together: Together? = null,
     ) : UpscaleTestState
 }
+
+/**
+ * Pages' model ([model]) on the band in more than one lane at once: one part alone on the NPU in [alone] ms; two
+ * at once on the NPU in [twoAtOnce] ms in all ([faster]: enough to use for downloads), or why not ([twoError]);
+ * and the NPU and the GPU at once, each part's time ([npuBesideGpu], [gpuBesideNpu]) and the GPU's alone
+ * ([gpuAlone]), or why not ([gpuError]; null too when this device or build can't use the GPU beside the NPU).
+ */
+private data class Together(
+    val model: GarasuNpu.Model,
+    val alone: Long,
+    val twoAtOnce: Long? = null,
+    val faster: Boolean = false,
+    val twoError: String? = null,
+    val gpuAlone: Long? = null,
+    val npuBesideGpu: Long? = null,
+    val gpuBesideNpu: Long? = null,
+    val gpuError: String? = null,
+)
 
 /**
  * One NPU run of the band with [model]: [millis] in all and its [image], or [error] when it couldn't run.
@@ -272,7 +315,7 @@ private suspend fun runUpscaleTest(
             decodeRegion(bytes, Rect(0, top, bounds.outWidth, top + bandHeight))?.let { it to bounds.outHeight }
         } ?: return UpscaleTestState.Failed
 
-        if (npu) return runNpu(context, request.mode, band, height, onProgress)
+        if (npu) return runNpu(context, request.mode, request.together, band, height, onProgress)
         if (anime4k) return runAnime4K(context, request.mode, band, height, onProgress)
 
         var mode = request.mode
@@ -358,6 +401,7 @@ private suspend fun runAnime4K(
 private suspend fun runNpu(
     context: Context,
     engine: Int,
+    together: Boolean,
     band: Bitmap,
     height: Int,
     onProgress: suspend (UpscaleTestState) -> Unit,
@@ -414,9 +458,9 @@ private suspend fun runNpu(
             if (upscaled == null) {
                 if (index == 0) {
                     best?.recycle()
-                    return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError ?: "it stopped part way")
+                    return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError() ?: "it stopped part way")
                 }
-                runs += TileRun(candidate, 0, null, GarasuNpu.lastError ?: "it stopped part way")
+                runs += TileRun(candidate, 0, null, GarasuNpu.lastError() ?: "it stopped part way")
                 continue
             }
             val difference = reference?.takeIf { candidate.bits != 0 }?.let { meanDifference(it, upscaled) }
@@ -430,6 +474,19 @@ private suspend fun runNpu(
             }
         }
         val upscaled = best ?: return@exclusive UpscaleTestState.Error(engine, "it stopped part way")
+
+        // Pages' model in more than one lane at once: is two pages at once faster on the NPU, and what does the
+        // GPU add beside it
+        val pageModel = GarasuPageUpscaler.pageModel(context)
+        val measured = if (
+            together && engine == ENGINE_NPU_ESRGAN && pageModel != null &&
+            runs.any { it.model == pageModel && it.image != null }
+        ) {
+            onProgress(UpscaleTestState.Measuring)
+            measureTogether(context, band, pageModel)
+        } else {
+            null
+        }
 
         val anime4k = model != GarasuNpu.Model.RealEsrgan
         val note = if (anime4k && GarasuAnime4K.prepare(context, GarasuPageUpscaler.variant())) {
@@ -453,8 +510,110 @@ private suspend fun runNpu(
             note = note,
             tileRuns = runs,
             npuModel = bestModel.takeIf { models.size > 1 },
+            together = measured,
         )
     }
+}
+
+/** [block]'s result and how long it took, in ms. */
+private inline fun <T> timed(block: () -> T): Pair<T, Long> {
+    val start = SystemClock.elapsedRealtime()
+    val result = block()
+    return result to SystemClock.elapsedRealtime() - start
+}
+
+/** Runs lane [lane]'s model once on a small piece of [band], so its first run's setting up isn't timed. */
+private suspend fun warmUp(band: Bitmap, lane: Int) {
+    Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { piece ->
+        GarasuNpu.upscale2x(piece, lane)?.recycle()
+        if (piece !== band) piece.recycle()
+    }
+}
+
+/**
+ * [model] on [band] in lanes at once (with every lane to the test): two at once on the NPU, saving whether
+ * downloads should, and the NPU and the GPU at once. Each step that runs lanes at once is noted, so the next test
+ * knows if it closed the app.
+ */
+private suspend fun measureTogether(context: Context, band: Bitmap, model: GarasuNpu.Model): Together? {
+    val npu = GarasuNpu.Accelerator.Npu
+    val main = GarasuPageUpscaler.Lane.Main.native
+    val second = GarasuPageUpscaler.Lane.Second.native
+    val gpuLane = GarasuPageUpscaler.Lane.Gpu.native
+    if (GarasuNpu.prepare(context, model, npu, main) != null) return null
+    // One part alone, now (as warm as the runs below)
+    val (single, alone) = timed { GarasuNpu.upscale2x(band, main) }
+    single ?: return null
+    var result = Together(model, alone)
+
+    // Two at once on the NPU (a copy of the band for the second, so each has its own)
+    val secondError = GarasuNpu.prepare(context, model, npu, second)
+    if (secondError != null) {
+        result = result.copy(twoError = secondError)
+    } else {
+        warmUp(band, second)
+        val copy = band.copy(Bitmap.Config.ARGB_8888, false)
+        val (pair, both) = GarasuUpscaler.noted(context, STEP_TWO_AT_ONCE) {
+            timed {
+                coroutineScope {
+                    val first = async(Dispatchers.IO) { GarasuNpu.upscale2x(band, main) }
+                    val other = async(Dispatchers.IO) { GarasuNpu.upscale2x(copy, second) }
+                    first.await() to other.await()
+                }
+            }
+        }
+        copy.recycle()
+        val (first, other) = pair
+        // Each should be the page alone, exactly
+        val same = first != null && other != null && meanDifference(single, first) < 0.001 &&
+            meanDifference(single, other) < 0.001
+        first?.recycle()
+        other?.recycle()
+        // Worth it from 1.25 times the pages
+        val faster = same && both * 5 <= alone * 8
+        GarasuPageUpscaler.setTwoAtOnce(context, faster)
+        result = result.copy(
+            twoAtOnce = both,
+            faster = faster,
+            twoError = if (same) null else GarasuNpu.lastError(second) ?: "the two results differ",
+        )
+    }
+
+    // The NPU and the GPU at once (the GPU with its model, in floats)
+    val gpuModel = GarasuNpu.Model.RealEsrgan420
+    if (GarasuPageUpscaler.canUseGpuToo(context) && GarasuNpu.hasModel(context, gpuModel)) {
+        val gpuError = GarasuNpu.prepare(context, gpuModel, GarasuNpu.Accelerator.Gpu, gpuLane)
+        if (gpuError != null) {
+            result = result.copy(gpuError = gpuError)
+        } else {
+            warmUp(band, gpuLane)
+            val (gpuSingle, gpuAlone) = timed { GarasuNpu.upscale2x(band, gpuLane) }
+            gpuSingle?.recycle()
+            if (gpuSingle == null) {
+                result = result.copy(gpuError = GarasuNpu.lastError(gpuLane) ?: "it stopped part way")
+            } else {
+                val copy = band.copy(Bitmap.Config.ARGB_8888, false)
+                val times = GarasuUpscaler.noted(context, STEP_WITH_GPU) {
+                    coroutineScope {
+                        val onNpu = async(Dispatchers.IO) { timed { GarasuNpu.upscale2x(band, main) } }
+                        val onGpu = async(Dispatchers.IO) { timed { GarasuNpu.upscale2x(copy, gpuLane) } }
+                        onNpu.await() to onGpu.await()
+                    }
+                }
+                copy.recycle()
+                val (npuRun, gpuRun) = times
+                npuRun.first?.recycle()
+                gpuRun.first?.recycle()
+                result = if (npuRun.first != null && gpuRun.first != null) {
+                    result.copy(gpuAlone = gpuAlone, npuBesideGpu = npuRun.second, gpuBesideNpu = gpuRun.second)
+                } else {
+                    result.copy(gpuError = "it stopped part way")
+                }
+            }
+        }
+    }
+    single.recycle()
+    return result
 }
 
 /** The mean difference between two images of the same size, from 0 to 1 (every 4th pixel of every 4th row). */
@@ -598,7 +757,12 @@ private fun Message(text: String) {
 
 /** The page as the reader draws it now (left of the divider) and upscaled (right), pinch to zoom. */
 @Composable
-private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode: (TestRequest) -> Unit) {
+private fun Comparison(
+    result: UpscaleTestState.Done,
+    chapterPages: Int,
+    onMode: (TestRequest) -> Unit,
+    crashedTogether: GarasuPageUpscaler.Lane?,
+) {
     val context = LocalContext.current
     var split by remember { mutableFloatStateOf(0.5f) }
     // The NPU model shown (the fastest at first; a tap on another's line shows that one)
@@ -753,6 +917,7 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         )
                     }
                 }
+                TogetherLines(result.together, crashedTogether)
                 if (result.tileRuns.count { it.image != null } > 1) {
                     Text(
                         text = stringResource(KMR.strings.garasu_upscale_test_npu_pick),
@@ -798,6 +963,64 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 )
             }
         }
+    }
+}
+
+/** What [together] found (lanes at once), and a lane turned off because it closed the app last time. */
+@Composable
+private fun TogetherLines(together: Together?, crashed: GarasuPageUpscaler.Lane?) {
+    val lines = buildList {
+        when (crashed) {
+            GarasuPageUpscaler.Lane.Second -> add(stringResource(KMR.strings.garasu_upscale_test_two_crashed))
+            GarasuPageUpscaler.Lane.Gpu -> add(stringResource(KMR.strings.garasu_upscale_test_gpu_crashed))
+            else -> {}
+        }
+        together ?: return@buildList
+        val two = together.twoAtOnce
+        if (two != null && together.twoError == null) {
+            add(
+                stringResource(
+                    KMR.strings.garasu_upscale_test_two_at_once,
+                    npuVariant(together.model),
+                    formatDuration(two),
+                    formatDuration(together.alone),
+                    String.format(Locale.getDefault(), "%.1f", 2.0 * together.alone / two.coerceAtLeast(1)),
+                ),
+            )
+            add(
+                stringResource(
+                    if (together.faster) {
+                        KMR.strings.garasu_upscale_test_two_at_once_on
+                    } else {
+                        KMR.strings.garasu_upscale_test_two_at_once_off
+                    },
+                ),
+            )
+        } else if (together.twoError != null) {
+            add(stringResource(KMR.strings.garasu_upscale_test_two_at_once_failed, together.twoError))
+        }
+        val npu = together.npuBesideGpu
+        val gpu = together.gpuBesideNpu
+        val gpuAlone = together.gpuAlone
+        if (npu != null && gpu != null && gpuAlone != null) {
+            // Parts a second with both, against the NPU alone
+            val gain = (1.0 / npu.coerceAtLeast(1) + 1.0 / gpu.coerceAtLeast(1)) * together.alone
+            add(
+                stringResource(
+                    KMR.strings.garasu_upscale_test_with_gpu,
+                    String.format(Locale.getDefault(), "%.1f", gain),
+                    formatDuration(npu),
+                    formatDuration(gpu),
+                    formatDuration(together.alone),
+                    formatDuration(gpuAlone),
+                ),
+            )
+        } else if (together.gpuError != null) {
+            add(stringResource(KMR.strings.garasu_upscale_test_with_gpu_failed, together.gpuError))
+        }
+    }
+    for (line in lines) {
+        Text(text = line, style = MaterialTheme.typography.bodySmall, color = Color.White)
     }
 }
 

@@ -121,6 +121,10 @@ object SettingsDownloadScreen : SearchableSettings {
         val gpuFallback by readerPreferences.garasuUpscaleGpuFallback.collectAsState()
         val available = remember(gpuFallback) { GarasuPageUpscaler.isAvailable(context) }
         val gpuPossible = remember { GarasuPageUpscaler.canUseGpu(context) }
+        val gpuToo by readerPreferences.garasuUpscaleGpuToo.collectAsState()
+        val gpuTooPossible = remember(gpuFallback) { GarasuPageUpscaler.canUseGpuToo(context) }
+        val gpuTooCrashed = remember(gpuToo) { GarasuPageUpscaler.gpuTooCrashed(context) }
+        val twoAtOnce = remember(status) { GarasuPageUpscaler.twoAtOnceState(context) }
         val runsOn = remember(gpuFallback, status) { GarasuPageUpscaler.currentAccelerator(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
         val olderUpscales by GarasuChapterUpscaler.olderUpscales.collectAsState()
@@ -205,6 +209,34 @@ object SettingsDownloadScreen : SearchableSettings {
                         if (on) GarasuChapterUpscaler.onEnabled()
                         true
                     },
+                ),
+                // Downloads: the GPU beside the NPU, and two pages at once on the NPU (as the Upscale test found)
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuUpscaleGpuToo,
+                    title = stringResource(KMR.strings.garasu_upscale_gpu_too),
+                    subtitle = if (gpuTooCrashed && !gpuToo) {
+                        stringResource(KMR.strings.garasu_upscale_gpu_too_crashed)
+                    } else {
+                        stringResource(KMR.strings.garasu_upscale_gpu_too_summary)
+                    },
+                    enabled = gpuTooPossible,
+                    onValueChanged = { on ->
+                        if (on) GarasuPageUpscaler.retryGpuToo(context)
+                        readerPreferences.garasuUpscaleGpuToo.set(on)
+                        true
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.garasu_upscale_two_at_once),
+                    subtitle = stringResource(
+                        when (twoAtOnce) {
+                            GarasuPageUpscaler.TwoAtOnce.Untested -> KMR.strings.garasu_upscale_two_at_once_untested
+                            GarasuPageUpscaler.TwoAtOnce.On -> KMR.strings.garasu_upscale_two_at_once_on
+                            GarasuPageUpscaler.TwoAtOnce.Off -> KMR.strings.garasu_upscale_two_at_once_off
+                            GarasuPageUpscaler.TwoAtOnce.Crashed -> KMR.strings.garasu_upscale_two_at_once_crashed
+                        },
+                    ),
+                    enabled = available,
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.garasuUpscaleGpuFallback,

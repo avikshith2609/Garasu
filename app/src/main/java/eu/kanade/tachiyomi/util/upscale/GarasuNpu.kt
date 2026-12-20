@@ -17,6 +17,9 @@ import java.security.MessageDigest
  * for: a model it can't take whole isn't run, and [lastError] says why.
  *
  * The first time a model is used it's compiled for the accelerator (this can take a while); the result is cached.
+ *
+ * Pages can be upscaled in up to [LANES] lanes at once: each loads its own models and runs on its own thread, so a
+ * page in one doesn't wait for a page in another (GarasuPageUpscaler says which lane does what).
  */
 object GarasuNpu {
 
@@ -43,7 +46,10 @@ object GarasuNpu {
     enum class Accelerator(val tag: String) { Npu("npu"), Gpu("gpu") }
 
     /** Tiles per native call: the NPU runs one while the next is copied in and the last copied out. */
-    private const val BATCH = 8
+    const val BATCH = 8
+
+    /** How many lanes there are (npu_runner.cpp has as many). */
+    const val LANES = 3
 
     /** Where the time went: [tiles] run, and per tile, milliseconds on the NPU and copying pixels in and out. */
     data class Timings(
@@ -58,16 +64,28 @@ object GarasuNpu {
 
     private const val ASSETS = "npu"
 
-    /** Why the NPU couldn't be used, or null. */
-    @Volatile
-    var lastError: String? = null
-        private set
+    /** A lane's model, where it runs, and why the last one couldn't be got ready. */
+    private class LaneState {
+        @Volatile
+        var lastError: String? = null
 
-    @Volatile
-    private var loaded: Model? = null
+        @Volatile
+        var loaded: Model? = null
 
-    @Volatile
-    private var loadedOn: Accelerator? = null
+        @Volatile
+        var loadedOn: Accelerator? = null
+
+        @Volatile
+        var padding = 0
+    }
+
+    private val lanes = Array(LANES) { LaneState() }
+
+    /** Model files are copied out and checked one lane at a time. */
+    private val files = Any()
+
+    /** Why [lane] couldn't get its model ready, or null. */
+    fun lastError(lane: Int = 0): String? = lanes[lane].lastError
 
     /** LiteRT's GPU accelerator libraries (from the litert-gpu package), any of which it can load. */
     private val GPU_LIBRARIES = listOf(
@@ -79,9 +97,6 @@ object GarasuNpu {
     /** An arm64 device with LiteRT's GPU accelerator in this build. */
     fun hasGpu(context: Context): Boolean = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
         GPU_LIBRARIES.any { File(context.applicationInfo.nativeLibraryDir, it).isFile }
-
-    @Volatile
-    private var padding = 0
 
     /** Model files whose SHA-256 was checked in this run of the app. */
     private val verified = mutableSetOf<String>()
@@ -107,14 +122,18 @@ object GarasuNpu {
     fun hasModel(context: Context, model: Model): Boolean = info(context, model) != null
 
     /**
-     * Gets [model] ready on [accelerator]: copies it out of the app the first time, compiles it for it (cached)
-     * and loads it. Null when ready, otherwise why it can't run. Slow the first time: call off the main thread.
+     * Gets [model] ready on [accelerator] in [lane]: copies it out of the app the first time, compiles it for it
+     * (cached) and loads it. Null when ready, otherwise why it can't run. Slow the first time: call off the main
+     * thread.
      */
-    @Synchronized
-    fun prepare(context: Context, model: Model, accelerator: Accelerator = Accelerator.Npu): String? {
-        if (loaded == model && loadedOn == accelerator) return null
-        loaded = null
-        loadedOn = null
+    fun prepare(context: Context, model: Model, accelerator: Accelerator = Accelerator.Npu, lane: Int = 0): String? =
+        synchronized(lanes[lane]) { prepareLocked(context, model, accelerator, lane) }
+
+    private fun prepareLocked(context: Context, model: Model, accelerator: Accelerator, lane: Int): String? {
+        val state = lanes[lane]
+        if (state.loaded == model && state.loadedOn == accelerator) return null
+        state.loaded = null
+        state.loadedOn = null
         val gpu = accelerator == Accelerator.Gpu
         val error = try {
             when {
@@ -123,36 +142,15 @@ object GarasuNpu {
                 !GarasuUpscaler.hasLibrary(context) -> "This build doesn't have the upscaler for this device"
                 else -> {
                     val info = info(context, model) ?: return "This build doesn't include the NPU model".also {
-                        lastError = it
+                        state.lastError = it
                     }
-                    val directory = File(context.noBackupFilesDir, "npu/${model.key}/${info.sha256.take(16)}")
-                    if (!directory.isDirectory && !directory.mkdirs()) error("Can't make the model folder")
-                    val file = File(directory, "model.tflite")
-                    // (checked once a run of the app: the 16-bit and 8-bit models take turns, often)
-                    if (file.path !in verified && (!file.isFile || sha256(file) != info.sha256)) {
-                        val partial = File(directory, "model.tflite.partial")
-                        context.assets.open("$ASSETS/${info.file}").use { input ->
-                            partial.outputStream().use { input.copyTo(it) }
-                        }
-                        check(sha256(partial) == info.sha256) { "The NPU model was damaged" }
-                        file.delete()
-                        check(partial.renameTo(file)) { "Can't save the NPU model" }
-                    }
-                    verified += file.path
-                    // Models from older builds, and ones this build doesn't have
-                    directory.parentFile?.listFiles()?.filter { it != directory }?.forEach { it.deleteRecursively() }
-                    val known = Model.entries.map { it.key }.toSet()
-                    File(context.noBackupFilesDir, "npu").listFiles()?.filter { it.name !in known }
-                        ?.forEach { it.deleteRecursively() }
-                    // Two models stay loaded at once (see nativeLoad), in one LiteRT environment with one compiler
-                    // cache for all of them; each model's own cache folder (older builds) isn't used any more
-                    File(directory, "compiled").deleteRecursively()
-                    File(directory, "compiled-gpu").deleteRecursively()
+                    val file = synchronized(files) { modelFile(context, model, info) }
                     val cache = File(context.noBackupFilesDir, "npu-compiled")
                     cache.mkdirs()
-                    padding = info.padding
+                    state.padding = info.padding
                     GarasuUpscaler.noted(context, if (gpu) "setting up the GPU" else "setting up the NPU") {
                         nativeLoad(
+                            lane,
                             file.absolutePath,
                             cache.absolutePath,
                             context.applicationInfo.nativeLibraryDir,
@@ -165,22 +163,50 @@ object GarasuNpu {
             logcat(LogPriority.WARN, e) { "Garasu: the ${accelerator.name} couldn't take ${model.key}" }
             e.message ?: e.javaClass.simpleName
         }
-        lastError = error
+        state.lastError = error
         if (error == null) {
-            loaded = model
-            loadedOn = accelerator
+            state.loaded = model
+            state.loadedOn = accelerator
         }
         return error
     }
 
-    fun loadedModel(): Model? = loaded
+    /** [model]'s file, copied out of the app if it isn't yet (or was damaged); cleans up older builds' models. */
+    private fun modelFile(context: Context, model: Model, info: Info): File {
+        val directory = File(context.noBackupFilesDir, "npu/${model.key}/${info.sha256.take(16)}")
+        if (!directory.isDirectory && !directory.mkdirs()) error("Can't make the model folder")
+        val file = File(directory, "model.tflite")
+        // (checked once a run of the app: the 16-bit and 8-bit models take turns, often)
+        if (file.path !in verified && (!file.isFile || sha256(file) != info.sha256)) {
+            val partial = File(directory, "model.tflite.partial")
+            context.assets.open("$ASSETS/${info.file}").use { input ->
+                partial.outputStream().use { input.copyTo(it) }
+            }
+            check(sha256(partial) == info.sha256) { "The NPU model was damaged" }
+            file.delete()
+            check(partial.renameTo(file)) { "Can't save the NPU model" }
+        }
+        verified += file.path
+        // Models from older builds, and ones this build doesn't have
+        directory.parentFile?.listFiles()?.filter { it != directory }?.forEach { it.deleteRecursively() }
+        val known = Model.entries.map { it.key }.toSet()
+        File(context.noBackupFilesDir, "npu").listFiles()?.filter { it.name !in known }
+            ?.forEach { it.deleteRecursively() }
+        // Two models stay loaded at once in each lane (see nativeLoad), in one LiteRT environment with one compiler
+        // cache for all of them; each model's own cache folder (older builds) isn't used any more
+        File(directory, "compiled").deleteRecursively()
+        File(directory, "compiled-gpu").deleteRecursively()
+        return file
+    }
 
-    /** The loaded model's tile size in pixels, or 0. */
-    fun tileSize(): Int = if (loaded == null) 0 else nativeTileSize()
+    fun loadedModel(lane: Int = 0): Model? = lanes[lane].loaded
 
-    /** Where the time went in the tiles run since the last call (which this resets). */
-    fun takeTimings(): Timings {
-        val values = nativeTimings()
+    /** The model loaded in [lane]: its tile size in pixels, or 0. */
+    fun tileSize(lane: Int = 0): Int = if (lanes[lane].loaded == null) 0 else nativeTileSize(lane)
+
+    /** Where the time went in [lane]'s tiles since the last call (which this resets). */
+    fun takeTimings(lane: Int = 0): Timings {
+        val values = nativeTimings(lane)
         val tiles = values.getOrElse(0) { 0L }
         val skipped = values.getOrElse(4) { 0L }
         if (tiles <= 0L) return Timings(0, 0.0, 0.0, skipped)
@@ -189,11 +215,18 @@ object GarasuNpu {
     }
 
     /**
-     * [source] at twice its size, a few tiles at a time, calling [beforeTile] before each few (it can wait, or throw
-     * to stop); null if it couldn't be done. Call [prepare] first, off the main thread.
+     * [source] at twice its size in [lane], [batch] tiles at a time, calling [beforeTile] before each few (it can
+     * wait, or throw to stop); null if it couldn't be done. Call [prepare] for the lane first, off the main thread.
      */
-    suspend fun upscale2x(source: Bitmap, beforeTile: suspend () -> Unit = {}): Bitmap? {
-        if (loaded == null) return null
+    suspend fun upscale2x(
+        source: Bitmap,
+        lane: Int = 0,
+        batch: Int = BATCH,
+        beforeTile: suspend () -> Unit = {},
+    ): Bitmap? {
+        val state = lanes[lane]
+        val loaded = state.loaded ?: return null
+        val padding = state.padding
         val input = if (source.config == Bitmap.Config.ARGB_8888) {
             source
         } else {
@@ -203,15 +236,16 @@ object GarasuNpu {
         var done = false
         try {
             output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
-            val tiles = nativeTileCount(input.width, input.height, padding)
+            val tiles = nativeTileCount(lane, input.width, input.height, padding)
             if (tiles <= 0) return null
             // The 8-bit model's grain in gradients and soft shading is smoothed away as its tiles are read
-            val smooth = loaded?.bits == 8
-            for (first in 0 until tiles step BATCH) {
+            val smooth = loaded.bits == 8
+            val step = batch.coerceAtLeast(1)
+            for (first in 0 until tiles step step) {
                 beforeTile()
-                val result = nativeUpscaleTiles(input, output, first, BATCH, padding, smooth)
+                val result = nativeUpscaleTiles(lane, input, output, first, step, padding, smooth)
                 if (result != 0) {
-                    logcat(LogPriority.ERROR) { "Garasu: the NPU failed ($result) on tiles from $first" }
+                    logcat(LogPriority.ERROR) { "Garasu: lane $lane failed ($result) on tiles from $first" }
                     return null
                 }
             }
@@ -236,11 +270,12 @@ object GarasuNpu {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private external fun nativeLoad(model: String, cache: String, libraries: String, useGpu: Boolean): String
-    private external fun nativeTileSize(): Int
-    private external fun nativeTimings(): LongArray
-    private external fun nativeTileCount(width: Int, height: Int, padding: Int): Int
+    private external fun nativeLoad(lane: Int, model: String, cache: String, libraries: String, useGpu: Boolean): String
+    private external fun nativeTileSize(lane: Int): Int
+    private external fun nativeTimings(lane: Int): LongArray
+    private external fun nativeTileCount(lane: Int, width: Int, height: Int, padding: Int): Int
     private external fun nativeUpscaleTiles(
+        lane: Int,
         source: Bitmap,
         destination: Bitmap,
         firstTile: Int,

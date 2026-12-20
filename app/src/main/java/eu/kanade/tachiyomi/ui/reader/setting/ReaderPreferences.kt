@@ -130,6 +130,10 @@ class ReaderPreferences(
     // Garasu: where the NPU can't upscale (unsupported, or it fails), use Real-ESRGAN on the GPU instead
     val garasuUpscaleGpuFallback: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_gpu_fallback", false)
+
+    // Garasu: downloads also upscale pages on the GPU, beside the NPU (faster, warmer)
+    val garasuUpscaleGpuToo: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_gpu_too", true)
     // KMK <--
 
     // KMK -->
