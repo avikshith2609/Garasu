@@ -5,6 +5,10 @@
   GPU fallback below is on: where it can't run, pages stay as they are. The first page takes a few seconds more
   while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **Upscale test: 8-bit Real-ESRGAN, smoothed:** the 8-bit version's grain in gradients and soft shading (skies,
+  glows, hair) is smoothed away as its tiles are read: each value becomes the mean of the nearby values within 5
+  levels of it, so changes of a few levels go and every edge and line stays. In a simulation it ends up with less
+  grain than the 16-bit-values version, at 8-bit speed (the smoothing runs while the NPU does the next tile).
 - **Upscale test: 8-bit Real-ESRGAN, fine-tuned:** the 8-bit version is now trained a little (on the build
   machine) to give the full-precision result with its own 8-bit rounding, which removes most of its grain in flat
   colour. Pages stay on the 16-bit-values version, which still cleans up noise better.

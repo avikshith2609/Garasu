@@ -138,7 +138,7 @@
     <string name="garasu_upscale_test_npu_preparing">Getting it ready (the first time it compiles the model, which can take a while)…</string>
     <string name="garasu_upscale_test_npu_error">This couldn\'t run: %1$s</string>
     <string name="garasu_upscale_test_npu_variant">%1$d px tiles</string>
-    <string name="garasu_upscale_test_npu_variant_int8">%1$d px tiles, 8-bit</string>
+    <string name="garasu_upscale_test_npu_variant_int8">%1$d px tiles, 8-bit, smoothed</string>
     <string name="garasu_upscale_test_npu_variant_int16">%1$d px tiles, 8-bit weights and 16-bit values</string>
     <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms running, with %5$s ms of copying alongside</string>
     <string name="garasu_upscale_test_npu_pick">Tap a line to show that version</string>

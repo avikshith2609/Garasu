@@ -189,9 +189,11 @@ object GarasuNpu {
             output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
             val tiles = nativeTileCount(input.width, input.height, padding)
             if (tiles <= 0) return null
+            // The 8-bit model's grain in gradients and soft shading is smoothed away as its tiles are read
+            val smooth = loaded?.bits == 8
             for (first in 0 until tiles step BATCH) {
                 beforeTile()
-                val result = nativeUpscaleTiles(input, output, first, BATCH, padding)
+                val result = nativeUpscaleTiles(input, output, first, BATCH, padding, smooth)
                 if (result != 0) {
                     logcat(LogPriority.ERROR) { "Garasu: the NPU failed ($result) on tiles from $first" }
                     return null
@@ -228,6 +230,7 @@ object GarasuNpu {
         firstTile: Int,
         count: Int,
         padding: Int,
+        smooth: Boolean,
     ): Int
 }
 // KMK <--

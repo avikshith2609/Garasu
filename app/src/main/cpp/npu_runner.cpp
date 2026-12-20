@@ -16,6 +16,7 @@
 #include <litert/c/litert_tensor_buffer.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -351,6 +352,61 @@ struct Tiler {
     std::vector<int> sourceColumns;
     std::vector<uint8_t> stagingIn;
     std::vector<uint8_t> stagingOut;
+    // Smooths away the 8-bit model's grain (see smoothInto)
+    bool smooth = false;
+    std::vector<uint8_t> planes;
+    std::vector<uint16_t> sums;
+    std::vector<uint16_t> counts;
+
+    // The smoothing: each value becomes the mean of the values within kSmoothLevels of it in its 5 x 5
+    // neighbourhood. Changes of a few levels (the mottled grain the 8-bit model's rounding leaves in gradients and
+    // soft shading) go, and every edge and line stays; the neighbours past the part kept come from the tile's
+    // overlap, so tiles meet without seams.
+    static constexpr int kSmoothRadius = 2;
+    static constexpr int kSmoothLevels = 5;
+
+    static uint8_t toByte(float value) {
+        const float v = value * 255.f + 0.5f;
+        // (written so NaN gives 0)
+        return v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
+    }
+
+    // [planes] (three planes of w x h, the part kept plus r around it) smoothed into the RGBA rows at [out]
+    void smoothInto(int w, int h, int r, uint8_t* out, int cw, int ch) {
+        sums.resize(cw);
+        counts.resize(cw);
+        for (int c = 0; c < 3; c++) {
+            const uint8_t* plane = planes.data() + static_cast<size_t>(c) * w * h;
+            for (int y = 0; y < ch; y++) {
+                const uint8_t* center = plane + static_cast<size_t>(y + r) * w + r;
+                uint16_t* sum = sums.data();
+                uint16_t* count = counts.data();
+                std::fill(sum, sum + cw, 0);
+                std::fill(count, count + cw, 0);
+                for (int dy = -r; dy <= r; dy++) {
+                    for (int dx = -r; dx <= r; dx++) {
+                        const uint8_t* near = center + static_cast<ptrdiff_t>(dy) * w + dx;
+                        // (one simple loop over the row, so the compiler does it 16 values at a time)
+                        for (int x = 0; x < cw; x++) {
+                            const int a = center[x];
+                            const int b = near[x];
+                            const int close = (a - b <= kSmoothLevels) & (b - a <= kSmoothLevels);
+                            sum[x] = static_cast<uint16_t>(sum[x] + (close ? b : 0));
+                            count[x] = static_cast<uint16_t>(count[x] + close);
+                        }
+                    }
+                }
+                uint8_t* px = out + static_cast<size_t>(y) * dstStride + c;
+                for (int x = 0; x < cw; x++, px += 4) {
+                    px[0] = static_cast<uint8_t>(static_cast<float>(sum[x]) / static_cast<float>(count[x]) + 0.5f);
+                }
+            }
+        }
+        for (int y = 0; y < ch; y++) {
+            uint8_t* px = out + static_cast<size_t>(y) * dstStride + 3;
+            for (int x = 0; x < cw; x++, px += 4) px[0] = 255;
+        }
+    }
 
     size_t valueSize(const Port& port) const { return port.quantized() ? 1 : 4; }
 
@@ -398,17 +454,46 @@ struct Tiler {
         const int ty = (t / columns) * core;
         const int cw = std::min(core, w - tx) * 2;
         const int ch = std::min(core, h - ty) * 2;
-        // Only the rows kept (the tile's middle), in one copy
+        // The smoothing reads r more pixels around the part kept, from the tile's overlap
+        const int r = smooth && padding >= 1 ? kSmoothRadius : 0;
+        // Only the rows needed (the tile's middle), in one copy
+        const int firstOut = 2 * padding - r;
+        const int firstRow = firstOut >> 1;
+        const int lastRow = (firstOut + ch + 2 * r - 1) >> 1;
         const size_t rowBytes = static_cast<size_t>(tile) * 12 * valueSize(rt.out);
-        const size_t rows = static_cast<size_t>((ch + 1) / 2);
+        const size_t rows = static_cast<size_t>(lastRow - firstRow + 1);
         if (stagingOut.size() < rows * rowBytes) stagingOut.resize(rows * rowBytes);
         void* buffer = nullptr;
         if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.output, &buffer, kLiteRtTensorBufferLockModeRead), "Output")) {
             return false;
         }
-        std::memcpy(stagingOut.data(), static_cast<const uint8_t*>(buffer) + padding * rowBytes, rows * rowBytes);
+        std::memcpy(stagingOut.data(), static_cast<const uint8_t*>(buffer) + firstRow * rowBytes, rows * rowBytes);
         rt.LiteRtUnlockTensorBuffer_(slot.output);
         const void* memory = stagingOut.data();
+        uint8_t* kept = dst + static_cast<size_t>(ty * 2) * dstStride + tx * 2 * 4;
+        if (r > 0) {
+            // Into planes (the part kept and r around it), then smoothed into the page
+            const int pw = cw + 2 * r;
+            const int ph = ch + 2 * r;
+            const size_t planeSize = static_cast<size_t>(pw) * ph;
+            if (planes.size() < planeSize * 3) planes.resize(planeSize * 3);
+            for (int y = 0; y < ph; y++) {
+                const int oy = firstOut + y;
+                const size_t line = static_cast<size_t>((oy >> 1) - firstRow) * tile * 12 + (oy & 1) * 6;
+                uint8_t* red = planes.data() + static_cast<size_t>(y) * pw;
+                for (int x = 0; x < pw; x++) {
+                    const int ox = 2 * padding - r + x;
+                    const size_t at = line + static_cast<size_t>(ox >> 1) * 12 + (ox & 1) * 3;
+                    for (int c = 0; c < 3; c++) {
+                        red[c * planeSize + x] = rt.out.quantized()
+                            ? rt.outByte[static_cast<const uint8_t*>(memory)[at + c]]
+                            : toByte(static_cast<const float*>(memory)[at + c]);
+                    }
+                }
+            }
+            smoothInto(pw, ph, r, kept, cw, ch);
+            return true;
+        }
         for (int y = 0; y < ch; y++) {
             uint8_t* px = dst + static_cast<size_t>(ty * 2 + y) * dstStride + tx * 2 * 4;
             const size_t line = static_cast<size_t>(y >> 1) * tile * 12 + (y & 1) * 6;
@@ -425,11 +510,7 @@ struct Tiler {
                 const float* values = static_cast<const float*>(memory) + line;
                 for (int x = 0; x < cw; x++, px += 4) {
                     const float* o = values + static_cast<size_t>(padding + (x >> 1)) * 12 + (x & 1) * 3;
-                    for (int c = 0; c < 3; c++) {
-                        const float v = o[c] * 255.f + 0.5f;
-                        // (written so NaN gives 0)
-                        px[c] = v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
-                    }
+                    for (int c = 0; c < 3; c++) px[c] = toByte(o[c]);
                     px[3] = 255;
                 }
             }
@@ -470,11 +551,11 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject)
 
 // Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size). Each tile
 // covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
-// While the accelerator runs a tile (on the worker thread), the next one is filled in and the one before read out. 0 on
-// success.
+// While the accelerator runs a tile (on the worker thread), the next one is filled in and the one before read out
+// ([smooth]: and smoothed, see Tiler::smoothInto). 0 on success.
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
-    JNIEnv* env, jobject, jobject src, jobject dst, jint firstTile, jint count, jint padding) {
+    JNIEnv* env, jobject, jobject src, jobject dst, jint firstTile, jint count, jint padding, jboolean smooth) {
     std::lock_guard<std::mutex> lock(gLock);
     Runtime& rt = gRuntime;
     if (!rt.compiled) return -1;
@@ -507,6 +588,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     const int last = std::min(columns * rows, static_cast<int>(firstTile + count));
     Tiler tiler{rt, static_cast<const uint8_t*>(srcPixels), srcInfo.stride, static_cast<uint8_t*>(dstPixels),
                 dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile), {}, {}};
+    tiler.smooth = smooth == JNI_TRUE;
     int result = 0;
     if (first < last) {
         int64_t started = now();
