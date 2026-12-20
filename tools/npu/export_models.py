@@ -546,6 +546,32 @@ def fuse_prelu(source: Path, target: Path) -> int:
         replaced[id(add)] = prelu
         removed.update({id(relu), id(sub), id(mul)})
     graph.operators = [replaced.get(id(op), op) for op in graph.operators if id(op) not in removed]
+
+    # Drop what's no longer used: operator codes (TFLite's calibrator only knows the ops in use, and won't read a
+    # model listing others) and tensors, renumbering everything that points at them
+    used_codes = sorted({op.opcodeIndex for op in graph.operators})
+    code_index = {old: new for new, old in enumerate(used_codes)}
+    model.operatorCodes = [model.operatorCodes[i] for i in used_codes]
+    for op in graph.operators:
+        op.opcodeIndex = code_index[op.opcodeIndex]
+    kept = {int(t) for op in graph.operators for t in list(op.inputs) + list(op.outputs) if int(t) >= 0}
+    kept |= {int(t) for t in graph.inputs} | {int(t) for t in graph.outputs}
+    tensor_index = {old: new for new, old in enumerate(sorted(kept))}
+    graph.tensors = [graph.tensors[i] for i in sorted(kept)]
+
+    def renumber(tensors):
+        return [tensor_index[int(t)] if int(t) >= 0 else -1 for t in tensors]
+
+    for op in graph.operators:
+        op.inputs = renumber(op.inputs)
+        op.outputs = renumber(op.outputs)
+        if op.intermediates is not None and len(op.intermediates):
+            op.intermediates = renumber(op.intermediates)
+    graph.inputs = renumber(graph.inputs)
+    graph.outputs = renumber(graph.outputs)
+    for signature in model.signatureDefs or []:
+        for mapping in list(signature.inputs or []) + list(signature.outputs or []):
+            mapping.tensorIndex = tensor_index[int(mapping.tensorIndex)]
     flatbuffer_utils.write_model(model, str(target))
     return len(replaced)
 
