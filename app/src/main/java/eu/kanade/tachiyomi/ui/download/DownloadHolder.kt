@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.download
 
 import android.view.View
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.presentation.theme.colorscheme.AndroidViewColorScheme.Companion.setColors
@@ -8,6 +9,8 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.databinding.DownloadItemBinding
 import eu.kanade.tachiyomi.util.view.popupMenu
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.kmk.KMR
 
 /**
  * Class used to hold the data of a download.
@@ -54,6 +57,9 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         }
         // KMK -->
         binding.downloadProgress.setColors(adapter.colorScheme)
+        // Garasu: the upscaling's bar in the accent's companion colour, so the two bars tell apart
+        binding.garasuUpscaleProgress.setColors(adapter.colorScheme)
+        binding.garasuUpscaleProgress.setIndicatorColor(adapter.colorScheme.tertiary)
         // KMK <--
     }
 
@@ -66,6 +72,13 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
             binding.downloadProgress.max = pages.size * 100
         }
         binding.downloadProgress.setProgressCompat(download.totalProgress, true)
+        // KMK -->
+        binding.garasuUpscaleProgress.isVisible = download.garasuUpscales
+        if (download.garasuUpscales) {
+            binding.garasuUpscaleProgress.max = pages.size
+            binding.garasuUpscaleProgress.setProgressCompat(download.garasuUpscaledPages.value, true)
+        }
+        // KMK <--
     }
 
     /**
@@ -73,7 +86,19 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
      */
     fun notifyDownloadedPages() {
         val pages = download.pages ?: return
-        binding.downloadProgressText.text = "${download.downloadedImages}/${pages.size}"
+        // KMK -->
+        // Garasu: pages arrived, and (while it upscales them) how many are upscaled
+        binding.downloadProgressText.text = if (download.garasuUpscales) {
+            view.context.stringResource(
+                KMR.strings.garasu_download_progress_upscaled,
+                download.garasuArrivedImages,
+                pages.size,
+                download.garasuUpscaledPages.value,
+            )
+        } else {
+            "${download.downloadedImages}/${pages.size}"
+        }
+        // KMK <--
     }
 
     override fun onItemReleased(position: Int) {

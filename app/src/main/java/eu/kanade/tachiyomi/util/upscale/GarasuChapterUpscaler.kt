@@ -8,9 +8,11 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.Downloader
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.CancellationException
@@ -26,11 +28,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.core.archive.ZipWriter
 import mihon.core.archive.archiveReader
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetFavorites
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -124,6 +129,9 @@ object GarasuChapterUpscaler {
     private const val TOTAL_FILE = "pages"
     private const val PREFS = "garasu_chapter_upscaler"
     private const val PREF_DONE = "done"
+
+    /** Downloaded chapters an older version upscaled (Anime4K, or before pages said where they were upscaled). */
+    private const val PREF_OLDER = "older"
     private const val PREF_UNSUPPORTED = "unsupported"
     private const val PREF_LARGE_PAGES = "large_pages"
     private const val BACKUP_SUFFIX = ".garasu" + Downloader.TMP_DIR_SUFFIX
@@ -180,10 +188,117 @@ object GarasuChapterUpscaler {
     private fun isFinished(chapterId: Long): Boolean =
         prefs().getStringSet(PREF_DONE, emptySet())!!.contains(chapterId.toString())
 
+    private fun finishedIds(): Set<Long> =
+        prefs().getStringSet(PREF_DONE, emptySet())!!.mapNotNullTo(HashSet()) { it.toLongOrNull() }
+
+    private val mutableUpscaledChapters by lazy { MutableStateFlow(finishedIds()) }
+
+    /**
+     * The chapters whose pages are upscaled (as they downloaded, or in the background), for the "Upscaled" badges.
+     * It can hold chapters deleted since: check that a chapter is downloaded too.
+     */
+    val upscaledChapters: StateFlow<Set<Long>> get() = mutableUpscaledChapters
+
+    private val mutableOlderUpscales by lazy {
+        MutableStateFlow<Set<Long>>(
+            prefs().getStringSet(PREF_OLDER, emptySet())!!.mapNotNullTo(HashSet()) { it.toLongOrNull() },
+        )
+    }
+
+    /**
+     * Downloaded chapters an older version upscaled: their markers don't say where pages were upscaled (Anime4K's
+     * time, or Real-ESRGAN's before r101). Their originals are gone, so redoing them means downloading them again
+     * ([redownloadOlder]). Worked out once a run of the app, when the background job starts.
+     */
+    val olderUpscales: StateFlow<Set<Long>> get() = mutableOlderUpscales
+
+    @Synchronized
+    private fun setOlder(ids: Set<Long>) {
+        prefs().edit().putStringSet(PREF_OLDER, ids.mapTo(HashSet()) { it.toString() }).apply()
+        mutableOlderUpscales.value = ids
+    }
+
+    private fun removeOlder(chapterId: Long) {
+        if (chapterId in mutableOlderUpscales.value) setOlder(mutableOlderUpscales.value - chapterId)
+    }
+
+    /** Whether [marker] is an older version's: no line saying where pages were upscaled, and pages upscaled. */
+    private fun isOlderMarker(marker: String): Boolean {
+        if (marker.lineSequence().any { line -> GarasuNpu.Accelerator.entries.any { line.startsWith(onLine(it)) } }) {
+            return false
+        }
+        val pages = marker.lineSequence().firstOrNull { it.startsWith(UPSCALED_PAGES) } ?: return true
+        return pages.removePrefix(UPSCALED_PAGES).isNotBlank()
+    }
+
+    private fun readMarker(file: UniFile): String? = try {
+        if (file.isFile) {
+            file.archiveReader(context).use { reader ->
+                if (reader.encrypted) null else reader.getInputStream(MARKER)?.use { it.bufferedReader().readText() }
+            }
+        } else {
+            file.findFile(MARKER)?.openInputStream()?.use { it.bufferedReader().readText() }
+        }
+    } catch (e: Exception) {
+        logcat(LogPriority.WARN, e) { "Garasu upscaler: couldn't read a chapter's marker" }
+        null
+    }
+
+    @Volatile
+    private var olderChecked = false
+
+    /** Once a run of the app: which downloaded, upscaled chapters an older version upscaled. */
+    private suspend fun checkOlder() {
+        if (olderChecked) return
+        olderChecked = true
+        val downloadManager = Injekt.get<DownloadManager>()
+        val getChapters = Injekt.get<GetChaptersByMangaId>()
+        val older = HashSet<Long>()
+        for (manga in Injekt.get<GetFavorites>().await()) {
+            if (downloadManager.getDownloadCount(manga) == 0) continue
+            for (chapter in getChapters.await(manga.id)) {
+                if (!isFinished(chapter.id)) continue
+                val file = findChapterFile(Item(manga, chapter)) ?: continue
+                val marker = readMarker(file) ?: continue
+                if (isOlderMarker(marker)) older.add(chapter.id)
+            }
+        }
+        setOlder(older)
+    }
+
+    /**
+     * Deletes the downloaded chapters an older version upscaled ([olderUpscales]) and downloads them again, so
+     * they're upscaled as they arrive, as now. How many were queued.
+     */
+    suspend fun redownloadOlder(): Int = withIOContext {
+        val downloadManager = Injekt.get<DownloadManager>()
+        val downloadCache = Injekt.get<DownloadCache>()
+        val getChapter = Injekt.get<GetChapter>()
+        val getManga = Injekt.get<GetManga>()
+        val sourceManager = Injekt.get<SourceManager>()
+        var queued = 0
+        for (id in mutableOlderUpscales.value) {
+            removeOlder(id)
+            val chapter = getChapter.await(id) ?: continue
+            val manga = getManga.await(chapter.mangaId) ?: continue
+            if (sourceManager.get(manga.source) !is HttpSource) continue
+            val file = findChapterFile(Item(manga, chapter)) ?: continue
+            if (!file.delete()) continue
+            downloadCache.removeChapters(listOf(chapter), manga)
+            markFinished(id, false)
+            workDir(id).deleteRecursively()
+            downloadManager.downloadChapters(manga, listOf(chapter))
+            queued++
+        }
+        queued
+    }
+
+    @Synchronized
     private fun markFinished(chapterId: Long, finished: Boolean) {
         val done = prefs().getStringSet(PREF_DONE, emptySet())!!.toMutableSet()
         if (finished) done.add(chapterId.toString()) else done.remove(chapterId.toString())
         prefs().edit().putStringSet(PREF_DONE, done).apply()
+        mutableUpscaledChapters.value = done.mapNotNullTo(HashSet()) { it.toLongOrNull() }
     }
 
     private fun workDir(chapterId: Long) = File(File(context.filesDir, WORK_DIR), chapterId.toString())
@@ -216,8 +331,17 @@ object GarasuChapterUpscaler {
         bump()
     }
 
+    /** A chapter finished downloading with its pages upscaled as they arrived. */
+    fun downloadedUpscaled(chapter: Chapter) {
+        removeOlder(chapter.id)
+        skipped.remove(chapter.id)
+        workDir(chapter.id).deleteRecursively()
+        markFinished(chapter.id, true)
+    }
+
     /** A chapter finished downloading (again): it's upscaled after the one being read. */
     fun enqueueDownloaded(manga: Manga, chapter: Chapter) {
+        removeOlder(chapter.id)
         markFinished(chapter.id, false)
         skipped.remove(chapter.id)
         workDir(chapter.id).deleteRecursively()
@@ -254,6 +378,7 @@ object GarasuChapterUpscaler {
                 prefs().edit().putBoolean(PREF_LARGE_PAGES, true).apply()
             }
             if (scanned == null) scanned = ArrayDeque(scanDownloaded())
+            checkOlder()
 
             while (currentCoroutineContext().isActive && isEnabled() && !isUnsupported()) {
                 finishWaiting()
@@ -396,8 +521,11 @@ object GarasuChapterUpscaler {
         }
         try {
             if (pages.names.isEmpty()) {
-                // Already upscaled (the CBZ has the marker)
+                // Already upscaled (the CBZ has the marker): by an older version, if it doesn't say where
                 markFinished(item.chapter.id, true)
+                if (readMarker(file)?.let(::isOlderMarker) == true) {
+                    setOlder(mutableOlderUpscales.value + item.chapter.id)
+                }
                 workDir(item.chapter.id).deleteRecursively()
                 return
             }

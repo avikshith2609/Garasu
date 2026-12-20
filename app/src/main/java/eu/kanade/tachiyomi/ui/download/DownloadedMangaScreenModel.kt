@@ -6,13 +6,17 @@ import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -21,8 +25,8 @@ import uy.kohesive.injekt.api.get
 
 // KMK -->
 /**
- * Garasu's "On device" downloads: every library entry with downloaded chapters, how many, and how
- * much room they take.
+ * Garasu's "On device" downloads: every library entry with downloaded chapters, how many, how much room they
+ * take, and how many of them are upscaled.
  */
 class DownloadedMangaScreenModel(
     private val getLibraryManga: GetLibraryManga = Injekt.get(),
@@ -30,6 +34,7 @@ class DownloadedMangaScreenModel(
     private val downloadCache: DownloadCache = Injekt.get(),
     private val downloadProvider: DownloadProvider = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
+    private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
 ) : StateScreenModel<DownloadedMangaScreenModel.State>(State()) {
 
     init {
@@ -47,11 +52,16 @@ class DownloadedMangaScreenModel(
                         .sortedBy { it.manga.title.lowercase() }
                         .toList()
                     mutableState.update { state ->
-                        // Keep sizes already known while they're worked out again
-                        val knownSizes = state.items.associate { it.manga.id to it.sizeBytes }
+                        // Keep sizes (and upscaled counts) already known while they're worked out again
+                        val known = state.items.associateBy { it.manga.id }
                         state.copy(
                             isLoading = false,
-                            items = items.map { it.copy(sizeBytes = knownSizes[it.manga.id]) }.toImmutableList(),
+                            items = items.map {
+                                it.copy(
+                                    sizeBytes = known[it.manga.id]?.sizeBytes,
+                                    upscaledCount = known[it.manga.id]?.upscaledCount ?: 0,
+                                )
+                            }.toImmutableList(),
                         )
                     }
 
@@ -67,6 +77,42 @@ class DownloadedMangaScreenModel(
                         }
                     }
                 }
+        }
+    }
+
+    init {
+        // How many of each title's downloaded chapters are upscaled, again whenever a chapter is upscaled
+        screenModelScope.launchIO {
+            combine(
+                state.map { current -> current.items.map { it.manga } }.distinctUntilChanged(),
+                GarasuChapterUpscaler.upscaledChapters,
+                GarasuChapterUpscaler.olderUpscales,
+                downloadCache.changes,
+            ) { mangas, upscaled, older, _ -> mangas to (upscaled - older) }
+                .collectLatest { (mangas, upscaled) ->
+                    val counts = mangas.associate { it.id to upscaledCount(it, upscaled) }
+                    mutableState.update { state ->
+                        state.copy(
+                            items = state.items
+                                .map { it.copy(upscaledCount = counts[it.manga.id] ?: it.upscaledCount) }
+                                .toImmutableList(),
+                        )
+                    }
+                }
+        }
+    }
+
+    private suspend fun upscaledCount(manga: Manga, upscaled: Set<Long>): Int {
+        if (upscaled.isEmpty()) return 0
+        return getChaptersByMangaId.await(manga.id).count { chapter ->
+            chapter.id in upscaled &&
+                downloadManager.isChapterDownloaded(
+                    chapter.name,
+                    chapter.scanlator,
+                    chapter.url,
+                    manga.ogTitle,
+                    manga.source,
+                )
         }
     }
 
@@ -101,6 +147,8 @@ class DownloadedMangaScreenModel(
         val manga: Manga,
         val chapterCount: Int,
         val sizeBytes: Long?,
+        /** Garasu: how many of the downloaded chapters are upscaled. */
+        val upscaledCount: Int = 0,
     )
 
     @Immutable

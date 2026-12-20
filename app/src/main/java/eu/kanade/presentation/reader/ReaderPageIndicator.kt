@@ -101,7 +101,8 @@ fun ReaderPageIndicator(
                         stringResource(KMR.strings.garasu_upscale_badge_upscaled_npu)
                     upscaled && upscaledOn == GarasuNpu.Accelerator.Gpu ->
                         stringResource(KMR.strings.garasu_upscale_badge_upscaled_gpu)
-                    upscaled -> stringResource(KMR.strings.garasu_upscale_badge_upscaled)
+                    // (pages say where they were upscaled since r101: one that doesn't is an older version's)
+                    upscaled -> stringResource(KMR.strings.garasu_upscale_badge_older)
                     upscaleProgress != null -> upscaleProgress
                     else -> stringResource(KMR.strings.garasu_upscale_badge_original)
                 }

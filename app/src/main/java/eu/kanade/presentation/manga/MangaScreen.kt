@@ -38,6 +38,7 @@ import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -103,6 +104,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -1234,6 +1236,18 @@ private fun LazyListScope.sharedChapterItems(
                     MissingChapterCountListItem(count = item.count)
                 }
                 is ChapterList.Item -> {
+                    // KMK -->
+                    // Garasu: "Upscaled" on downloaded chapters whose pages are, and how far one being upscaled
+                    // in the background has got
+                    val upscaledChapters by GarasuChapterUpscaler.upscaledChapters.collectAsState()
+                    val olderUpscales by GarasuChapterUpscaler.olderUpscales.collectAsState()
+                    val upscaleStatus by GarasuChapterUpscaler.status.collectAsState()
+                    // (an older version's upscale gets a quieter badge: it's redone by downloading it again)
+                    val older = item.isDownloaded && item.id in olderUpscales
+                    val upscaled = !older && item.isDownloaded && item.id in upscaledChapters
+                    val upscaling = !upscaled && !older && upscaleStatus.running &&
+                        upscaleStatus.chapterId == item.id && upscaleStatus.pages > 0
+                    // KMK <--
                     MangaChapterListItem(
                         title = if (manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
                             stringResource(
@@ -1302,6 +1316,19 @@ private fun LazyListScope.sharedChapterItems(
                         onChapterSwipe = {
                             onChapterSwipe(item, it)
                         },
+                        // KMK -->
+                        garasuUpscaleBadge = when {
+                            upscaled -> stringResource(KMR.strings.garasu_upscale_badge_upscaled)
+                            older -> stringResource(KMR.strings.garasu_upscale_badge_older)
+                            upscaling -> stringResource(
+                                KMR.strings.garasu_chapter_upscaling,
+                                upscaleStatus.page,
+                                upscaleStatus.pages,
+                            )
+                            else -> null
+                        },
+                        garasuUpscaleInProgress = upscaling || older,
+                        // KMK <--
                     )
                 }
             }

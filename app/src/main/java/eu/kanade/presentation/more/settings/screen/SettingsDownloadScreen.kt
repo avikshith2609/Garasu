@@ -1,11 +1,15 @@
 package eu.kanade.presentation.more.settings.screen
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -14,12 +18,16 @@ import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.i18n.pluralStringResource
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -103,6 +111,48 @@ object SettingsDownloadScreen : SearchableSettings {
         val gpuPossible = remember { GarasuPageUpscaler.canUseGpu(context) }
         val runsOn = remember(gpuFallback, status) { GarasuPageUpscaler.currentAccelerator(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
+        val olderUpscales by GarasuChapterUpscaler.olderUpscales.collectAsState()
+        val olderCount = pluralStringResource(
+            KMR.plurals.garasu_upscale_older_count,
+            count = olderUpscales.size,
+            olderUpscales.size,
+        )
+        val scope = rememberCoroutineScope()
+        var confirmRedownload by remember { mutableStateOf(false) }
+        if (confirmRedownload) {
+            AlertDialog(
+                onDismissRequest = { confirmRedownload = false },
+                title = { Text(text = stringResource(KMR.strings.garasu_upscale_older_confirm_title)) },
+                text = { Text(text = stringResource(KMR.strings.garasu_upscale_older_confirm, olderCount)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmRedownload = false
+                            scope.launch {
+                                val queued = GarasuChapterUpscaler.redownloadOlder()
+                                context.toast(
+                                    context.stringResource(
+                                        KMR.strings.garasu_upscale_older_queued,
+                                        context.pluralStringResource(
+                                            KMR.plurals.garasu_upscale_older_count,
+                                            queued,
+                                            queued,
+                                        ),
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        Text(text = stringResource(MR.strings.action_ok))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRedownload = false }) {
+                        Text(text = stringResource(MR.strings.action_cancel))
+                    }
+                },
+            )
+        }
 
         val paused = when (status.paused) {
             GarasuChapterUpscaler.Pause.Scrolling -> stringResource(KMR.strings.garasu_upscale_paused_scrolling)
@@ -167,6 +217,13 @@ object SettingsDownloadScreen : SearchableSettings {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(KMR.strings.garasu_upscale_status),
                     subtitle = statusText,
+                ),
+                // Chapters an older version upscaled: downloaded again, to be upscaled on the NPU as now
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.garasu_upscale_older),
+                    subtitle = stringResource(KMR.strings.garasu_upscale_older_summary, olderCount),
+                    enabled = olderUpscales.isNotEmpty() && available,
+                    onClick = { confirmRedownload = true },
                 ),
                 Preference.PreferenceItem.InfoPreference(stringResource(KMR.strings.garasu_upscale_info)),
             ),

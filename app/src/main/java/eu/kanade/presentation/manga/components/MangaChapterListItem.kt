@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.components.GarasuUpscaledBadge
 import eu.kanade.tachiyomi.data.download.model.Download
 import me.saket.swipe.SwipeableActionsBox
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -68,6 +69,11 @@ fun MangaChapterListItem(
     onDownloadClick: ((ChapterDownloadAction) -> Unit)?,
     onChapterSwipe: (LibraryPreferences.ChapterSwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    // KMK -->
+    /** Garasu: the badge after the title ("Upscaled", or how far its upscaling has got), if any. */
+    garasuUpscaleBadge: String? = null,
+    garasuUpscaleInProgress: Boolean = false,
+    // KMK <--
 ) {
     // KMK -->
     val swipeBackground = MaterialTheme.colorScheme.primaryContainer
@@ -146,7 +152,20 @@ fun MangaChapterListItem(
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { textHeight = it.size.height },
                         color = LocalContentColor.current.copy(alpha = if (read) DISABLED_ALPHA else 1f),
+                        // KMK -->
+                        // (a long title gives way to the badge)
+                        modifier = Modifier.weight(1f, fill = false),
+                        // KMK <--
                     )
+                    // KMK -->
+                    if (garasuUpscaleBadge != null) {
+                        GarasuUpscaledBadge(
+                            text = garasuUpscaleBadge,
+                            inProgress = garasuUpscaleInProgress,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                    // KMK <--
                 }
 
                 Row {

@@ -373,7 +373,10 @@ class AboutScreen : Screen() {
                 }
 
                 isPreviewBuildType -> {
-                    "Beta r${BuildConfig.COMMIT_COUNT}".let {
+                    // KMK -->
+                    // Garasu: its release number (as on its releases and in What's new); the commit count locally
+                    "Beta r${BuildConfig.GARASU_RELEASE.ifEmpty { BuildConfig.COMMIT_COUNT }}".let {
+                        // KMK <--
                         if (withBuildDate) {
                             "$it (${BuildConfig.COMMIT_SHA}, ${getFormattedBuildTime()})"
                         } else {

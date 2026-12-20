@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.updater
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.app.NotificationCompat
@@ -226,8 +227,19 @@ internal class AppUpdateNotifier(private val context: Context) {
     /** Call when apk download is finished. */
     fun onInstallFinished() {
         with(notificationBuilder) {
-            setContentTitle(context.stringResource(KMR.strings.update_completed))
-            setContentText(context.stringResource(MR.strings.updated_version, BuildConfig.VERSION_NAME))
+            // KMK -->
+            // Garasu: "Garasu updated" and its release number (not Komikku's version), with no picture beside it
+            // (the app's own icon is already there); opening it shows What's new
+            setContentTitle(context.stringResource(KMR.strings.garasu_update_completed))
+            setContentText(
+                if (BuildConfig.GARASU_RELEASE.isNotEmpty()) {
+                    context.stringResource(KMR.strings.garasu_update_completed_release, BuildConfig.GARASU_RELEASE)
+                } else {
+                    context.stringResource(KMR.strings.garasu_update_completed_text)
+                },
+            )
+            setLargeIcon(null as Bitmap?)
+            // KMK <--
             setSmallIcon(R.drawable.ic_komikku)
             setAutoCancel(true)
             setOngoing(false)
@@ -240,12 +252,13 @@ internal class AppUpdateNotifier(private val context: Context) {
             )
             setContentIntent(pendingIntent)
             clearActions()
+            // KMK -->
             addAction(
                 R.drawable.ic_launch,
-                context.stringResource(KMR.strings.open),
+                context.stringResource(KMR.strings.garasu_whats_new_action),
                 pendingIntent,
             )
-            addReleasePageAction()
+            // KMK <--
             show(Notifications.ID_APP_INSTALLED)
         }
     }

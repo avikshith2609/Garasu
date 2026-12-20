@@ -64,6 +64,7 @@ import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.DropdownMenu
+import eu.kanade.presentation.components.GarasuUpscaledBadge
 import eu.kanade.presentation.components.NestedMenuItem
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.theme.colorscheme.AndroidViewColorScheme
@@ -444,13 +445,35 @@ data object DownloadsTab : Tab {
                             count = item.chapterCount,
                             item.chapterCount,
                         )
-                        Text(
-                            text = item.sizeBytes
-                                ?.let { "$chapters · ${Formatter.formatShortFileSize(context, it)}" }
-                                ?: chapters,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = item.sizeBytes
+                                    ?.let { "$chapters · ${Formatter.formatShortFileSize(context, it)}" }
+                                    ?: chapters,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            // Garasu: whether its chapters are upscaled (all of them, or how many)
+                            if (item.upscaledCount > 0) {
+                                GarasuUpscaledBadge(
+                                    text = if (item.upscaledCount >= item.chapterCount) {
+                                        stringResource(KMR.strings.garasu_upscale_badge_upscaled)
+                                    } else {
+                                        stringResource(
+                                            KMR.strings.garasu_downloads_upscaled_some,
+                                            item.upscaledCount,
+                                            item.chapterCount,
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
                     IconButton(onClick = { onClickDelete(item.manga) }) {
                         Icon(

@@ -66,6 +66,7 @@ import eu.kanade.presentation.components.IndexingBannerBackgroundColor
 import eu.kanade.presentation.components.RestoringBannerBackgroundColor
 import eu.kanade.presentation.components.SyncingBannerBackgroundColor
 import eu.kanade.presentation.components.UpdatingBannerBackgroundColor
+import eu.kanade.presentation.more.GarasuWhatsNewSheet
 import eu.kanade.presentation.more.settings.screen.ConfigureExhDialog
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen.Companion.getReleaseNotes
 import eu.kanade.presentation.more.settings.screen.about.WhatsNewDialog
@@ -126,6 +127,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -274,8 +276,16 @@ class MainActivity : BaseActivity() {
             val previewCurrentVersion = BuildConfig.COMMIT_COUNT.toInt()
             var isCheckingWhatsNew by remember { mutableStateOf(false) }
 
-            // Garasu: no "Updated to …" dialog after an update; the release notes are on the Releases page
+            // Garasu: no "Updated to …" dialog after an update; Garasu's What's new shows the release notes
             var showChangelog by rememberSaveable { mutableStateOf(false) }
+            // Garasu: What's new, with the release notes not shown before (none on a new install)
+            val lastVersionAtStart = remember { previewLastVersion.get() }
+            var garasuWhatsNew by remember { mutableStateOf<List<GarasuWhatsNew.Note>>(emptyList()) }
+            LaunchedEffect(Unit) {
+                garasuWhatsNew = withIOContext {
+                    GarasuWhatsNew.unseen(this@MainActivity, firstLaunch = lastVersionAtStart == 0)
+                }
+            }
             previewLastVersion.set(previewCurrentVersion)
             // KMK <--
 
@@ -427,6 +437,19 @@ class MainActivity : BaseActivity() {
                 }
             }
             // SY <--
+
+            // KMK -->
+            if (garasuWhatsNew.isNotEmpty()) {
+                GarasuWhatsNewSheet(
+                    notes = garasuWhatsNew,
+                    release = BuildConfig.GARASU_RELEASE,
+                    onDismissRequest = {
+                        GarasuWhatsNew.markSeen(garasuWhatsNew)
+                        garasuWhatsNew = emptyList()
+                    },
+                )
+            }
+            // KMK <--
 
             if (showChangelog) {
                 // KMK -->

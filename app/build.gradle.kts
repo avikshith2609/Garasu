@@ -2,6 +2,7 @@ import mihon.gradle.Config
 import mihon.gradle.getBuildTime
 import mihon.gradle.getLatestCommitCount
 import mihon.gradle.getLatestCommitSha
+import mihon.gradle.tasks.GarasuReleaseNotesTask
 import mihon.gradle.tasks.ReplaceShortcutsPlaceholderTask
 
 plugins {
@@ -41,6 +42,14 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = false)}\"")
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
+        // KMK -->
+        // Garasu: the release number (the CI's run number, as in the release "garasu-r<number>"); empty locally
+        buildConfigField(
+            "String",
+            "GARASU_RELEASE",
+            "\"${providers.environmentVariable("GITHUB_RUN_NUMBER").getOrElse("")}\"",
+        )
+        // KMK <--
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -352,6 +361,14 @@ androidComponents {
             shortcutsFile.set(projectDir.resolve("src/main/shortcuts.xml"))
         }
         resSource.addGeneratedSourceDirectory(replaceShortcutsPlaceholderTask) { it.outputDir }
+
+        // KMK -->
+        // Garasu: the release notes go into the app, for the What's new it shows after an update
+        val releaseNotesTask = tasks.register<GarasuReleaseNotesTask>("garasu${variantName}ReleaseNotes") {
+            notesFile.set(rootProject.file("RELEASE_NOTES.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(releaseNotesTask) { it.outputDir }
+        // KMK <--
     }
 
     onVariants(selector().withFlavor("default" to "standard")) {

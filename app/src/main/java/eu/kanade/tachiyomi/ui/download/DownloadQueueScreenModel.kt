@@ -233,11 +233,18 @@ class DownloadQueueScreenModel(
             }
 
             val progressFlows = download.pages!!.map(Page::progressFlow)
+            // KMK -->
+            // Garasu: the upscaling's count too (its bar and the "upscaled" count)
             combine(progressFlows, Array<Int>::sum)
+                .combine(download.garasuUpscaledPages) { progress, upscaled -> progress to upscaled }
+                // KMK <--
                 .distinctUntilChanged()
                 .debounce(50)
                 .collectLatest {
                     onUpdateProgress(download)
+                    // KMK -->
+                    onUpdateDownloadedPages(download)
+                    // KMK <--
                 }
         }
 

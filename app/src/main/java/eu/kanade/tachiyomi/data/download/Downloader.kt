@@ -400,6 +400,12 @@ class Downloader(
                 ?.filter { it.extension == "tmp" }
                 ?.forEach { it.delete() }
 
+            // KMK -->
+            // Garasu: whether its pages are upscaled as they arrive (the queue shows a second bar for it)
+            download.garasuUpscales = GarasuPageUpscaler.canUpscale(context)
+            download.garasuUpscaledPages.value = 0
+            // KMK <--
+
             download.status = Download.State.DOWNLOADING
 
             // Start downloading images, consider we can have downloaded images already
@@ -457,8 +463,12 @@ class Downloader(
             download.status = Download.State.DOWNLOADED
 
             // KMK -->
-            // Garasu: a chapter that couldn't be upscaled as it downloaded is done later, while charging
-            if (!garasuUpscaled) GarasuChapterUpscaler.enqueueDownloaded(download.manga, download.chapter)
+            // Garasu: a chapter that couldn't be upscaled as it downloaded is done later, in the background
+            if (garasuUpscaled) {
+                GarasuChapterUpscaler.downloadedUpscaled(download.chapter)
+            } else {
+                GarasuChapterUpscaler.enqueueDownloaded(download.manga, download.chapter)
+            }
             // KMK <--
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -507,10 +517,13 @@ class Downloader(
             splitTallImageIfNeeded(page, tmpDir)
 
             // KMK -->
-            // Garasu: a page that just arrived is upscaled right away, while the next ones download
+            // Garasu: a page that just arrived is upscaled right away, while the next ones download. It counts as
+            // downloaded first: the upscaling has its own bar.
             if (imageFile == null) {
+                page.progress = 100
                 GarasuPageUpscaler.upscaleDownloadedPage(context, download.chapter.id, tmpDir, filename)
             }
+            if (download.garasuUpscales) download.garasuUpscaledPages.update { it + 1 }
             // KMK <--
 
             page.uri = file.uri

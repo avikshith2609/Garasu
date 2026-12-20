@@ -8,4 +8,8 @@
         <item quantity="one">Updating %d title</item>
         <item quantity="other">Updating %d titles</item>
     </plurals>
+    <plurals name="garasu_upscale_older_count">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
 </resources>

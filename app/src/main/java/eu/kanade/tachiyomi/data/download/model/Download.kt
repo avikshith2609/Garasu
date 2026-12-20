@@ -31,6 +31,20 @@ data class Download(
     val downloadedImages: Int
         get() = pages?.count { it.status == Page.State.Ready } ?: 0
 
+    // KMK -->
+    /** Garasu: pages whose image has arrived, upscaled yet or not. */
+    val garasuArrivedImages: Int
+        get() = pages?.count { it.status == Page.State.Ready || it.progress >= 100 } ?: 0
+
+    /** Garasu: whether its pages are upscaled as they download (set when it starts). */
+    @Transient
+    var garasuUpscales: Boolean = false
+
+    /** Garasu: how many of its pages have been through the upscaler (upscaled, or kept when they can't be). */
+    @Transient
+    val garasuUpscaledPages = MutableStateFlow(0)
+    // KMK <--
+
     @Transient
     private val _statusFlow = MutableStateFlow(State.NOT_DOWNLOADED)
 
