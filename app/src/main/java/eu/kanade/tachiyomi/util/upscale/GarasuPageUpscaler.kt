@@ -311,7 +311,7 @@ object GarasuPageUpscaler {
             .filter { it.isFile && ImageUtil.isImage(it.name) }
             .mapNotNull { it.name }
             .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-        val upscaled = images.withIndex().filter { it.value in names }
+        val upscaled = images.withIndex().filter { names.containsKey(it.value) }
         val marker = GarasuChapterUpscaler.markerText(
             upscaled.map { it.index },
             upscaled.associate { it.index to names.getValue(it.value) },
