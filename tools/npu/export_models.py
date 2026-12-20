@@ -11,13 +11,16 @@ Each model takes a 256x256 tile, FP32 NHWC RGB from 0 to 1, and returns it at tw
   depth-to-space and the input upscaled by bilinear filtering). Checked on the CPU against a NumPy reading of
   the same passes with the shader's own sampling (clamped edges).
 
-Ops are kept to what MediaTek's NPU takes through LiteRT (its op table): CONV_2D, DEPTHWISE_CONV_2D,
-TRANSPOSE_CONV, CONCATENATION, RELU, ADD, SUB, MUL. There's no DEPTH_TO_SPACE or NEG there, so pixel shuffles
-are transposed convolutions that only pick channels (kernel = stride), PReLU is relu(x) + a * (x - relu(x)) and
-max(-x, 0) is relu(x) - x. Upscaling by nearest neighbour or bilinear filtering and the bicubic halving are
-fixed-weight convolutions.
+Ops are kept to what MediaTek's NPU compiles (LiteRT's op table, then what NeuroPilot's compiler took on an
+MT6991): CONV_2D, CONCATENATION, RELU, ADD, SUB, MUL, RESHAPE, TRANSPOSE. It has no DEPTH_TO_SPACE or NEG, and
+rejected TRANSPOSE_CONV and a DEPTHWISE_CONV_2D, so:
+- pixel shuffles are a reshape, a transpose and a reshape, and the image upscaled by nearest neighbour or
+  bilinear filtering (added to the shuffled pixels) is folded into the convolution just before the shuffle;
+- PReLU is relu(x) + a * (x - relu(x)) and max(-x, 0) is relu(x) - x;
+- the bicubic halving is an ordinary convolution with fixed weights.
 
-Weights are stored as FP16. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
+Weights are stored as FP32 constants: FP16 weights come with DEQUANTIZE ops, and the compiler wants constant
+weights and biases. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
 
 Usage: export_models.py --ncnn-model <dir>/realesr-animevideov3-x2 --anime4k <dir> --output <dir>
 """
@@ -34,8 +37,7 @@ TILE = 256
 SCALE = 2
 
 # What MediaTek's NPU takes, of the ops these models could use (LiteRT's op table)
-NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "DEPTHWISE_CONV_2D", "DEQUANTIZE", "MUL", "RELU", "SUB",
-           "TRANSPOSE_CONV", "PRELU", "RESHAPE", "PAD"}
+NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "MUL", "RELU", "SUB", "RESHAPE", "TRANSPOSE", "PRELU", "PAD"}
 
 
 # ------------------------------------------------------------------------------------------- Real-ESRGAN
@@ -106,27 +108,22 @@ def read_ncnn(param_path: Path, bin_path: Path):
     return layers
 
 
-def shuffle_filters(r: int, channels: int, extra: list[tuple[int, int]] = ()) -> np.ndarray:
-    """A transposed convolution (kernel = stride = r) doing depth-to-space on r*r*channels channels in
-    TensorFlow's order ((i * r + j) * channels + c), plus [extra] (input channel, output channel) pairs copied to
-    every one of the r x r places (nearest neighbour). Filters are [r, r, out, in]."""
-    inputs = r * r * channels + len(extra)
-    filters = np.zeros((r, r, channels, inputs), np.float32)
-    for i in range(r):
-        for j in range(r):
-            for c in range(channels):
-                filters[i, j, c, (i * r + j) * channels + c] = 1.0
-            for source, target in extra:
-                filters[i, j, target, source] = 1.0
-    return filters
-
-
-def transpose_conv(x, filters: np.ndarray, r: int):
+def depth_to_space(x, r: int):
+    """Depth-to-space (TensorFlow's channel order, (i * r + j) * channels + c) as reshape, transpose, reshape."""
     import tensorflow as tf
 
-    _, height, width, _ = x.shape
-    shape = [1, height * r, width * r, filters.shape[2]]
-    return tf.nn.conv2d_transpose(x, tf.constant(filters), shape, strides=r, padding="VALID")
+    _, height, width, depth = x.shape
+    channels = depth // (r * r)
+    x = tf.reshape(x, [height, width, r, r * channels])
+    x = tf.transpose(x, [0, 2, 1, 3])
+    return tf.reshape(x, [1, height * r, width * r, channels])
+
+
+def depth_to_space_numpy(x: np.ndarray, r: int) -> np.ndarray:
+    height, width, depth = x.shape
+    channels = depth // (r * r)
+    x = x.reshape(height, width, r, r * channels).transpose(0, 2, 1, 3)
+    return x.reshape(height * r, width * r, channels)
 
 
 def esrgan_module(layers):
@@ -139,23 +136,30 @@ def esrgan_module(layers):
     last = max(i for i, layer in enumerate(layers) if layer[0] == "conv")
     weight, bias = layers[last][1], layers[last][2]
     order = [c * 16 + i * 4 + j for i in range(4) for j in range(4) for c in range(3)]
+    weight, bias = weight[order], bias[order]
+    # The input upscaled x4 by nearest neighbour is the input added to each of the 16 sub-pixels, so the last
+    # convolution also reads the input (3 more channels, centre tap only)
+    image_weight = np.zeros((48, 3, 3, 3), np.float32)
+    for place in range(16):
+        for c in range(3):
+            image_weight[place * 3 + c, c, 1, 1] = 1.0
     layers = list(layers)
-    layers[last] = ("conv", weight[order], bias[order])
+    layers[last] = ("conv", np.concatenate([weight, image_weight], axis=1), bias)
 
-    # Pixel shuffle x4 of the 48 channels plus the input copied to its 16 places (nearest x4), in one
-    # transposed convolution over [features, image]
-    shuffle = shuffle_filters(4, 3, [(48 + c, c) for c in range(3)])
-    # ncnn's bicubic (A = -0.75) at a scale of 0.5 reads 4 pixels at distances 1.5, 0.5, 0.5, 1.5
+    # ncnn's bicubic (A = -0.75) at a scale of 0.5 reads 4 pixels at distances 1.5, 0.5, 0.5, 1.5 (each colour
+    # on its own, as an ordinary convolution)
     taps = np.array([-0.09375, 0.59375, 0.59375, -0.09375], np.float32)
-    halve = np.zeros((4, 4, 3, 1), np.float32)
+    halve = np.zeros((4, 4, 3, 3), np.float32)
     for c in range(3):
-        halve[:, :, c, 0] = np.outer(taps, taps)
+        halve[:, :, c, c] = np.outer(taps, taps)
 
     class Module(tf.Module):
         @tf.function(input_signature=[tf.TensorSpec([1, TILE, TILE, 3], tf.float32)])
         def upscale(self, image):
             x = image
-            for layer in layers:
+            for index, layer in enumerate(layers):
+                if index == last:
+                    x = tf.concat([x, image], axis=3)
                 if layer[0] == "conv":
                     w = const(layer[1].transpose(2, 3, 1, 0))
                     x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
@@ -163,9 +167,9 @@ def esrgan_module(layers):
                     # PReLU without NEG: relu(x) + a * (x - relu(x))
                     positive = tf.nn.relu(x)
                     x = positive + const(layer[1]) * (x - positive)
-            x = transpose_conv(tf.concat([x, image], axis=3), shuffle, 4)
+            x = depth_to_space(x, 4)
             # SAME pads 1 on each side here (zeros; the tile's border is thrown away)
-            x = tf.nn.depthwise_conv2d(x, const(halve), [1, 2, 2, 1], "SAME")
+            x = tf.nn.bias_add(tf.nn.conv2d(x, const(halve), 2, "SAME"), const(np.zeros(3)))
             return {"output": x}
 
     return Module()
@@ -337,11 +341,12 @@ def anime4k_module(passes):
             textures = {"MAIN": image}
             for shader_pass in passes:
                 if "depth_to_space" in shader_pass:
-                    # One transposed convolution: each colour's 4 sub-pixels from its texture, plus the 4 phases of
-                    # the input's bilinear 2x
-                    phases = tf.nn.conv2d(image, const(bilinear_up2_kernel()), 1, "SAME")
-                    sources = [textures[name] for name in shader_pass["depth_to_space"]] + [phases]
-                    return {"output": transpose_conv(tf.concat(sources, axis=3), final_filters(), 2)}
+                    # One convolution gives the 12 sub-pixel channels: each colour's 4 from its texture plus the 4
+                    # phases of the input's bilinear 2x; then depth-to-space
+                    sources = [textures[name] for name in shader_pass["depth_to_space"]] + [image]
+                    x = tf.nn.conv2d(tf.concat(sources, axis=3), const(final_kernel()), 1, "SAME")
+                    x = tf.nn.bias_add(x, const(np.zeros(12)))
+                    return {"output": depth_to_space(x, 2)}
                 kernel, bias, gos = conv_weights(shader_pass)
                 features = []
                 for go in gos:
@@ -360,17 +365,17 @@ def anime4k_module(passes):
     return Module()
 
 
-def final_filters() -> np.ndarray:
-    """Anime4K's last step as a transposed convolution (kernel = stride = 2) over [texture 0, 1, 2, phases]: colour
-    k's sub-pixel (i, j) is channel i * 2 + j of texture k (the shader's [i0.y * 2 + i0.x]), plus the bilinear
-    phase (i * 2 + j) * 3 + k. Filters are [2, 2, 3, 24]."""
-    filters = np.zeros((2, 2, 3, 24), np.float32)
+def final_kernel() -> np.ndarray:
+    """Anime4K's last step before depth-to-space, as a 3x3 convolution over [texture 0, 1, 2, image] (15
+    channels) giving 12 in TensorFlow's order: channel (i * 2 + j) * 3 + k is colour k's sub-pixel (i, j), channel
+    i * 2 + j of texture k (the shader's [i0.y * 2 + i0.x]), plus that phase of the image's bilinear 2x."""
+    kernel = np.zeros((3, 3, 15, 12), np.float32)
     for i in range(2):
         for j in range(2):
             for k in range(3):
-                filters[i, j, k, 4 * k + i * 2 + j] = 1.0
-                filters[i, j, k, 12 + (i * 2 + j) * 3 + k] = 1.0
-    return filters
+                kernel[1, 1, 4 * k + i * 2 + j, (i * 2 + j) * 3 + k] = 1.0
+    kernel[:, :, 12:, :] = bilinear_up2_kernel()
+    return kernel
 
 
 def conv_weights(shader_pass):
@@ -448,8 +453,6 @@ def convert(module, target: Path) -> None:
     converter = tf.lite.TFLiteConverter.from_concrete_functions(
         [module.upscale.get_concrete_function()], module,
     )
-    converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    converter.target_spec.supported_types = [tf.float16]
     target.write_bytes(converter.convert())
 
 

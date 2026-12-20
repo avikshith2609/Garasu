@@ -1,8 +1,9 @@
 ### What's new
 
-- **NPU test, second try:** both NPU models failed to compile ("Compiling for the NPU failed (504)") because
-  they used two steps MediaTek's NPU doesn't have (a sign flip and a pixel shuffle). They're rebuilt from steps
-  it does have and give the same pictures. Run the NPU options in the Upscale test again.
+- **NPU test, third try:** the NPU now takes every step of both models but two: the pixel shuffle (as a
+  transposed convolution) and Real-ESRGAN's final shrink. Those are rebuilt from plain reshapes and ordinary
+  convolutions, and the weights are stored at full precision so the NPU sees them as fixed. Same pictures as
+  before; run the NPU options in the Upscale test again.
 - **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU** (what
   the app uses now), **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
   NPU (no fallback); if it can't run a model, the test says why. The first NPU run compiles the model for this
