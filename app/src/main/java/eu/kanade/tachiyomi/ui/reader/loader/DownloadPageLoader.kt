@@ -78,11 +78,27 @@ internal class DownloadPageLoader(
             val upscaled = GarasuChapterUpscaler.upscaledPages(marker, size)
             val on = GarasuChapterUpscaler.upscaledOn(marker)
             val bits = GarasuChapterUpscaler.upscaledBits(marker)
-            forEach {
-                it.garasuAtSource = true
-                it.garasuUpscaledOn.value = on[it.index]
-                it.garasuUpscaledBits.value = bits[it.index]
-                it.garasuUpscaled.value = it.index in upscaled
+            val kept = GarasuChapterUpscaler.keptPages(marker)
+            val chapterId = chapter.chapter.id
+            forEach { page ->
+                page.garasuAtSource = true
+                page.garasuUpscaledOn.value = on[page.index]
+                page.garasuUpscaledBits.value = bits[page.index]
+                page.garasuUpscaled.value = page.index in upscaled
+                page.garasuKept.value = kept[page.index]
+                // A page its marker doesn't account for yet (its download couldn't upscale it) is upscaled in the
+                // background: shown upscaled once that's ready
+                if (page.index in upscaled || page.index in kept || chapterId == null) return@forEach
+                val original = page.stream ?: return@forEach
+                page.stream = {
+                    val ready = GarasuChapterUpscaler.readyPage(chapterId, page.index)
+                    if (ready != null) {
+                        page.garasuUpscaledOn.value = GarasuPageUpscaler.acceleratorOf(ready)
+                        page.garasuUpscaledBits.value = GarasuPageUpscaler.bitsOf(ready)
+                        page.garasuUpscaled.value = true
+                    }
+                    ready?.inputStream() ?: original()
+                }
             }
             return this
         }

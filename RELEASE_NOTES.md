@@ -1,5 +1,9 @@
 ### What's new
 
+- **Chapters upscaled all the way:** a page a download couldn't upscale (the NPU failed on it, or the app restarted
+  mid-download) is now done in the background afterwards, and the chapter only counts as upscaled once every page
+  is. Chapters downloaded before with such pages are found and finished too. A page that can't be upscaled at all
+  says why in the reader's badge (animated, too large, or couldn't be read).
 - **The page you're reading comes first:** a page on screen waiting to be upscaled takes the NPU from downloads and
   background work between tiles (within about half a second), instead of waiting for their whole page; the pages
   ahead come next. Each page's picture is also written after the NPU is handed on.

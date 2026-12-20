@@ -41,6 +41,9 @@ open class ReaderPage(
     /** Garasu: the chapter's file already says how this page was upscaled (the reader leaves it as it is). */
     var garasuAtSource: Boolean = false
 
+    /** Garasu: why this page is kept as it is for good (a [GarasuPageUpscaler.Kept] tag), if it is. */
+    val garasuKept = MutableStateFlow<String?>(null)
+
     /** Garasu: bumped when a better upscale of this page is ready (its 16-bit version, after the quick one). */
     val garasuUpgrade = MutableStateFlow(0)
     // KMK <--

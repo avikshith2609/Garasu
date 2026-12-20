@@ -55,6 +55,24 @@ object GarasuPageUpscaler {
         Broken,
     }
 
+    /**
+     * Why a page stays as it is. [lasting]: it would every time (the page is animated, too large or too small, or
+     * can't be read), so it's noted as kept and not tried again; the others are tried again later.
+     */
+    enum class Kept(val tag: String, val lasting: Boolean) {
+        Animated("animated", true),
+        Size("size", true),
+        Unreadable("unreadable", true),
+        Off("off", false),
+        Memory("memory", false),
+        Failed("failed", false),
+        ;
+
+        companion object {
+            fun of(tag: String?): Kept? = entries.firstOrNull { it.tag == tag }
+        }
+    }
+
     private const val QUALITY = 92
 
     /** No image file can be wider or taller than this (JPEG's limit). */
@@ -102,8 +120,56 @@ object GarasuPageUpscaler {
 
     private fun bitsOf(model: GarasuNpu.Model) = if (model.bits > 0) model.bits else 32
 
-    /** Downloaded files that were upscaled (and how), by chapter id, until the chapter is archived. */
-    private val downloaded = ConcurrentHashMap<Long, ConcurrentHashMap<String, How>>()
+    /**
+     * What happened to a downloading chapter's pages, by chapter id, until it's archived: the files upscaled (and how)
+     * and the ones kept for good (and why). Also written to [PROGRESS] in its folder, so a download that goes on
+     * after the app restarted still knows.
+     */
+    private class Progress {
+        val upscaled = ConcurrentHashMap<String, How>()
+        val kept = ConcurrentHashMap<String, Kept>()
+    }
+
+    private val downloads = ConcurrentHashMap<Long, Progress>()
+
+    /** A downloading chapter's [Progress], in its folder until it's archived. */
+    private const val PROGRESS = "garasu-upscaling.txt"
+
+    private fun progressOf(chapterId: Long, dir: UniFile): Progress = downloads.getOrPut(chapterId) {
+        Progress().also { progress ->
+            val text = try {
+                dir.findFile(PROGRESS)?.openInputStream()?.use { it.readBytes().decodeToString() }
+            } catch (e: Exception) {
+                null
+            }
+            text?.lineSequence()?.forEach { line ->
+                val parts = line.split('\t')
+                when (parts.firstOrNull()) {
+                    "u" -> {
+                        val on = GarasuNpu.Accelerator.entries.firstOrNull { it.tag == parts.getOrNull(2) }
+                        val bits = parts.getOrNull(3)?.toIntOrNull()
+                        if (parts.size >= 4 && on != null && bits != null) progress.upscaled[parts[1]] = How(on, bits)
+                    }
+                    "k" -> Kept.of(parts.getOrNull(2))?.let { if (parts.size >= 3) progress.kept[parts[1]] = it }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun saveProgress(progress: Progress, dir: UniFile) {
+        val text = buildString {
+            progress.upscaled.forEach { (name, how) -> append("u\t$name\t${how.on.tag}\t${how.bits}\n") }
+            progress.kept.forEach { (name, reason) -> append("k\t$name\t${reason.tag}\n") }
+        }
+        try {
+            // (made again rather than overwritten: not every storage provider shortens a file it writes over)
+            dir.findFile(PROGRESS)?.delete()
+            dir.createFile(PROGRESS)?.openOutputStream()?.use { it.write(text.toByteArray()) }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Garasu: couldn't note a download's upscaling" }
+        }
+    }
 
     /** Where pages would be upscaled now (the NPU, or the GPU as the fallback), or null if nowhere. */
     fun currentAccelerator(context: Context): GarasuNpu.Accelerator? = engine(context)?.second
@@ -235,14 +301,20 @@ object GarasuPageUpscaler {
         beforeBand: suspend () -> Unit = {},
         onUpscaled: (How) -> Unit = {},
         quick: Boolean = false,
+        onKept: (Kept) -> Unit = {},
         open: () -> OutputStream,
     ): Result {
-        if (!canUpscale(context)) return Result.Kept
-        if (ImageUtil.isAnimatedAndSupported(Buffer().write(bytes))) return Result.Kept
+        val kept = { reason: Kept ->
+            onKept(reason)
+            Result.Kept
+        }
+        if (!canUpscale(context)) return kept(Kept.Off)
+        if (ImageUtil.isAnimatedAndSupported(Buffer().write(bytes))) return kept(Kept.Animated)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth < 16 || bounds.outHeight < 16) return Result.Kept
-        if (bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE) return Result.Kept
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return kept(Kept.Unreadable)
+        if (bounds.outWidth < 16 || bounds.outHeight < 16) return kept(Kept.Size)
+        if (bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE) return kept(Kept.Size)
 
         acquire(priority)
         var held = true
@@ -255,6 +327,7 @@ object GarasuPageUpscaler {
                 onUpscaled = onUpscaled,
                 quick = quick,
                 open = open,
+                kept = kept,
                 // Between tiles: a job above this one is waiting, so it goes first (true: the NPU was given up and
                 // taken back, and this job's model has to be made the current one again)
                 giveWay = {
@@ -278,7 +351,7 @@ object GarasuPageUpscaler {
             )
         } catch (e: OutOfMemoryError) {
             logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
-            return Result.Kept
+            return kept(Kept.Memory)
         } finally {
             if (held) gate.unlock()
         }
@@ -294,8 +367,9 @@ object GarasuPageUpscaler {
         open: () -> OutputStream,
         giveWay: suspend () -> Boolean,
         release: () -> Unit,
+        kept: (Kept) -> Result,
     ): Result {
-        val (model, usual) = engine(context) ?: return Result.Kept
+        val (model, usual) = engine(context) ?: return kept(Kept.Off)
         // A page wanted at once: the quick engine, if it loads (otherwise the usual one)
         val fast = if (quick) {
             quickEngine(context)?.takeIf { (fastModel, on) -> GarasuNpu.prepare(context, fastModel, on) == null }
@@ -320,7 +394,7 @@ object GarasuPageUpscaler {
             return Result.Broken
         }
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return Result.Kept
+        val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return kept(Kept.Unreadable)
         try {
             val upscaled = GarasuNpu.upscale2x(page) {
                 // Work that was stopped (the reader wants another page at once) gives the NPU up between tiles
@@ -332,7 +406,7 @@ object GarasuPageUpscaler {
                 beforeBand()
                 // Leave the device to the reader for a moment while it scrolls
                 if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) delay(12)
-            } ?: return Result.Kept
+            } ?: return kept(Kept.Failed)
             release()
             try {
                 if (checked < CHECKS) {
@@ -345,7 +419,7 @@ object GarasuPageUpscaler {
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
                 if (written) onUpscaled(How(accelerator, bitsOf(used)))
-                return if (written) Result.Upscaled else Result.Kept
+                return if (written) Result.Upscaled else kept(Kept.Failed)
             } finally {
                 upscaled.recycle()
             }
@@ -360,6 +434,7 @@ object GarasuPageUpscaler {
      */
     suspend fun upscaleDownloadedPage(context: Context, chapterId: Long, dir: UniFile, name: String) {
         if (!canUpscale(context)) return
+        val progress = progressOf(chapterId, dir)
         val files = dir.listFiles().orEmpty().filter { file ->
             val fileName = file.name ?: return@filter false
             file.isFile && !fileName.endsWith(".tmp") &&
@@ -376,9 +451,10 @@ object GarasuPageUpscaler {
             val temp = dir.createFile(tempName) ?: continue
             val bytes = file.openInputStream().use { it.readBytes() }
             var how: How? = null
+            var why: Kept? = null
             // (a page the upscaler fails on keeps its original: the download goes on)
             val result = try {
-                upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }) {
+                upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }, onKept = { why = it }) {
                     temp.openOutputStream()
                 }
             } catch (e: CancellationException) {
@@ -391,6 +467,11 @@ object GarasuPageUpscaler {
             if (result != Result.Upscaled) {
                 temp.delete()
                 if (result == Result.Broken) return
+                // Kept for good: noted, so it isn't tried again (the others are, later, in the background)
+                why?.takeIf { it.lasting }?.let {
+                    progress.kept[fileName] = it
+                    saveProgress(progress, dir)
+                }
                 continue
             }
             dir.findFile(asideName)?.delete()
@@ -404,32 +485,37 @@ object GarasuPageUpscaler {
                 continue
             }
             dir.findFile(asideName)?.delete()
-            downloaded.getOrPut(chapterId) { ConcurrentHashMap() }[finalName] =
-                how ?: How(GarasuNpu.Accelerator.Npu, 16)
+            progress.upscaled[finalName] = how ?: How(GarasuNpu.Accelerator.Npu, 16)
+            saveProgress(progress, dir)
         }
     }
 
     /**
      * Downloader, once every page is in [dir]: writes [GarasuChapterUpscaler.MARKER] listing the pages that were
-     * upscaled (by their place in the chapter), so the reader and the background upscaler know. False if none were.
+     * upscaled and those kept for good (by their place in the chapter), so the reader and the background upscaler
+     * know. True if that's every page (the chapter is done); otherwise the background does the rest.
      */
     fun finishDownload(chapterId: Long, dir: UniFile): Boolean {
-        val names = downloaded.remove(chapterId) ?: return false
-        if (names.isEmpty()) return false
+        val progress = progressOf(chapterId, dir)
+        downloads.remove(chapterId)
+        dir.findFile(PROGRESS)?.delete()
+        if (progress.upscaled.isEmpty() && progress.kept.isEmpty()) return false
         val images = dir.listFiles().orEmpty()
             .filter { it.isFile && ImageUtil.isImage(it.name) }
             .mapNotNull { it.name }
             .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-        val upscaled = images.withIndex().filter { names.containsKey(it.value) }
+        val upscaled = images.withIndex().filter { progress.upscaled.containsKey(it.value) }
+        val kept = images.withIndex().filter { progress.kept.containsKey(it.value) }
         val marker = GarasuChapterUpscaler.markerText(
             upscaled.map { it.index },
-            upscaled.associate { it.index to names.getValue(it.value).on },
-            upscaled.associate { it.index to names.getValue(it.value).bits },
+            upscaled.associate { it.index to progress.upscaled.getValue(it.value).on },
+            upscaled.associate { it.index to progress.upscaled.getValue(it.value).bits },
+            kept.associate { it.index to progress.kept.getValue(it.value).tag },
         )
         dir.findFile(GarasuChapterUpscaler.MARKER)?.delete()
         val file = dir.createFile(GarasuChapterUpscaler.MARKER) ?: return false
         file.openOutputStream().use { it.write(marker.toByteArray()) }
-        return true
+        return upscaled.size + kept.size == images.size
     }
 }
 // KMK <--

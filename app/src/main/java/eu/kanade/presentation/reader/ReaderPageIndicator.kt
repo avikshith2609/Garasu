@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.util.upscale.GarasuNpu
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassSurface
@@ -45,6 +46,8 @@ fun ReaderPageIndicator(
     upscaledOn: GarasuNpu.Accelerator? = null,
     /** Garasu: with how many bits it was upscaled (8, 16, or 32 for full precision), if known. */
     upscaledBits: Int? = null,
+    /** Garasu: why an original page is kept as it is for good (a GarasuPageUpscaler.Kept tag), if it is. */
+    keptReason: String? = null,
     // KMK <--
 ) {
     // KMK -->
@@ -110,6 +113,12 @@ fun ReaderPageIndicator(
                         stringResource(KMR.strings.garasu_upscale_badge_upscaled_gpu)
                     // (pages say where they were upscaled since r101: one that doesn't is an older version's)
                     upscaled -> stringResource(KMR.strings.garasu_upscale_badge_older)
+                    keptReason == GarasuPageUpscaler.Kept.Animated.tag ->
+                        stringResource(KMR.strings.garasu_upscale_badge_kept_animated)
+                    keptReason == GarasuPageUpscaler.Kept.Size.tag ->
+                        stringResource(KMR.strings.garasu_upscale_badge_kept_size)
+                    keptReason == GarasuPageUpscaler.Kept.Unreadable.tag ->
+                        stringResource(KMR.strings.garasu_upscale_badge_kept_unreadable)
                     upscaleProgress != null -> upscaleProgress
                     else -> stringResource(KMR.strings.garasu_upscale_badge_original)
                 }

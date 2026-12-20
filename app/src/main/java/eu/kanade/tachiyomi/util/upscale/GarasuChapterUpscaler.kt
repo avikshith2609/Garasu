@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -85,12 +86,34 @@ object GarasuChapterUpscaler {
     private data class Reading(val manga: Manga, val chapter: Chapter, val page: Int, val next: Chapter?)
 
     /** A chapter's pages in reading order, as the reader numbers them. */
-    private class ChapterPages(val names: List<String>, val open: (String) -> InputStream, val close: () -> Unit)
+    /**
+     * A chapter's pages in reading order, as the reader numbers them, and [done]: those its marker already accounts
+     * for (left as they are when the chapter is written again).
+     */
+    private class ChapterPages(
+        val names: List<String>,
+        val open: (String) -> InputStream,
+        val close: () -> Unit,
+        val done: Map<Int, Done> = emptyMap(),
+    )
+
+    /** How a page is accounted for already: upscaled (where and with how many bits, if known), or kept for good. */
+    private data class Done(
+        val upscaled: Boolean,
+        val on: GarasuNpu.Accelerator? = null,
+        val bits: Int? = null,
+        val kept: String? = null,
+        /** Not in the marker: it's already as wide as the upscaled pages (so the marker is written again). */
+        val inferred: Boolean = false,
+    )
 
     /** Entry written into every upscaled CBZ; it lists the pages that were upscaled ([upscaledPages]). */
     const val MARKER = "garasu-upscaled.txt"
 
     private const val UPSCALED_PAGES = "Upscaled pages: "
+
+    /** A [MARKER] line listing the pages kept for good, and why: "Kept pages: 3:animated,9:size". */
+    private const val KEPT_PAGES = "Kept pages: "
 
     /** A [MARKER] line listing the pages upscaled on an accelerator: "Upscaled on the npu: 0,1,2". */
     private fun onLine(accelerator: GarasuNpu.Accelerator) = "Upscaled on the ${accelerator.tag}: "
@@ -106,6 +129,7 @@ object GarasuChapterUpscaler {
         upscaledPages: List<Int>,
         on: Map<Int, GarasuNpu.Accelerator> = emptyMap(),
         bits: Map<Int, Int> = emptyMap(),
+        kept: Map<Int, String> = emptyMap(),
     ): String = buildString {
         append("Upscaled 2x by Garasu\n")
         append(UPSCALED_PAGES).append(upscaledPages.sorted().joinToString(",")).append("\n")
@@ -117,6 +141,19 @@ object GarasuChapterUpscaler {
             val pages = bits.filterValues { it == value }.keys.sorted()
             append(bitsLine(value)).append(pages.joinToString(",")).append("\n")
         }
+        if (kept.isNotEmpty()) {
+            append(KEPT_PAGES).append(kept.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" })
+            append("\n")
+        }
+    }
+
+    /** The pages an upscaled chapter's [MARKER] says were kept for good, and why ([GarasuPageUpscaler.Kept] tags). */
+    fun keptPages(marker: String): Map<Int, String> {
+        val line = marker.lineSequence().firstOrNull { it.startsWith(KEPT_PAGES) } ?: return emptyMap()
+        return line.removePrefix(KEPT_PAGES).split(',').mapNotNull { entry ->
+            val index = entry.substringBefore(':').trim().toIntOrNull() ?: return@mapNotNull null
+            index to entry.substringAfter(':', "").trim()
+        }.toMap()
     }
 
     /** With how many bits an upscaled chapter's [MARKER] says each page was upscaled (if it says). */
@@ -250,23 +287,42 @@ object GarasuChapterUpscaler {
         return pages.removePrefix(UPSCALED_PAGES).isNotBlank()
     }
 
-    private fun readMarker(file: UniFile): String? = try {
+    private fun readMarker(file: UniFile): String? = readMarkerAndPages(file)?.first
+
+    /** A chapter's [MARKER], and how many pages it has (by their names); null if it has no marker. */
+    private fun readMarkerAndPages(file: UniFile): Pair<String, Int>? = try {
         if (file.isFile) {
             file.archiveReader(context).use { reader ->
-                if (reader.encrypted) null else reader.getInputStream(MARKER)?.use { it.bufferedReader().readText() }
+                if (reader.encrypted) return@use null
+                val marker = reader.getInputStream(MARKER)?.use { it.bufferedReader().readText() } ?: return@use null
+                val names = reader.useEntries { entries -> entries.filter { it.isFile }.map { it.name }.toList() }
+                marker to names.count { it != MARKER && ImageUtil.isImage(it) }
             }
         } else {
-            file.findFile(MARKER)?.openInputStream()?.use { it.bufferedReader().readText() }
+            val marker = file.findFile(MARKER)?.openInputStream()?.use { it.bufferedReader().readText() }
+            marker?.let {
+                it to file.listFiles().orEmpty().count { page -> page.isFile && ImageUtil.isImage(page.name) }
+            }
         }
     } catch (e: Exception) {
         logcat(LogPriority.WARN, e) { "Garasu upscaler: couldn't read a chapter's marker" }
         null
     }
 
+    /** Whether [marker] accounts for each of a chapter's [pages] (upscaled, or kept for good). */
+    private fun accountsForAll(marker: String, pages: Int): Boolean {
+        val accounted = upscaledPages(marker, pages) + keptPages(marker).keys
+        return (0 until pages).all { it in accounted }
+    }
+
     @Volatile
     private var olderChecked = false
 
-    /** Once a run of the app: which downloaded, upscaled chapters an older version upscaled. */
+    /**
+     * Once a run of the app, over the downloaded chapters taken as upscaled: which an older version upscaled, and which
+     * have pages their marker doesn't account for (a download that couldn't upscale them all), which are taken up
+     * again so the background does the rest.
+     */
     private suspend fun checkOlder() {
         if (olderChecked) return
         olderChecked = true
@@ -278,8 +334,9 @@ object GarasuChapterUpscaler {
             for (chapter in getChapters.await(manga.id)) {
                 if (!isFinished(chapter.id)) continue
                 val file = findChapterFile(Item(manga, chapter)) ?: continue
-                val marker = readMarker(file) ?: continue
+                val (marker, pages) = readMarkerAndPages(file) ?: continue
                 if (isOlderMarker(marker)) older.add(chapter.id)
+                if (!accountsForAll(marker, pages)) markFinished(chapter.id, false)
             }
         }
         setOlder(older)
@@ -399,8 +456,9 @@ object GarasuChapterUpscaler {
                 }
                 prefs().edit().putBoolean(PREF_LARGE_PAGES, true).apply()
             }
-            if (scanned == null) scanned = ArrayDeque(scanDownloaded())
+            // (first: it can give the scan chapters to finish)
             checkOlder()
+            if (scanned == null) scanned = ArrayDeque(scanDownloaded())
 
             while (currentCoroutineContext().isActive && isEnabled() && !isUnsupported()) {
                 finishWaiting()
@@ -493,7 +551,10 @@ object GarasuChapterUpscaler {
         )
     }
 
-    /** The chapter's pages, numbered as the reader numbers them (DownloadPageLoader); null if it can't be read. */
+    /**
+     * The chapter's pages, numbered as the reader numbers them (DownloadPageLoader), with those its marker accounts
+     * for; null if it can't be read.
+     */
     private fun openPages(file: UniFile): ChapterPages? {
         if (file.isFile) {
             val reader = file.archiveReader(context)
@@ -502,22 +563,62 @@ object GarasuChapterUpscaler {
                 return null
             }
             val names = reader.useEntries { entries -> entries.filter { it.isFile }.map { it.name }.toList() }
-            if (MARKER in names) {
-                reader.close()
-                return ChapterPages(emptyList(), { error("done") }, {})
-            }
             val images = names
-                .filter { name -> ImageUtil.isImage(name) { reader.getInputStream(name)!! } }
+                .filter { name -> name != MARKER && ImageUtil.isImage(name) { reader.getInputStream(name)!! } }
                 .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-            return ChapterPages(images, { reader.getInputStream(it)!! }, { reader.close() })
+            val open = { name: String -> reader.getInputStream(name)!! }
+            val marker = if (MARKER in names) {
+                reader.getInputStream(MARKER)?.use { it.readBytes().decodeToString() }
+            } else {
+                null
+            }
+            return ChapterPages(images, open, { reader.close() }, accountedFor(marker, images, open))
         }
         val all = file.listFiles().orEmpty()
-        if (all.any { it.name == MARKER }) return ChapterPages(emptyList(), { error("done") }, {})
         val files = all
-            .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
+            .filter { it.isFile && it.name != MARKER && ImageUtil.isImage(it.name) { it.openInputStream() } }
             .sortedBy { it.name }
         val byName = files.associateBy { it.name.orEmpty() }
-        return ChapterPages(files.map { it.name.orEmpty() }, { byName.getValue(it).openInputStream() }, {})
+        val names = files.map { it.name.orEmpty() }
+        val open = { name: String -> byName.getValue(name).openInputStream() }
+        val marker = all.firstOrNull { it.name == MARKER }?.openInputStream()?.use { it.readBytes().decodeToString() }
+        return ChapterPages(names, open, {}, accountedFor(marker, names, open))
+    }
+
+    /**
+     * The pages [marker] accounts for: those it lists as upscaled, or as kept for good. A page it doesn't list that's
+     * already as wide as its upscaled pages counts as upscaled too, so it isn't upscaled twice (a download that went
+     * on after the app restarted, before downloads noted their pages on disk, left such pages unlisted).
+     */
+    private fun accountedFor(marker: String?, images: List<String>, open: (String) -> InputStream): Map<Int, Done> {
+        marker ?: return emptyMap()
+        val upscaled = upscaledPages(marker, images.size).filter { it in images.indices }
+        val on = upscaledOn(marker)
+        val bits = upscaledBits(marker)
+        val done = HashMap<Int, Done>()
+        upscaled.forEach { done[it] = Done(upscaled = true, on = on[it], bits = bits[it]) }
+        keptPages(marker).forEach { (index, reason) ->
+            if (index in images.indices && index !in done) done[index] = Done(upscaled = false, kept = reason)
+        }
+        val missing = images.indices.filter { it !in done }
+        val upscaledWidth = upscaled.firstOrNull()?.let { widthOf(open, images[it]) }
+        if (missing.isNotEmpty() && upscaledWidth != null) {
+            missing.forEach { index ->
+                val width = widthOf(open, images[index]) ?: return@forEach
+                if (width * 10 >= upscaledWidth * 9) done[index] = Done(upscaled = true, inferred = true)
+            }
+        }
+        return done
+    }
+
+    private fun widthOf(open: (String) -> InputStream, name: String): Int? = try {
+        open(name).use { stream ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeStream(stream, null, bounds)
+            bounds.outWidth.takeIf { it > 0 }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /**
@@ -542,8 +643,13 @@ object GarasuChapterUpscaler {
             return
         }
         try {
-            if (pages.names.isEmpty()) {
-                // Already upscaled (the CBZ has the marker): by an older version, if it doesn't say where
+            val total = pages.names.size
+            if (total == 0) {
+                skipped.add(item.chapter.id)
+                return
+            }
+            if (pages.done.size >= total && pages.done.values.none { it.inferred }) {
+                // Already upscaled (its marker accounts for every page): by an older version, if it doesn't say where
                 markFinished(item.chapter.id, true)
                 if (readMarker(file)?.let(::isOlderMarker) == true) {
                     setOlder(mutableOlderUpscales.value + item.chapter.id)
@@ -551,7 +657,6 @@ object GarasuChapterUpscaler {
                 workDir(item.chapter.id).deleteRecursively()
                 return
             }
-            val total = pages.names.size
             val dir = workDir(item.chapter.id)
             dir.mkdirs()
             val totalFile = File(dir, TOTAL_FILE)
@@ -561,9 +666,11 @@ object GarasuChapterUpscaler {
                 totalFile.writeText(total.toString())
             }
 
+            // (pages its marker accounts for stay as they are; the rest are upscaled here)
+            val isDone = { index: Int -> index in pages.done || isPageDone(dir, index) }
             while (true) {
-                val index = (0 until total).firstOrNull { !isPageDone(dir, it) } ?: break
-                val doneCount = (0 until total).count { isPageDone(dir, it) }
+                val index = (0 until total).firstOrNull { !isDone(it) } ?: break
+                val doneCount = (0 until total).count(isDone)
                 mutableStatus.update {
                     it.copy(
                         running = true,
@@ -591,12 +698,14 @@ object GarasuChapterUpscaler {
         val bytes = pages.open(pages.names[index]).use { it.readBytes() }
         val temp = File(dir, "$index.jpg.tmp")
         var how: GarasuPageUpscaler.How? = null
+        var why: GarasuPageUpscaler.Kept? = null
         val result = GarasuPageUpscaler.upscaleToJpeg(
             context = context,
             bytes = bytes,
             priority = GarasuPageUpscaler.Priority.Background,
             beforeBand = { waitUntilAllowed() },
             onUpscaled = { how = it },
+            onKept = { why = it },
         ) { temp.outputStream() }
         when (result) {
             GarasuPageUpscaler.Result.Upscaled -> {
@@ -605,12 +714,13 @@ object GarasuChapterUpscaler {
                     how?.let { GarasuPageUpscaler.noteUpscale(file, it) }
                 } else {
                     temp.delete()
-                    File(dir, "$index.orig").createNewFile()
+                    File(dir, "$index.orig").writeText(GarasuPageUpscaler.Kept.Failed.tag)
                 }
             }
             GarasuPageUpscaler.Result.Kept -> {
+                // (why: one kept for good is noted in the marker; another is tried again in a later run)
                 temp.delete()
-                File(dir, "$index.orig").createNewFile()
+                File(dir, "$index.orig").writeText((why ?: GarasuPageUpscaler.Kept.Failed).tag)
             }
             GarasuPageUpscaler.Result.Broken -> {
                 temp.delete()
@@ -771,9 +881,24 @@ object GarasuChapterUpscaler {
                 val upscaledPages = mutableListOf<Int>()
                 val on = mutableMapOf<Int, GarasuNpu.Accelerator>()
                 val bits = mutableMapOf<Int, Int>()
+                val kept = mutableMapOf<Int, String>()
                 ZipWriter(context, temp).use { zip ->
                     for (name in everything) {
+                        // (the old marker gives way to the new one)
+                        if (name == MARKER) continue
                         val index = pages.names.indexOf(name)
+                        // A page its marker accounted for stays as it is, and stays in the marker
+                        val done = if (index >= 0) pages.done[index] else null
+                        if (done != null) {
+                            if (done.upscaled) {
+                                upscaledPages += index
+                                done.on?.let { on[index] = it }
+                                done.bits?.let { bits[index] = it }
+                            }
+                            done.kept?.let { kept[index] = it }
+                            zip.write(open(name).use { it.readBytes() }, name)
+                            continue
+                        }
                         val upscaled = if (index >= 0) upscaledFile(dir, index) else null
                         if (index >= 0 && upscaled == null && !File(dir, "$index.orig").exists()) return null
                         if (upscaled != null) {
@@ -784,10 +909,15 @@ object GarasuChapterUpscaler {
                             val unique = newName == name || newName !in everything
                             zip.write(upscaled.readBytes(), if (unique) newName else name)
                         } else {
+                            // Kept for good: noted, so it isn't tried again
+                            if (index >= 0) {
+                                val why = GarasuPageUpscaler.Kept.of(File(dir, "$index.orig").readTextOrNull()?.trim())
+                                if (why?.lasting == true) kept[index] = why.tag
+                            }
                             zip.write(open(name).use { it.readBytes() }, name)
                         }
                     }
-                    zip.write(markerText(upscaledPages, on, bits).toByteArray(), MARKER)
+                    zip.write(markerText(upscaledPages, on, bits, kept).toByteArray(), MARKER)
                 }
                 complete = true
                 return temp

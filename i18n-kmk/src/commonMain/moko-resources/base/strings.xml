@@ -110,6 +110,9 @@
     <string name="garasu_downloads_upscaled_some">%1$d of %2$d upscaled</string>
     <string name="garasu_chapter_upscaling">Upscaling %1$d/%2$d</string>
     <string name="garasu_upscale_badge_older">Upscaled · older version</string>
+    <string name="garasu_upscale_badge_kept_animated">Original · animated</string>
+    <string name="garasu_upscale_badge_kept_size">Original · too large to upscale</string>
+    <string name="garasu_upscale_badge_kept_unreadable">Original · couldn\'t be read</string>
     <string name="garasu_upscale_badge_original">Original</string>
     <string name="garasu_upscale_badge_progress">Original · upscaling %1$d of %2$d</string>
     <string name="garasu_upscale_badge_paused">Original · upscaling paused</string>
