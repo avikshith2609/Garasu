@@ -427,6 +427,8 @@ object GarasuChapterUpscaler {
         }
         try {
             while (true) {
+                // The Upscale test may have loaded another set-up meanwhile
+                if (GarasuUpscaler.mode() != mode && !GarasuUpscaler.prepare(context, mode)) return false
                 val upscaled = GarasuUpscaler.upscale2xInSteps(page) { waitUntilAllowed() }
                 if (upscaled == null) {
                     keep.createNewFile()
