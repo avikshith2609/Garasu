@@ -28,3 +28,4 @@ app/standard/preview/*
 /app/src/main/assets/anime4k/
 /app/src/main/assets/npu/
 /build-npu/
+__pycache__/
