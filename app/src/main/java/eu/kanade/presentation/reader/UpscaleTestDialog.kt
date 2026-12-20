@@ -218,8 +218,13 @@ private sealed interface UpscaleTestState {
         val fellBackFrom: Int?,
         /** Anything else worth saying (how close the NPU's Anime4K is to the GPU's). */
         val note: String? = null,
+        /** On the NPU: each tile size tried, and where its time went. */
+        val tileRuns: List<TileRun> = emptyList(),
     ) : UpscaleTestState
 }
+
+/** One NPU run of the band in [tile] px tiles: [millis] in all, or [error] when it couldn't run. */
+private data class TileRun(val tile: Int, val millis: Long, val timings: GarasuNpu.Timings?, val error: String?)
 
 private suspend fun runUpscaleTest(
     context: Context,
@@ -345,19 +350,58 @@ private suspend fun runNpu(
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    onProgress(UpscaleTestState.Preparing)
+    // Real-ESRGAN in both tile sizes, to see which is faster here
+    val models = if (model == GarasuNpu.Model.RealEsrgan) {
+        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrgan512)
+            .filter { GarasuNpu.hasModel(context, it) }
+            .ifEmpty { listOf(model) }
+    } else {
+        listOf(model)
+    }
     return GarasuPageUpscaler.exclusive {
-        GarasuNpu.prepare(context, model)?.let { return@exclusive UpscaleTestState.Error(engine, it) }
-        onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
-        // The first run sets the NPU up; a small one first, so the time below is the upscaling alone
-        Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { warmUp ->
-            GarasuNpu.upscale2x(warmUp)?.recycle()
-            if (warmUp !== band) warmUp.recycle()
+        val runs = mutableListOf<TileRun>()
+        var best: Bitmap? = null
+        var bestMillis = Long.MAX_VALUE
+        for ((index, candidate) in models.withIndex()) {
+            onProgress(UpscaleTestState.Preparing)
+            val error = GarasuNpu.prepare(context, candidate)
+            if (error != null) {
+                if (index == 0) {
+                    best?.recycle()
+                    return@exclusive UpscaleTestState.Error(engine, error)
+                }
+                runs += TileRun(candidate.tile, 0, null, error)
+                continue
+            }
+            onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
+            // The first run sets the NPU up; a small one first, so the time below is the upscaling alone
+            Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { warmUp ->
+                GarasuNpu.upscale2x(warmUp)?.recycle()
+                if (warmUp !== band) warmUp.recycle()
+            }
+            GarasuNpu.takeTimings()
+            val start = SystemClock.elapsedRealtime()
+            val upscaled = GarasuNpu.upscale2x(band)
+            val millis = SystemClock.elapsedRealtime() - start
+            val timings = GarasuNpu.takeTimings()
+            if (upscaled == null) {
+                if (index == 0) {
+                    best?.recycle()
+                    return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError ?: "it stopped part way")
+                }
+                runs += TileRun(candidate.tile, 0, null, GarasuNpu.lastError ?: "it stopped part way")
+                continue
+            }
+            runs += TileRun(candidate.tile, millis, timings, null)
+            if (millis < bestMillis) {
+                best?.recycle()
+                best = upscaled
+                bestMillis = millis
+            } else {
+                upscaled.recycle()
+            }
         }
-        val start = SystemClock.elapsedRealtime()
-        val upscaled = GarasuNpu.upscale2x(band)
-            ?: return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError ?: "it stopped part way")
-        val millis = SystemClock.elapsedRealtime() - start
+        val upscaled = best ?: return@exclusive UpscaleTestState.Error(engine, "it stopped part way")
 
         val anime4k = model != GarasuNpu.Model.RealEsrgan
         val note = if (anime4k && GarasuAnime4K.prepare(context, GarasuPageUpscaler.variant())) {
@@ -372,13 +416,14 @@ private suspend fun runNpu(
         UpscaleTestState.Done(
             original = band.asImageBitmap(),
             upscaled = upscaled.asImageBitmap(),
-            millis = millis,
-            pageMillis = millis * height / band.height,
+            millis = bestMillis,
+            pageMillis = bestMillis * height / band.height,
             device = "",
             mode = engine,
             broken = GarasuUpscaler.looksBroken(band, upscaled),
             fellBackFrom = null,
             note = note,
+            tileRuns = runs,
         )
     }
 }
@@ -623,6 +668,25 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         text = stringResource(KMR.strings.garasu_upscale_test_npu_matches, result.note),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White,
+                    )
+                }
+                for (run in result.tileRuns) {
+                    val timings = run.timings
+                    Text(
+                        text = if (run.error != null || timings == null) {
+                            stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, run.tile, run.error ?: "")
+                        } else {
+                            stringResource(
+                                KMR.strings.garasu_upscale_test_npu_tiles,
+                                run.tile,
+                                formatDuration(run.millis),
+                                timings.tiles.toInt(),
+                                String.format(Locale.getDefault(), "%.0f", timings.npuMillis),
+                                String.format(Locale.getDefault(), "%.0f", timings.copyMillis),
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.8f),
                     )
                 }
                 val where = if (result.mode >= ENGINE_ANIME4K) {

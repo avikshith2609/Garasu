@@ -129,6 +129,8 @@
     <string name="garasu_upscale_engine_esrgan_gpu">Real-ESRGAN · GPU</string>
     <string name="garasu_upscale_test_npu_preparing">Getting the NPU ready (the first time it compiles the model, which can take a while)…</string>
     <string name="garasu_upscale_test_npu_error">The NPU couldn\'t run this: %1$s</string>
+    <string name="garasu_upscale_test_npu_tiles">%1$d px tiles: %2$s for this part · %3$d tiles, each %4$s ms on the NPU and %5$s ms copying</string>
+    <string name="garasu_upscale_test_npu_tiles_failed">%1$d px tiles: couldn\'t run (%2$s)</string>
     <string name="garasu_upscale_test_npu_matches">Differs from Anime4K on the GPU by %1$s on average (they should match)</string>
     <string name="garasu_upscale_mode_gpu">Fast GPU</string>
     <string name="garasu_upscale_mode_gpu_full">Full-precision GPU</string>

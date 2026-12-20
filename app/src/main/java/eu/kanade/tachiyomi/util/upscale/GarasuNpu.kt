@@ -19,11 +19,18 @@ import java.security.MessageDigest
  */
 object GarasuNpu {
 
-    enum class Model(val key: String) {
-        RealEsrgan("realesrgan-x2"),
-        Anime4K("anime4k-upscale-ul"),
-        Anime4KDenoise("anime4k-denoise-ul"),
+    /** A model, and the size of the tiles it takes. */
+    enum class Model(val key: String, val tile: Int) {
+        RealEsrgan("realesrgan-x2", 256),
+
+        /** The same network in 512 px tiles: a quarter as many runs, for the same pixels. */
+        RealEsrgan512("realesrgan-x2-512", 512),
+        Anime4K("anime4k-upscale-ul", 256),
+        Anime4KDenoise("anime4k-denoise-ul", 256),
     }
+
+    /** Where the time went: [tiles] run, and per tile, milliseconds on the NPU and copying pixels in and out. */
+    data class Timings(val tiles: Long, val npuMillis: Double, val copyMillis: Double)
 
     private data class Info(val file: String, val sha256: String, val padding: Int)
 
@@ -109,6 +116,18 @@ object GarasuNpu {
 
     fun loadedModel(): Model? = loaded
 
+    /** The loaded model's tile size in pixels, or 0. */
+    fun tileSize(): Int = if (loaded == null) 0 else nativeTileSize()
+
+    /** Where the time went in the tiles run since the last call (which this resets). */
+    fun takeTimings(): Timings {
+        val values = nativeTimings()
+        val tiles = values.getOrElse(0) { 0L }
+        if (tiles <= 0L) return Timings(0, 0.0, 0.0)
+        val perTile = { nanos: Long -> nanos / 1e6 / tiles }
+        return Timings(tiles, perTile(values[2]), perTile(values[1] + values[3]))
+    }
+
     /**
      * [source] at twice its size, a tile at a time, calling [beforeTile] before each one (it can wait, or throw to
      * stop); null if it couldn't be done. Call [prepare] first, off the main thread.
@@ -156,6 +175,8 @@ object GarasuNpu {
     }
 
     private external fun nativeLoad(model: String, cache: String, libraries: String): String
+    private external fun nativeTileSize(): Int
+    private external fun nativeTimings(): LongArray
     private external fun nativeTileCount(width: Int, height: Int, padding: Int): Int
     private external fun nativeUpscaleTiles(
         source: Bitmap,

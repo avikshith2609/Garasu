@@ -16,10 +16,12 @@
 #include <litert/c/litert_tensor_buffer.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #define LOG_TAG "GarasuNpu"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -96,11 +98,12 @@ struct Runtime {
         tile = 0;
     }
 
-    static bool rgb(const LiteRtRankedTensorType& type, int side) {
+    // A float tile [1, side, side, channels]
+    static bool tileOf(const LiteRtRankedTensorType& type, int side, int channels) {
         const auto& layout = type.layout;
         return type.element_type == kLiteRtElementTypeFloat32 && layout.rank == 4 && !layout.has_strides &&
                layout.dimensions[0] == 1 && layout.dimensions[1] == side && layout.dimensions[2] == side &&
-               layout.dimensions[3] == 3;
+               layout.dimensions[3] == channels;
     }
 
     bool load(const std::string& modelPath, const std::string& cacheDir, const std::string& libraryDir) {
@@ -159,8 +162,10 @@ struct Runtime {
             return false;
         }
         const int side = static_cast<int>(inputType.layout.dimensions[1]);
-        if (!rgb(inputType, side) || !rgb(outputType, side * 2)) {
-            return fail("The model must take a square RGB tile and return it twice the size");
+        // In: an RGB tile. Out: its 2x upscale as sub-pixels, channel (i * 2 + j) * 3 + c being colour c of output
+        // pixel (2y + i, 2x + j); they're spread out here, while turning them into bytes
+        if (!tileOf(inputType, side, 3) || !tileOf(outputType, side, 12)) {
+            return fail("The model must take a square RGB tile and return its 2x sub-pixels");
         }
 
         if (!okay(LiteRtCreateCompiledModel_(environment, model, options, &compiled), "Compiling for the NPU")) {
@@ -189,6 +194,18 @@ struct Runtime {
 
 std::mutex gLock;
 Runtime gRuntime;
+
+// Where the time goes, since the last nativeTimings: tiles, then nanoseconds filling the input, running the model
+// (with handing the buffers over) and reading the output
+int64_t gTiles = 0;
+int64_t gFillNs = 0;
+int64_t gRunNs = 0;
+int64_t gReadNs = 0;
+
+inline int64_t now() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 inline int reflect(int v, int size) {
     if (size == 1) return 0;
@@ -257,56 +274,79 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     const int columns = (w + core - 1) / core;
     const int rows = (h + core - 1) / core;
     const int last = std::min(columns * rows, static_cast<int>(firstTile + count));
+    std::vector<int> sourceColumns(tile);
     int result = 0;
     for (int t = std::max(0, static_cast<int>(firstTile)); t < last && result == 0; t++) {
         const int tx = (t % columns) * core;
         const int ty = (t / columns) * core;
+        const int64_t started = now();
 
         void* memory = nullptr;
         if (!rt.okay(rt.LiteRtLockTensorBuffer_(rt.input, &memory, kLiteRtTensorBufferLockModeWrite), "Input")) {
             result = -5;
             break;
         }
+        for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
         auto* in = static_cast<float*>(memory);
+        constexpr float kToUnit = 1.f / 255.f;
         for (int y = 0; y < tile; y++) {
             const int sy = reflect(ty - padding + y, h);
             const auto* row = static_cast<const uint8_t*>(srcPixels) + static_cast<size_t>(sy) * srcInfo.stride;
-            for (int x = 0; x < tile; x++) {
-                const uint8_t* px = row + reflect(tx - padding + x, w) * 4;
-                float* o = in + (static_cast<size_t>(y) * tile + x) * 3;
-                o[0] = px[0] / 255.f;
-                o[1] = px[1] / 255.f;
-                o[2] = px[2] / 255.f;
+            float* o = in + static_cast<size_t>(y) * tile * 3;
+            for (int x = 0; x < tile; x++, o += 3) {
+                const uint8_t* px = row + sourceColumns[x];
+                o[0] = px[0] * kToUnit;
+                o[1] = px[1] * kToUnit;
+                o[2] = px[2] * kToUnit;
             }
         }
+        const int64_t filled = now();
         if (!rt.okay(rt.LiteRtUnlockTensorBuffer_(rt.input), "Input") ||
             !rt.okay(rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &rt.input, 1, &rt.output), "Running on the NPU") ||
             !rt.okay(rt.LiteRtLockTensorBuffer_(rt.output, &memory, kLiteRtTensorBufferLockModeRead), "Output")) {
             result = -6;
             break;
         }
+        const int64_t ran = now();
+        // Output pixel (2y + i, 2x + j) is at sub-pixel tile (y, x), channels (i * 2 + j) * 3 to + 2
         const auto* out = static_cast<const float*>(memory);
-        const int outSide = tile * 2;
         const int cw = std::min(core, w - tx) * 2;
         const int ch = std::min(core, h - ty) * 2;
         for (int y = 0; y < ch; y++) {
             auto* row = static_cast<uint8_t*>(dstPixels) + static_cast<size_t>(ty * 2 + y) * dstInfo.stride;
-            const float* o = out + (static_cast<size_t>(y + padding * 2) * outSide + padding * 2) * 3;
-            for (int x = 0; x < cw; x++) {
-                uint8_t* px = row + (tx * 2 + x) * 4;
+            const float* line = out + static_cast<size_t>(padding + (y >> 1)) * tile * 12 + (y & 1) * 6;
+            uint8_t* px = row + tx * 2 * 4;
+            for (int x = 0; x < cw; x++, px += 4) {
+                const float* o = line + static_cast<size_t>(padding + (x >> 1)) * 12 + (x & 1) * 3;
                 for (int c = 0; c < 3; c++) {
-                    const float v = o[x * 3 + c] * 255.f + 0.5f;
+                    const float v = o[c] * 255.f + 0.5f;
+                    // (written so NaN gives 0)
                     px[c] = v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
                 }
                 px[3] = 255;
             }
         }
         rt.LiteRtUnlockTensorBuffer_(rt.output);
+        gTiles++;
+        gFillNs += filled - started;
+        gRunNs += ran - filled;
+        gReadNs += now() - ran;
     }
 
     AndroidBitmap_unlockPixels(env, dst);
     AndroidBitmap_unlockPixels(env, src);
     return result;
+}
+
+// Where the time went since the last call: [tiles, ns filling inputs, ns running, ns reading outputs]; resets.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(gLock);
+    const jlong values[] = {gTiles, gFillNs, gRunNs, gReadNs};
+    gTiles = gFillNs = gRunNs = gReadNs = 0;
+    jlongArray array = env->NewLongArray(4);
+    if (array) env->SetLongArrayRegion(array, 0, 4, values);
+    return array;
 }
 
 // How many tiles a w x h page takes.

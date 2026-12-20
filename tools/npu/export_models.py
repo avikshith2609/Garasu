@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Build Garasu's NPU upscaling models (LiteRT, for MediaTek's NPU through LiteRT and NeuroPilot).
 
-Each model takes a 256x256 tile, FP32 NHWC RGB from 0 to 1, and returns it at twice the size, 512x512.
+Each model takes a square tile (256 px, and 512 for Real-ESRGAN too), FP32 NHWC RGB from 0 to 1, and returns
+its 2x upscale as sub-pixels: [1, tile, tile, 12], channel (i * 2 + j) * 3 + c being colour c of output pixel
+(2y + i, 2x + j). The app spreads them out while it turns them into bytes, so the NPU never moves pixels around.
 
 - realesrgan-x2: Real-ESRGAN's anime video model, from the same ncnn files the app's GPU path runs
   (realesr-animevideov3-x2: 18 convolutions with PReLU, pixel shuffle x4 plus the input upscaled x4 by
@@ -12,12 +14,13 @@ Each model takes a 256x256 tile, FP32 NHWC RGB from 0 to 1, and returns it at tw
   the same passes with the shader's own sampling (clamped edges).
 
 Ops are kept to what MediaTek's NPU compiles (LiteRT's op table, then what NeuroPilot's compiler took on an
-MT6991): CONV_2D, CONCATENATION, RELU, ADD, SUB, MUL, RESHAPE, TRANSPOSE. It has no DEPTH_TO_SPACE or NEG, and
-rejected TRANSPOSE_CONV and a DEPTHWISE_CONV_2D, so:
-- pixel shuffles are a reshape, a transpose and a reshape, and the image upscaled by nearest neighbour or
-  bilinear filtering (added to the shuffled pixels) is folded into the convolution just before the shuffle;
-- PReLU is relu(x) + a * (x - relu(x)) and max(-x, 0) is relu(x) - x;
-- the bicubic halving is an ordinary convolution with fixed weights.
+MT6991): CONV_2D, CONCATENATION, RELU, PRELU, ADD, SUB, MUL. It has no DEPTH_TO_SPACE or NEG, and rejected
+TRANSPOSE_CONV and a DEPTHWISE_CONV_2D, so:
+- Real-ESRGAN's end (its last convolution, the pixel shuffle x4 plus the input upscaled by nearest neighbour,
+  and the bicubic halving) is all linear, so it's one 5x5 convolution straight to the 12 sub-pixel channels;
+- Anime4K's end (each colour's 4 sub-pixels plus the input's bilinear 2x) is one 3x3 convolution;
+- PReLU is written as Keras writes it, which the converter turns into one PRELU op (if it doesn't, relu(x) +
+  a * (x - relu(x))), and max(-x, 0) is relu(x) - x.
 
 Weights are stored as FP32 constants: FP16 weights come with DEQUANTIZE ops, and the compiler wants constant
 weights and biases. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
@@ -37,7 +40,7 @@ TILE = 256
 SCALE = 2
 
 # What MediaTek's NPU takes, of the ops these models could use (LiteRT's op table)
-NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "MUL", "RELU", "SUB", "RESHAPE", "TRANSPOSE", "PRELU", "PAD"}
+NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "MUL", "RELU", "SUB", "PRELU", "PAD"}
 
 
 # ------------------------------------------------------------------------------------------- Real-ESRGAN
@@ -108,17 +111,6 @@ def read_ncnn(param_path: Path, bin_path: Path):
     return layers
 
 
-def depth_to_space(x, r: int):
-    """Depth-to-space (TensorFlow's channel order, (i * r + j) * channels + c) as reshape, transpose, reshape."""
-    import tensorflow as tf
-
-    _, height, width, depth = x.shape
-    channels = depth // (r * r)
-    x = tf.reshape(x, [height, width, r, r * channels])
-    x = tf.transpose(x, [0, 2, 1, 3])
-    return tf.reshape(x, [1, height * r, width * r, channels])
-
-
 def depth_to_space_numpy(x: np.ndarray, r: int) -> np.ndarray:
     height, width, depth = x.shape
     channels = depth // (r * r)
@@ -126,50 +118,77 @@ def depth_to_space_numpy(x: np.ndarray, r: int) -> np.ndarray:
     return x.reshape(height * r, width * r, channels)
 
 
-def esrgan_module(layers):
+# ncnn's bicubic (A = -0.75) at a scale of 0.5 reads 4 pixels at distances 1.5, 0.5, 0.5, 1.5
+HALVING_TAPS = np.array([-0.09375, 0.59375, 0.59375, -0.09375], np.float32)
+
+
+def esrgan_tail(weight: np.ndarray, bias: np.ndarray):
+    """Real-ESRGAN's end as one 5x5 convolution over [features (64), input (3)] to the 12 sub-pixel channels.
+
+    [weight] [48, 64, 3, 3] and [bias] [48] are the last convolution's, in PyTorch's pixel shuffle order (c * 16 +
+    i * 4 + j). That convolution, the shuffle x4 plus the input upscaled x4 by nearest neighbour (the input added
+    to each of the 16 sub-pixels), and the bicubic halving (a 4x4 filter, stride 2, one pixel of zeros around) are
+    all linear: output pixel 2y + p reads shuffled rows 4y + 2p - 1 to 4y + 2p + 2, which are low-resolution rows y
+    - 1 to y + 1, so the halving is a 3x3 convolution H at low resolution, and the two 3x3 convolutions make one
+    5x5. Returns kernel [5, 5, 67, 12] and bias [12] (TensorFlow's layout)."""
+    order = [c * 16 + i * 4 + j for i in range(4) for j in range(4) for c in range(3)]
+    w = weight[order].transpose(2, 3, 1, 0)  # [3, 3, 64, 48], channel (i * 4 + j) * 3 + c
+    image = np.zeros((3, 3, 3, 48), np.float32)
+    for place in range(16):
+        for c in range(3):
+            image[1, 1, c, place * 3 + c] = 1.0
+    w = np.concatenate([w, image], axis=2)  # [3, 3, 67, 48]
+    b = bias[order]
+
+    halve = np.zeros((3, 3, 48, 12), np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            for i in range(4):
+                for j in range(4):
+                    for p in range(2):
+                        for q in range(2):
+                            a = 4 * dy + i - 2 * p + 1
+                            e = 4 * dx + j - 2 * q + 1
+                            if 0 <= a < 4 and 0 <= e < 4:
+                                for c in range(3):
+                                    halve[dy + 1, dx + 1, (i * 4 + j) * 3 + c, (p * 2 + q) * 3 + c] = (
+                                        HALVING_TAPS[a] * HALVING_TAPS[e]
+                                    )
+    kernel = np.zeros((5, 5, 67, 12), np.float64)
+    for sy in range(3):
+        for sx in range(3):
+            for ty in range(3):
+                for tx in range(3):
+                    kernel[sy + ty, sx + tx] += w[sy, sx].astype(np.float64) @ halve[ty, tx]
+    return kernel.astype(np.float32), (b.astype(np.float64) @ halve.sum(axis=(0, 1))).astype(np.float32)
+
+
+def esrgan_module(layers, tile: int, keras_prelu: bool):
     import tensorflow as tf
 
     def const(value):
-        return tf.constant(value.astype(np.float32))
+        return tf.constant(np.asarray(value, np.float32))
 
-    # The last convolution's channels in PyTorch's pixel shuffle order (c, i, j) -> TensorFlow's (i, j, c)
     last = max(i for i, layer in enumerate(layers) if layer[0] == "conv")
-    weight, bias = layers[last][1], layers[last][2]
-    order = [c * 16 + i * 4 + j for i in range(4) for j in range(4) for c in range(3)]
-    weight, bias = weight[order], bias[order]
-    # The input upscaled x4 by nearest neighbour is the input added to each of the 16 sub-pixels, so the last
-    # convolution also reads the input (3 more channels, centre tap only)
-    image_weight = np.zeros((48, 3, 3, 3), np.float32)
-    for place in range(16):
-        for c in range(3):
-            image_weight[place * 3 + c, c, 1, 1] = 1.0
-    layers = list(layers)
-    layers[last] = ("conv", np.concatenate([weight, image_weight], axis=1), bias)
-
-    # ncnn's bicubic (A = -0.75) at a scale of 0.5 reads 4 pixels at distances 1.5, 0.5, 0.5, 1.5 (each colour
-    # on its own, as an ordinary convolution)
-    taps = np.array([-0.09375, 0.59375, 0.59375, -0.09375], np.float32)
-    halve = np.zeros((4, 4, 3, 3), np.float32)
-    for c in range(3):
-        halve[:, :, c, c] = np.outer(taps, taps)
+    tail_kernel, tail_bias = esrgan_tail(layers[last][1], layers[last][2])
 
     class Module(tf.Module):
-        @tf.function(input_signature=[tf.TensorSpec([1, TILE, TILE, 3], tf.float32)])
+        @tf.function(input_signature=[tf.TensorSpec([1, tile, tile, 3], tf.float32)])
         def upscale(self, image):
             x = image
             for index, layer in enumerate(layers):
                 if index == last:
                     x = tf.concat([x, image], axis=3)
-                if layer[0] == "conv":
+                    x = tf.nn.bias_add(tf.nn.conv2d(x, const(tail_kernel), 1, "SAME"), const(tail_bias))
+                elif layer[0] == "conv":
                     w = const(layer[1].transpose(2, 3, 1, 0))
                     x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
+                elif keras_prelu:
+                    # As Keras writes PReLU, which the converter makes one PRELU op
+                    x = tf.nn.relu(x) + tf.nn.relu(-x) * const(-layer[1])
                 else:
-                    # PReLU without NEG: relu(x) + a * (x - relu(x))
                     positive = tf.nn.relu(x)
                     x = positive + const(layer[1]) * (x - positive)
-            x = depth_to_space(x, 4)
-            # SAME pads 1 on each side here (zeros; the tile's border is thrown away)
-            x = tf.nn.bias_add(tf.nn.conv2d(x, const(halve), 2, "SAME"), const(np.zeros(3)))
             return {"output": x}
 
     return Module()
@@ -329,24 +348,23 @@ def bilinear_up2_kernel():
     return kernel
 
 
-def anime4k_module(passes):
+def anime4k_module(passes, tile: int):
     import tensorflow as tf
 
     def const(value):
         return tf.constant(np.asarray(value, np.float32))
 
     class Module(tf.Module):
-        @tf.function(input_signature=[tf.TensorSpec([1, TILE, TILE, 3], tf.float32)])
+        @tf.function(input_signature=[tf.TensorSpec([1, tile, tile, 3], tf.float32)])
         def upscale(self, image):
             textures = {"MAIN": image}
             for shader_pass in passes:
                 if "depth_to_space" in shader_pass:
                     # One convolution gives the 12 sub-pixel channels: each colour's 4 from its texture plus the 4
-                    # phases of the input's bilinear 2x; then depth-to-space
+                    # phases of the input's bilinear 2x
                     sources = [textures[name] for name in shader_pass["depth_to_space"]] + [image]
                     x = tf.nn.conv2d(tf.concat(sources, axis=3), const(final_kernel()), 1, "SAME")
-                    x = tf.nn.bias_add(x, const(np.zeros(12)))
-                    return {"output": depth_to_space(x, 2)}
+                    return {"output": tf.nn.bias_add(x, const(np.zeros(12)))}
                 kernel, bias, gos = conv_weights(shader_pass)
                 features = []
                 for go in gos:
@@ -456,30 +474,39 @@ def convert(module, target: Path) -> None:
     target.write_bytes(converter.convert())
 
 
-def run_tflite(path: Path, image: np.ndarray) -> np.ndarray:
+def model_ops(path: Path) -> set[str]:
     import tensorflow as tf
 
+    interpreter = tf.lite.Interpreter(model_path=str(path))
+    return {op["op_name"] for op in interpreter._get_ops_details()} - {"DELEGATE"}
+
+
+def run_tflite(path: Path, image: np.ndarray) -> np.ndarray:
+    """The model's 2x upscale of [image] (its sub-pixels spread out), after checking its shapes and ops."""
+    import tensorflow as tf
+
+    tile = image.shape[0]
     interpreter = tf.lite.Interpreter(model_path=str(path))
     interpreter.allocate_tensors()
     inp = interpreter.get_input_details()[0]
     out = interpreter.get_output_details()[0]
-    if list(inp["shape"]) != [1, TILE, TILE, 3] or list(out["shape"]) != [1, TILE * SCALE, TILE * SCALE, 3]:
+    if list(inp["shape"]) != [1, tile, tile, 3] or list(out["shape"]) != [1, tile, tile, SCALE * SCALE * 3]:
         raise RuntimeError(f"Unexpected shapes {inp['shape']} -> {out['shape']}")
     interpreter.set_tensor(inp["index"], image[None].astype(np.float32))
     interpreter.invoke()
-    ops = sorted({op["op_name"] for op in interpreter._get_ops_details()} - {"DELEGATE"})
+    ops = sorted(model_ops(path))
     print(f"  {path.name}: ops {', '.join(ops)}")
     unsupported = set(ops) - NPU_OPS
     if unsupported:
         raise RuntimeError(f"Ops MediaTek's NPU doesn't take: {', '.join(sorted(unsupported))}")
-    return interpreter.get_tensor(out["index"])[0]
+    return depth_to_space_numpy(interpreter.get_tensor(out["index"])[0], SCALE)
 
 
-def test_image(seed: int) -> np.ndarray:
+def test_image(seed: int, size: int = TILE) -> np.ndarray:
     """Something like line art: flat colours, hard dark lines, a gradient and some noise."""
     rng = np.random.default_rng(seed)
     # (quantised to bytes at the end, as pages are)
-    y, x = np.mgrid[0:TILE, 0:TILE].astype(np.float32) / TILE
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
     image = np.stack([0.6 + 0.3 * x, 0.5 + 0.2 * y, 0.7 - 0.2 * x * y], axis=2)
     for _ in range(12):
         cx, cy, r = rng.uniform(0, 1, 3)
@@ -534,24 +561,33 @@ def main() -> None:
     failures = []
 
     print("Real-ESRGAN (animevideov3 x2)")
-    try:
-        param = args.ncnn_model.with_suffix(".param")
-        weights = args.ncnn_model.with_suffix(".bin")
-        target = args.output / "realesrgan-x2.tflite"
-        layers = read_ncnn(param, weights)
-        convert(esrgan_module(layers), target)
-        result = run_tflite(target, image)
-        numpy_result = esrgan_numpy(layers, image)
+    param = args.ncnn_model.with_suffix(".param")
+    weights = args.ncnn_model.with_suffix(".bin")
+    keras_prelu = True
+    for tile, key in ((TILE, "realesrgan-x2"), (TILE * 2, "realesrgan-x2-512")):
         try:
-            compare("NumPy vs ncnn", numpy_result, esrgan_reference(param, weights, image), image, 20, 0.03)
-        except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
-            print(f"  (ncnn check: {e})")
-        compare("LiteRT vs NumPy", result, numpy_result, image, 20, 0.03)
-        manifest["realesrgan-x2"] = {"file": target.name, "sha256": sha256(target), "tile": TILE, "scale": SCALE,
-                                     "padding": 10}
-    except Exception as e:  # noqa: BLE001 - each model on its own
-        print(f"  FAILED: {e}")
-        failures.append("realesrgan-x2")
+            layers = read_ncnn(param, weights)
+            target = args.output / f"{key}.tflite"
+            convert(esrgan_module(layers, tile, keras_prelu), target)
+            ops = model_ops(target)
+            if keras_prelu and ("PRELU" not in ops or "NEG" in ops):
+                print(f"  PReLU wasn't made one op ({', '.join(sorted(ops))}); writing it out instead")
+                keras_prelu = False
+                convert(esrgan_module(layers, tile, keras_prelu), target)
+            test = image if tile == TILE else test_image(11, tile)
+            result = run_tflite(target, test)
+            numpy_result = esrgan_numpy(layers, test)
+            if tile == TILE:
+                try:
+                    compare("NumPy vs ncnn", numpy_result, esrgan_reference(param, weights, test), test, 20, 0.03)
+                except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
+                    print(f"  (ncnn check: {e})")
+            compare(f"LiteRT ({tile} px) vs NumPy", result, numpy_result, test, 20, 0.03)
+            manifest[key] = {"file": target.name, "sha256": sha256(target), "tile": tile, "scale": SCALE,
+                             "padding": 10}
+        except Exception as e:  # noqa: BLE001 - each model on its own
+            print(f"  FAILED: {e}")
+            failures.append(key)
 
     for kind, shader in (("upscale", "Anime4K_Upscale_CNN_x2_UL.glsl"),
                          ("denoise", "Anime4K_Upscale_Denoise_CNN_x2_UL.glsl")):
@@ -560,7 +596,7 @@ def main() -> None:
             passes = parse_anime4k((args.anime4k / shader).read_text())
             print(f"  {len(passes)} passes")
             target = args.output / f"anime4k-{kind}-ul.tflite"
-            convert(anime4k_module(passes), target)
+            convert(anime4k_module(passes, TILE), target)
             compare("LiteRT vs the shader", run_tflite(target, image), anime4k_reference(passes, image), image, 16,
                     0.03)
             manifest[f"anime4k-{kind}-ul"] = {"file": target.name, "sha256": sha256(target), "tile": TILE,
