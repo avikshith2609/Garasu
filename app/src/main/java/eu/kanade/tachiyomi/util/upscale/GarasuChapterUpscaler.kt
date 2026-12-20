@@ -63,6 +63,7 @@ object GarasuChapterUpscaler {
     /** What the settings show. */
     data class Status(
         val running: Boolean = false,
+        val chapterId: Long? = null,
         val manga: String? = null,
         val chapter: String? = null,
         val page: Int = 0,
@@ -239,7 +240,14 @@ object GarasuChapterUpscaler {
                     // Done ones wait for the reader to leave their series; anything new wakes this up
                     if (toFinish.isEmpty() || reading.value == null) break
                     mutableStatus.update {
-                        it.copy(manga = null, chapter = null, page = 0, pages = 0, waitingForReader = true)
+                        it.copy(
+                            chapterId = null,
+                            manga = null,
+                            chapter = null,
+                            page = 0,
+                            pages = 0,
+                            waitingForReader = true,
+                        )
                     }
                     val seen = changes.value
                     withTimeoutOrNull(60_000) { changes.first { it != seen } }
@@ -397,6 +405,7 @@ object GarasuChapterUpscaler {
                     it.copy(
                         running = true,
                         waitingForReader = false,
+                        chapterId = item.chapter.id,
                         manga = item.manga.title,
                         chapter = item.chapter.name,
                         page = doneCount,

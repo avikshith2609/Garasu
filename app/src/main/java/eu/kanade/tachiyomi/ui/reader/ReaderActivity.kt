@@ -112,6 +112,7 @@ import eu.kanade.tachiyomi.util.system.isNightMode
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.source.isEhBasedSource
 import exh.util.defaultReaderType
@@ -341,8 +342,22 @@ class ReaderActivity : BaseActivity() {
 
             Box(modifier = Modifier.fillMaxSize()) {
                 // KMK -->
-                // Garasu: the capsule also shows whether the page is upscaled, even with page numbers off
+                // Garasu: the capsule also shows whether the page is upscaled, even with page numbers off, and
+                // for an original page of the chapter being upscaled, how far that is
                 val showBadge = state.garasuPageUpscaled != null
+                val upscaleStatus by GarasuChapterUpscaler.status.collectAsState()
+                val upscaleProgress = when {
+                    upscaleStatus.chapterId == null ||
+                        upscaleStatus.chapterId != state.currentChapter?.chapter?.id -> null
+                    upscaleStatus.paused == GarasuChapterUpscaler.Pause.Battery ||
+                        upscaleStatus.paused == GarasuChapterUpscaler.Pause.Heat ->
+                        stringResource(KMR.strings.garasu_upscale_badge_paused)
+                    else -> stringResource(
+                        KMR.strings.garasu_upscale_badge_progress,
+                        upscaleStatus.page,
+                        upscaleStatus.pages,
+                    )
+                }
                 // KMK <--
                 if (!state.menuVisible && (showPageNumber /* KMK --> */ || showBadge /* KMK <-- */)) {
                     ReaderPageIndicator(
@@ -355,6 +370,7 @@ class ReaderActivity : BaseActivity() {
                             .navigationBarsPadding(),
                         // KMK -->
                         upscaled = state.garasuPageUpscaled,
+                        upscaleProgress = upscaleProgress,
                         // KMK <--
                     )
                 }

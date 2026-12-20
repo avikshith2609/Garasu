@@ -38,6 +38,8 @@ fun ReaderPageIndicator(
     // KMK -->
     /** Garasu: whether the page is upscaled; null shows no badge. */
     upscaled: Boolean? = null,
+    /** Garasu: for an original page, how far its chapter's upscaling is (shown instead of "Original"). */
+    upscaleProgress: String? = null,
     // KMK <--
 ) {
     // KMK -->
@@ -91,13 +93,13 @@ fun ReaderPageIndicator(
                     tint = color,
                     modifier = Modifier.size(14.dp),
                 )
-                val label = if (upscaled) {
-                    KMR.strings.garasu_upscale_badge_upscaled
-                } else {
-                    KMR.strings.garasu_upscale_badge_original
+                val label = when {
+                    upscaled -> stringResource(KMR.strings.garasu_upscale_badge_upscaled)
+                    upscaleProgress != null -> upscaleProgress
+                    else -> stringResource(KMR.strings.garasu_upscale_badge_original)
                 }
                 Text(
-                    text = stringResource(label),
+                    text = label,
                     color = color,
                     fontSize = MaterialTheme.typography.labelMedium.fontSize,
                     fontWeight = FontWeight.SemiBold,
