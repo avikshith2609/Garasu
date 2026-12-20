@@ -102,10 +102,11 @@ object GarasuChapterUpscaler {
     private const val PREFS = "garasu_chapter_upscaler"
     private const val PREF_DONE = "done"
     private const val PREF_UNSUPPORTED = "unsupported"
+    private const val PREF_LARGE_PAGES = "large_pages"
     private const val BACKUP_SUFFIX = ".garasu" + Downloader.TMP_DIR_SUFFIX
 
-    /** Larger pages are left as they are (twice their size would take too much memory). */
-    private const val MAX_SOURCE_PIXELS = 10_000_000
+    /** No image file can be taller or wider than this (JPEG's limit), so a page twice as big is left as it is. */
+    private const val MAX_SIDE = 65_535
 
     /** WebP can't be taller or wider than this; larger results are saved as JPEG. */
     private const val WEBP_MAX_SIDE = 16383
@@ -231,6 +232,13 @@ object GarasuChapterUpscaler {
             mode = GarasuUpscaler.savedMode(context).coerceAtMost(GarasuUpscaler.MODE_GPU_FULL)
             if (!GarasuUpscaler.prepare(context, mode)) return
             mode = GarasuUpscaler.mode() ?: return
+            if (!prefs().getBoolean(PREF_LARGE_PAGES, false)) {
+                // Large pages used to be left as they were: chapters in progress try them again
+                File(context.filesDir, WORK_DIR).listFiles()?.forEach { chapter ->
+                    chapter.listFiles { file -> file.extension == "orig" }?.forEach { it.delete() }
+                }
+                prefs().edit().putBoolean(PREF_LARGE_PAGES, true).apply()
+            }
             if (scanned == null) scanned = ArrayDeque(scanDownloaded())
 
             while (currentCoroutineContext().isActive && isEnabled() && !isUnsupported()) {
@@ -432,11 +440,25 @@ object GarasuChapterUpscaler {
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val pixels = bounds.outWidth.toLong() * bounds.outHeight
-        if (bounds.outWidth < 16 || bounds.outHeight < 16 || pixels > MAX_SOURCE_PIXELS) {
+        val tooSmall = bounds.outWidth < 16 || bounds.outHeight < 16
+        val tooBig = bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE
+        if (tooSmall || tooBig) {
             keep.createNewFile()
             return true
         }
+        // Large pages are upscaled too; only if there isn't the memory for one does it keep its original
+        return try {
+            upscaleDecoded(bytes, index, dir, keep)
+        } catch (e: OutOfMemoryError) {
+            logcat(LogPriority.WARN) {
+                "Garasu upscaler: not enough memory for page $index (${bounds.outWidth}×${bounds.outHeight})"
+            }
+            keep.createNewFile()
+            true
+        }
+    }
+
+    private suspend fun upscaleDecoded(bytes: ByteArray, index: Int, dir: File, keep: File): Boolean {
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (page == null) {
@@ -465,7 +487,7 @@ object GarasuChapterUpscaler {
                         mutableStatus.update { it.copy(unsupported = true) }
                         return false
                     }
-                    save(upscaled, dir, index)
+                    if (!save(upscaled, dir, index)) keep.createNewFile()
                     return true
                 } finally {
                     upscaled.recycle()
@@ -476,8 +498,8 @@ object GarasuChapterUpscaler {
         }
     }
 
-    /** Writes the page next to its final name first, so the reader never reads a half-written one. */
-    private fun save(bitmap: Bitmap, dir: File, index: Int) {
+    /** Writes the page next to its final name first, so the reader never reads half of one; false if it can't. */
+    private fun save(bitmap: Bitmap, dir: File, index: Int): Boolean {
         val webp = bitmap.width <= WEBP_MAX_SIDE && bitmap.height <= WEBP_MAX_SIDE
         val format = when {
             !webp -> Bitmap.CompressFormat.JPEG
@@ -486,11 +508,15 @@ object GarasuChapterUpscaler {
         }
         val name = if (webp) "$index.webp" else "$index.jpg"
         val temp = File(dir, "$name.tmp")
-        temp.outputStream().buffered().use { bitmap.compress(format, QUALITY, it) }
-        if (!temp.renameTo(File(dir, name))) {
+        val written = temp.outputStream().buffered().use { bitmap.compress(format, QUALITY, it) }
+        if (!written || temp.length() == 0L || !temp.renameTo(File(dir, name))) {
+            logcat(LogPriority.WARN) {
+                "Garasu upscaler: couldn't save page $index (${bitmap.width}×${bitmap.height})"
+            }
             temp.delete()
-            error("Couldn't save page $index")
+            return false
         }
+        return true
     }
 
     /** Waits while the reader scrolls, the battery is low (or saver is on) without a charger, or it's hot. */

@@ -1,5 +1,7 @@
 ### What's new
 
+- **Large pages upscaled too:** pages over 10 million pixels used to keep their originals; now every page is
+  upscaled (a page only stays original if it's animated, or if the device runs out of memory for it).
 - **Upscaled badge:** the page number capsule at the bottom of the reader says whether the page you're on is
   **Upscaled** (a sparkle in the accent colour) or still the **Original**. On an original page of the chapter
   being upscaled it shows how far that is (for example "Original · upscaling 12 of 43"), or that it's paused.
