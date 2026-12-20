@@ -1,16 +1,14 @@
 ### What's new
 
-- **Faster Real-ESRGAN on the NPU (test):** its last steps are one convolution, each activation (PReLU) is one
-  step, and tiles are copied in and out while the NPU works, through ordinary memory in one go each way (the
-  NPU's buffers are slow to touch a value at a time: that made 8-bit tiles take 109 ms of copying). The
-  Upscale test runs Real-ESRGAN · NPU four ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page),
-  and 420 px tiles in 8 bits and in 8-bit weights with 16-bit values (faster, less exact: the test says how far
-  each is from full precision). It shows the fastest; tap another line to see that version instead.
-- **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU** (what
-  the app uses now), **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
+- **Pages are upscaled with Real-ESRGAN on the NPU:** downloads, the pages just ahead of where you're reading,
+  and older downloads while charging now use Real-ESRGAN on the NPU (420 px tiles, 8-bit weights and 16-bit
+  values: as good as full precision to the eye, about 0.3 s for an 800×1040 part). Only the NPU: where it can't
+  run, pages stay as they are. The first page takes a few seconds more while the NPU compiles the model.
+  "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU**, **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
   NPU (no fallback); if it can't run a model, the test says why. The first NPU run compiles the model for this
   chip, which can take a while. For Anime4K on the NPU it also shows how far the result is from the GPU's (the same
-  network, so they should match). Reading and downloads still use Anime4K on the GPU until the NPU proves itself.
+  network, so they should match).
 - **Upscaling that keeps up:** pages are now upscaled with Anime4K (a small network made for real-time video)
   instead of Real-ESRGAN: a fraction of a second per page on the GPU instead of about 16 seconds, with far less
   power and memory.

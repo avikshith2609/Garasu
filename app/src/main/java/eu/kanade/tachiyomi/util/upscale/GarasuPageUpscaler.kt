@@ -23,13 +23,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 // KMK -->
 /**
- * Garasu: turns one page image into its upscaled JPEG with [GarasuAnime4K], for the reader (pages just ahead of
- * the one being read), the downloader (each page as it arrives) and the background upscaler (older downloads,
- * while charging).
+ * Garasu: turns one page image into its upscaled JPEG with Real-ESRGAN on the NPU ([GarasuNpu]), for the reader
+ * (pages just ahead of the one being read), the downloader (each page as it arrives) and the background upscaler
+ * (older downloads, while charging). Only the NPU: where it can't run, pages stay as they are.
  *
  * One page at a time, so memory stays at about one page's worth: the reader's pages go first, and downloads and
- * the background wait while one is waiting. Work that isn't for the page about to be shown leaves the GPU to the
- * reader while it scrolls (a short pause between bands).
+ * the background wait while one is waiting. Work that isn't for the page about to be shown pauses for a moment
+ * between groups of tiles while the reader scrolls.
  */
 object GarasuPageUpscaler {
 
@@ -51,7 +51,7 @@ object GarasuPageUpscaler {
     /** No image file can be wider or taller than this (JPEG's limit). */
     private const val MAX_SIDE = 65_535
 
-    /** Results checked against their page this run of the app (a broken GPU shows on the first one). */
+    /** Results checked against their page this run of the app (a broken upscaler shows on the first one). */
     private const val CHECKS = 3
 
     private const val PREFS = "garasu_page_upscaler"
@@ -69,6 +69,27 @@ object GarasuPageUpscaler {
 
     fun isEnabled(): Boolean = readerPreferences.garasuUpscaleDownloads.get()
 
+    /**
+     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles with 8-bit weights and 16-bit values (as
+     * good as full precision to the eye, and faster), or the next best this build has.
+     */
+    private val pageModels = listOf(
+        GarasuNpu.Model.RealEsrgan420Int16,
+        GarasuNpu.Model.RealEsrgan420,
+        GarasuNpu.Model.RealEsrgan,
+    )
+
+    @Volatile
+    private var pageModel: GarasuNpu.Model? = null
+
+    fun pageModel(context: Context): GarasuNpu.Model? =
+        pageModel ?: pageModels.firstOrNull { GarasuNpu.hasModel(context, it) }?.also { pageModel = it }
+
+    /** Whether this device and build can upscale pages at all (an NPU LiteRT supports, and the model). */
+    fun isAvailable(context: Context): Boolean =
+        GarasuNpu.isSupportedDevice() && GarasuUpscaler.hasLibrary(context) && pageModel(context) != null
+
+    /** Anime4K's variant, for the Upscale test's comparison on the GPU. */
     fun variant(): GarasuAnime4K.Variant = if (readerPreferences.garasuUpscaleDenoise.get()) {
         GarasuAnime4K.Variant.Denoise
     } else {
@@ -85,15 +106,18 @@ object GarasuPageUpscaler {
     }
 
     /** Whether pages can be upscaled now (switched on, and it works on this device). */
-    fun canUpscale(context: Context): Boolean =
-        isEnabled() && !isBroken(context) && GarasuAnime4K.isAvailable(context)
+    fun canUpscale(context: Context): Boolean = isEnabled() && !isBroken(context) && isAvailable(context)
 
-    /** Runs [block] with the GPU to itself (between pages being upscaled for the reader or downloads). */
+    private fun markBroken(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_BROKEN, true).apply()
+    }
+
+    /** Runs [block] with the upscaler to itself (between pages being upscaled for the reader or downloads). */
     suspend fun <T> exclusive(block: suspend () -> T): T = gate.withLock { block() }
 
     /**
      * Writes the upscaled JPEG of the image in [bytes] to [open]'s stream. [yieldToReader] says whether to pause
-     * between bands while the reader scrolls (work nobody is waiting for).
+     * between groups of tiles while the reader scrolls (work nobody is waiting for).
      */
     suspend fun upscaleToJpeg(
         context: Context,
@@ -140,22 +164,28 @@ object GarasuPageUpscaler {
         beforeBand: suspend () -> Unit,
         open: () -> OutputStream,
     ): Result {
-        if (!GarasuAnime4K.prepare(context, variant())) return Result.Kept
+        val model = pageModel(context) ?: return Result.Kept
+        // (the first time, the NPU compiles the model: a few seconds)
+        val error = GarasuNpu.prepare(context, model)
+        if (error != null) {
+            logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); upscaling is off" }
+            markBroken(context)
+            return Result.Broken
+        }
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return Result.Kept
         try {
-            val upscaled = GarasuAnime4K.upscale2x(page) {
+            val upscaled = GarasuNpu.upscale2x(page) {
                 beforeBand()
-                // Leave the GPU to the reader for a moment while it scrolls
+                // Leave the device to the reader for a moment while it scrolls
                 if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) delay(12)
             } ?: return Result.Kept
             try {
                 if (checked < CHECKS) {
                     checked++
                     if (GarasuUpscaler.looksBroken(page, upscaled)) {
-                        logcat(LogPriority.ERROR) { "Garasu: Anime4K drew a page wrong; upscaling is off" }
-                        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                            .putBoolean(PREF_BROKEN, true).apply()
+                        logcat(LogPriority.ERROR) { "Garasu: the NPU drew a page wrong; upscaling is off" }
+                        markBroken(context)
                         return Result.Broken
                     }
                 }

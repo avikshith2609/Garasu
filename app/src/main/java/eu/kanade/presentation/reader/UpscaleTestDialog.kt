@@ -194,7 +194,8 @@ private const val ENGINE_ANIME4K = 10
 private const val ENGINE_NPU_ANIME4K = 20
 private const val ENGINE_NPU_ESRGAN = 21
 
-private fun defaultEngine(): Int = ENGINE_ANIME4K
+/** What pages are upscaled with: Real-ESRGAN on the NPU. */
+private fun defaultEngine(): Int = ENGINE_NPU_ESRGAN
 
 private sealed interface UpscaleTestState {
     data object LoadingModel : UpscaleTestState

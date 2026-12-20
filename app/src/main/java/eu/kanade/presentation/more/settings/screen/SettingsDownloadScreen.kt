@@ -15,7 +15,6 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
-import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -98,7 +97,7 @@ object SettingsDownloadScreen : SearchableSettings {
         val readerPreferences = remember { Injekt.get<ReaderPreferences>() }
         val enabled by readerPreferences.garasuUpscaleDownloads.collectAsState()
         val status by GarasuChapterUpscaler.status.collectAsState()
-        val available = remember { GarasuAnime4K.isAvailable(context) }
+        val available = remember { GarasuPageUpscaler.isAvailable(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
 
         val paused = when (status.paused) {
@@ -140,12 +139,6 @@ object SettingsDownloadScreen : SearchableSettings {
                         if (on) GarasuChapterUpscaler.onEnabled()
                         true
                     },
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = readerPreferences.garasuUpscaleDenoise,
-                    title = stringResource(KMR.strings.garasu_upscale_denoise),
-                    subtitle = stringResource(KMR.strings.garasu_upscale_denoise_summary),
-                    enabled = available && enabled,
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(KMR.strings.garasu_upscale_status),
