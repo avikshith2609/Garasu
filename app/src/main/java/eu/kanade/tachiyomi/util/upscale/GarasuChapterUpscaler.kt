@@ -85,7 +85,6 @@ object GarasuChapterUpscaler {
 
     private data class Reading(val manga: Manga, val chapter: Chapter, val page: Int, val next: Chapter?)
 
-    /** A chapter's pages in reading order, as the reader numbers them. */
     /**
      * A chapter's pages in reading order, as the reader numbers them, and [done]: those its marker already accounts
      * for (left as they are when the chapter is written again).
