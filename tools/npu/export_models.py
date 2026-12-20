@@ -199,6 +199,130 @@ def esrgan_module(layers, tile: int):
     return Module()
 
 
+def body_conv(x: np.ndarray, weight: np.ndarray, bias: np.ndarray) -> np.ndarray:
+    """A 3x3 convolution with zeros around, PyTorch's weight layout [out, in, k, k], in NumPy."""
+    k = weight.shape[2]
+    r = k // 2
+    height, width, _ = x.shape
+    padded = np.pad(x, ((r, r), (r, r), (0, 0)))
+    out = np.zeros((height, width, weight.shape[0]), np.float32) + bias
+    for ky in range(k):
+        for kx in range(k):
+            out += padded[ky:ky + height, kx:kx + width] @ weight[:, :, ky, kx].T
+    return out
+
+
+def body_activations(layers, images):
+    """Each body layer's output (every convolution but the last, and each PReLU) over [images], as samples."""
+    last = max(i for i, layer in enumerate(layers) if layer[0] == "conv")
+    samples = {}
+    for image in images:
+        x = image
+        for index, layer in enumerate(layers[:last]):
+            if layer[0] == "conv":
+                x = body_conv(x, layer[1], layer[2])
+            else:
+                x = np.where(x > 0, x, x * layer[1])
+            samples.setdefault(index, []).append(x)
+    return samples
+
+
+def equalize(layers, images, alpha: float = 0.5, cap: float = 64.0):
+    """Evens out the channels' ranges for 8 bits, which keep one range per tensor: each body convolution's output
+    channel is scaled up by s (its weights and bias), and the next convolution reads it divided by s. PReLU passes
+    a scale through unchanged (PReLU(s x) = s PReLU(x) for s > 0), so the network computes exactly the same. s is
+    (largest channel's range / this channel's) ** alpha: channels with small ranges get more of the 8 bits, and
+    alpha < 1 keeps the next convolution's weights for them from becoming too small for their own 8 bits."""
+    layers = [list(layer) for layer in layers]
+    convs = [i for i, layer in enumerate(layers) if layer[0] == "conv"]
+    samples = body_activations(layers, images)
+    for current, following in zip(convs, convs[1:]):
+        extent = np.max([np.abs(x).reshape(-1, x.shape[2]).max(0) for x in samples[current]], axis=0)
+        extent = np.maximum(extent, 1e-6)
+        scale = np.clip((extent.max() / extent) ** alpha, 1.0, cap).astype(np.float32)
+        layers[current][1] = layers[current][1] * scale[:, None, None, None]
+        layers[current][2] = layers[current][2] * scale
+        layers[following][1] = layers[following][1] / scale[None, :, None, None]
+    return [tuple(layer) for layer in layers]
+
+
+def clipped_ranges(layers, images, percentile: float = 99.99):
+    """Each body layer's output range for 8 bits, leaving out the rarest (100 - percentile)% at each end: the min to
+    max TFLite's calibrator takes spends most of the 256 steps on a few extreme values."""
+    ranges = []
+    for index, outputs in sorted(body_activations(layers, images).items()):
+        values = np.concatenate([x.ravel() for x in outputs])
+        ranges.append((index, float(np.percentile(values, 100 - percentile)), float(np.percentile(values, percentile))))
+    return ranges
+
+
+def set_ranges(path: Path, ranges) -> None:
+    """Rewrites the 8-bit ranges of Real-ESRGAN's body (each CONV_2D read by a PRELU, and each PRELU) in the model at
+    [path] to [ranges] (from clipped_ranges, in order), and the biases of the convolutions reading them (an int8
+    convolution's bias is stored in steps of its input's scale times its weights')."""
+    from tensorflow.lite.python import schema_py_generated as schema
+    from tensorflow.lite.tools import flatbuffer_utils
+
+    model = flatbuffer_utils.read_model(str(path))
+    graph = model.subgraphs[0]
+    codes = [max(code.builtinCode, code.deprecatedBuiltinCode) for code in model.operatorCodes]
+    ops = schema.BuiltinOperator
+    producer = {int(t): op for op in graph.operators for t in op.outputs}
+    readers = {}
+    for op in graph.operators:
+        for t in op.inputs:
+            readers.setdefault(int(t), []).append(op)
+
+    def made_by(tensor, code):
+        return tensor in producer and codes[producer[tensor].opcodeIndex] == code
+
+    # The body, in order: from the PRELU after the first convolution (which reads the input, not a PRELU), along
+    # PRELU -> CONV_2D -> PRELU
+    body = [op for op in graph.operators
+            if codes[op.opcodeIndex] == ops.PRELU and made_by(int(op.inputs[0]), ops.CONV_2D)]
+    starts = [op for op in body if not made_by(int(producer[int(op.inputs[0])].inputs[0]), ops.PRELU)]
+    if len(starts) != 1:
+        raise RuntimeError(f"Found {len(starts)} starts of the body")
+    first = starts[0]
+    tensors = []
+    prelu = first
+    while prelu is not None:
+        tensors += [int(prelu.inputs[0]), int(prelu.outputs[0])]
+        following = [op for op in readers.get(int(prelu.outputs[0]), []) if codes[op.opcodeIndex] == ops.CONV_2D]
+        prelu = None
+        if len(following) == 1:
+            nxt = [op for op in readers.get(int(following[0].outputs[0]), []) if codes[op.opcodeIndex] == ops.PRELU]
+            prelu = nxt[0] if len(nxt) == 1 else None
+    if len(tensors) != len(ranges):
+        raise RuntimeError(f"Found {len(tensors)} body tensors for {len(ranges)} ranges")
+
+    changed = {}
+    for tensor_index, (_, low, high) in zip(tensors, ranges):
+        low, high = min(low, 0.0), max(high, 0.0)
+        scale = (high - low) / 255.0
+        zero = int(np.clip(np.round(-128 - low / scale), -128, 127))
+        quantization = graph.tensors[tensor_index].quantization
+        changed[tensor_index] = (float(quantization.scale[0]), scale)
+        quantization.scale = [scale]
+        quantization.zeroPoint = [zero]
+        quantization.min = None
+        quantization.max = None
+
+    for op in graph.operators:
+        if codes[op.opcodeIndex] != ops.CONV_2D or int(op.inputs[0]) not in changed or len(op.inputs) < 3:
+            continue
+        old_input, new_input = changed[int(op.inputs[0])]
+        bias = graph.tensors[int(op.inputs[2])]
+        buffer = model.buffers[bias.buffer]
+        values = np.frombuffer(np.asarray(buffer.data, np.uint8).tobytes(), np.int32).astype(np.float64)
+        old_scales = np.asarray(bias.quantization.scale, np.float64)
+        new_scales = old_scales / old_input * new_input
+        requantized = np.clip(np.round(values * old_scales / new_scales), -2 ** 31, 2 ** 31 - 1).astype("<i4")
+        buffer.data = np.frombuffer(requantized.tobytes(), np.uint8)
+        bias.quantization.scale = list(new_scales)
+    flatbuffer_utils.write_model(model, str(path))
+
+
 def esrgan_numpy(layers, image: np.ndarray) -> np.ndarray:
     """The network in NumPy, written from ncnn's layer list (PyTorch's pixel shuffle order), as a third opinion."""
     def conv(x, weight, bias):
@@ -579,7 +703,7 @@ def fuse_prelu(source: Path, target: Path) -> int:
     return len(replaced)
 
 
-def calibration_images(size: int, count: int = 16):
+def calibration_images(size: int, count: int = 16):  # noqa: C901 - one kind of tile per branch
     """Tiles like pages, for 8-bit calibration: line art, screentone, text-like strokes on white, soft shading."""
     rng = np.random.default_rng(1234)
     y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
@@ -742,6 +866,10 @@ def main() -> None:
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"
+            if bits == 8:
+                # Channels evened out for 8 bits (computes the same), and clipped ranges written in afterwards
+                small = list(calibration_images(128, 12))
+                layers = equalize(layers, small)
             convert(esrgan_module(layers, tile), target)
             prelus = sum(1 for layer in layers if layer[0] == "prelu")
             fused = fuse_prelu(target, target)
@@ -754,6 +882,8 @@ def main() -> None:
                     print(f"  ({bits}-bit with PRELU: {e}; trying PReLU as RELU, SUB, MUL, ADD)")
                     convert(esrgan_module(layers, tile), target)
                     quantize(target, target, tile, bits)
+                if bits == 8:
+                    set_ranges(target, clipped_ranges(layers, small))
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:

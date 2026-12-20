@@ -5,6 +5,10 @@
   values: as good as full precision to the eye, about 0.3 s for an 800×1040 part). Only the NPU: where it can't
   run, pages stay as they are. The first page takes a few seconds more while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **Upscale test: 8-bit Real-ESRGAN, tuned:** the 8-bit version's channels are evened out (the network computes
+  the same) and its ranges leave out the rarest extreme values, so its 256 steps go where pages are: in a
+  simulation it has about half the error of the blotchy one. Tap its line in the test to compare it with the
+  others; it's still only in the test.
 - **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU**, **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
   NPU (no fallback); if it can't run a model, the test says why. The first NPU run compiles the model for this
   chip, which can take a while. For Anime4K on the NPU it also shows how far the result is from the GPU's (the same
