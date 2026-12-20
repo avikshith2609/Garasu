@@ -21,6 +21,8 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <condition_variable>
+#include <functional>
 #include <thread>
 #include <vector>
 
@@ -89,6 +91,7 @@ struct Runtime {
     uint8_t inByte[256]{};   // byte -> input byte (quantized)
     uint8_t outByte[256]{};  // output byte (quantized, as stored) -> pixel byte
     int tile = 0;
+    bool gpu = false;
     std::string path;
     std::string error;
     std::string libraries;
@@ -161,8 +164,9 @@ struct Runtime {
         }
     }
 
-    bool load(const std::string& modelPath, const std::string& cacheDir, const std::string& libraryDir) {
-        if (compiled && path == modelPath) return true;
+    // [useGpu]: LiteRT's GPU accelerator (OpenCL, or OpenGL), otherwise the NPU
+    bool load(const std::string& modelPath, const std::string& cacheDir, const std::string& libraryDir, bool useGpu) {
+        if (compiled && path == modelPath && gpu == useGpu) return true;
         close();
         error.clear();
         if (!library) {
@@ -192,7 +196,9 @@ struct Runtime {
         }
         if (!okay(LiteRtCreateEnvironment_(3, environmentOptions, &environment), "Setting up LiteRT") ||
             !okay(LiteRtCreateOptions_(&options), "Creating options") ||
-            !okay(LiteRtSetOptionsHardwareAccelerators_(options, kLiteRtHwAcceleratorNpu), "Choosing the NPU") ||
+            !okay(LiteRtSetOptionsHardwareAccelerators_(options, useGpu ? kLiteRtHwAcceleratorGpu
+                                                                        : kLiteRtHwAcceleratorNpu),
+                  useGpu ? "Choosing the GPU" : "Choosing the NPU") ||
             !okay(LiteRtCreateModelFromFile_(environment, modelPath.c_str(), &model), "Reading the model")) {
             return false;
         }
@@ -224,12 +230,16 @@ struct Runtime {
         }
         makeTables();
 
-        if (!okay(LiteRtCreateCompiledModel_(environment, model, options, &compiled), "Compiling for the NPU")) {
+        if (!okay(LiteRtCreateCompiledModel_(environment, model, options, &compiled),
+                  useGpu ? "Setting up on the GPU" : "Compiling for the NPU")) {
             return false;
         }
         bool whole = false;
         if (!okay(LiteRtCompiledModelIsFullyAccelerated_(compiled, &whole), "Checking the NPU's part")) return false;
-        if (!whole) return fail("The NPU can't run the whole model (part of it would fall back to the CPU)");
+        if (!whole) {
+            return fail(std::string(useGpu ? "The GPU" : "The NPU") +
+                        " can't run the whole model (part of it would fall back to the CPU)");
+        }
 
         LiteRtTensorBufferRequirements inputNeeds = nullptr;
         LiteRtTensorBufferRequirements outputNeeds = nullptr;
@@ -246,14 +256,64 @@ struct Runtime {
             }
         }
         tile = side;
+        gpu = useGpu;
         path = modelPath;
-        LOGI("Ready on the NPU: %s (%d px tiles, %s)", modelPath.c_str(), tile, in.quantized() ? "8-bit" : "float");
+        LOGI("Ready on the %s: %s (%d px tiles, %s)", useGpu ? "GPU" : "NPU", modelPath.c_str(), tile,
+             in.quantized() ? "8-bit" : "float");
         return true;
     }
 };
 
 std::mutex gLock;
 Runtime gRuntime;
+
+// One long-lived thread makes every call that sets up, runs or closes a model, so the accelerator always sees the
+// same thread (a GPU driver may tie its context to one). The JNI thread fills and reads buffers meanwhile.
+class Worker {
+public:
+    // Starts [job] on the worker; finish() waits for it
+    void start(std::function<void()> job) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (!thread_.joinable()) thread_ = std::thread([this] { loop(); });
+        job_ = std::move(job);
+        done_ = false;
+        changed_.notify_all();
+    }
+
+    void finish() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        changed_.wait(lock, [this] { return done_; });
+    }
+
+    void run(std::function<void()> job) {
+        start(std::move(job));
+        finish();
+    }
+
+private:
+    void loop() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        for (;;) {
+            changed_.wait(lock, [this] { return static_cast<bool>(job_); });
+            auto job = std::move(job_);
+            job_ = nullptr;
+            lock.unlock();
+            job();
+            lock.lock();
+            done_ = true;
+            changed_.notify_all();
+        }
+    }
+
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::function<void()> job_;
+    bool done_ = true;
+};
+
+// Never destroyed: its thread waits for work for as long as the process lives
+Worker& gWorker = *new Worker();
 
 // Where the time goes, since the last nativeTimings: tiles, then nanoseconds filling the input, running the model
 // (with handing the buffers over) and reading the output
@@ -383,16 +443,22 @@ struct Tiler {
 // Gets [model] ready on the NPU (compiling it the first time); "" when ready, otherwise why it can't run.
 extern "C" JNIEXPORT jstring JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeLoad(
-    JNIEnv* env, jobject, jstring model, jstring cache, jstring libraries) {
+    JNIEnv* env, jobject, jstring model, jstring cache, jstring libraries, jboolean useGpu) {
     std::lock_guard<std::mutex> lock(gLock);
     const char* m = env->GetStringUTFChars(model, nullptr);
     const char* c = env->GetStringUTFChars(cache, nullptr);
     const char* l = env->GetStringUTFChars(libraries, nullptr);
-    const bool ok = gRuntime.load(m, c, l);
+    const std::string modelPath(m);
+    const std::string cacheDir(c);
+    const std::string libraryDir(l);
     env->ReleaseStringUTFChars(model, m);
     env->ReleaseStringUTFChars(cache, c);
     env->ReleaseStringUTFChars(libraries, l);
-    if (!ok) gRuntime.close();
+    bool ok = false;
+    gWorker.run([&] {
+        ok = gRuntime.load(modelPath, cacheDir, libraryDir, useGpu == JNI_TRUE);
+        if (!ok) gRuntime.close();
+    });
     return env->NewStringUTF(ok ? "" : gRuntime.error.c_str());
 }
 
@@ -404,7 +470,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject)
 
 // Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size). Each tile
 // covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
-// While the NPU runs a tile (on its own thread), the next one is filled in and the one before read out. 0 on
+// While the accelerator runs a tile (on the worker thread), the next one is filled in and the one before read out. 0 on
 // success.
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
@@ -451,7 +517,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
             Slot& other = rt.slots[(t - first + 1) & 1];
             LiteRtStatus status = kLiteRtStatusOk;
             int64_t runNs = 0;
-            std::thread npu([&] {
+            gWorker.start([&] {
                 const int64_t start = now();
                 status = rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &running.input, 1, &running.output);
                 runNs = now() - start;
@@ -464,7 +530,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
             if (ok && t > first) ok = tiler.read(other, t - 1);
             gFillNs += filled - started;
             gReadNs += now() - filled;
-            npu.join();
+            gWorker.finish();
             gRunNs += runNs;
             if (!ok) {
                 result = -5;

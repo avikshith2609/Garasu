@@ -59,8 +59,9 @@ smaller `Garasu-r<number>-arm64-v8a.apk` for nearly every phone and tablet from 
 - **Upscaled pages**: pages are redrawn at twice the resolution with Real-ESRGAN (realesr-animevideov3) on the
   NPU of MediaTek chips LiteRT supports (420 px tiles, 8-bit weights and 16-bit values; a few seconds for a long
   page): as chapters download, and just ahead of where you're reading, so a page is ready before it comes into
-  view and never changes on screen. Chapters downloaded before are done while charging. Only the NPU: elsewhere
-  pages stay as they are. Settings → Downloads → Upscaling. **Upscale test**: long-press a page → Upscale shows
+  view and never changes on screen. Chapters downloaded before are done while charging. Where the NPU can't
+  run, pages stay as they are, or with **Use the GPU when the NPU can't** on, the same network runs on the GPU
+  (LiteRT's GPU accelerator). Settings → Downloads → Upscaling. **Upscale test**: long-press a page → Upscale shows
   part of it before and after, with Real-ESRGAN or Anime4K on the NPU or the GPU, and the time taken.
 - **Zoom for long strips:** pick a zoom from 100% down to 30% in the reader settings, or pinch in (fingers
   together) to make the pages narrower. The zoom is kept for every series (one for portrait, one for

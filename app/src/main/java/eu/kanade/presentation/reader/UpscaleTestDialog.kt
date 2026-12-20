@@ -184,15 +184,18 @@ fun UpscaleTestDialog(
 }
 
 /**
- * Run in [mode]: [ENGINE_ANIME4K] (GPU), [ENGINE_NPU_ANIME4K], [ENGINE_NPU_ESRGAN], or Real-ESRGAN on the GPU in
- * GarasuUpscaler.MODE_*; with [fallback], Real-ESRGAN on the GPU moves to safer set-ups while the result comes out
- * wrong. Anime4K uses the shader the app uses (with or without Clean up compression).
+ * Run in [mode]: [ENGINE_ANIME4K] (GPU), [ENGINE_NPU_ANIME4K], [ENGINE_NPU_ESRGAN], [ENGINE_GPU_ESRGAN] (LiteRT on
+ * the GPU), or Real-ESRGAN with ncnn on the GPU in GarasuUpscaler.MODE_*; with [fallback], ncnn moves to safer
+ * set-ups while the result comes out wrong. Anime4K uses its shader (with or without Clean up compression).
  */
 private data class TestRequest(val mode: Int, val fallback: Boolean)
 
 private const val ENGINE_ANIME4K = 10
 private const val ENGINE_NPU_ANIME4K = 20
 private const val ENGINE_NPU_ESRGAN = 21
+
+/** Real-ESRGAN on the GPU through LiteRT, the same models as on the NPU (the GPU fallback for pages). */
+private const val ENGINE_GPU_ESRGAN = 22
 
 /** What pages are upscaled with: Real-ESRGAN on the NPU. */
 private fun defaultEngine(): Int = ENGINE_NPU_ESRGAN
@@ -360,24 +363,25 @@ private suspend fun runNpu(
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
     val denoise = GarasuPageUpscaler.variant() == GarasuAnime4K.Variant.Denoise
+    val gpu = engine == ENGINE_GPU_ESRGAN
+    val accelerator = if (gpu) GarasuNpu.Accelerator.Gpu else GarasuNpu.Accelerator.Npu
     val model = when {
-        engine == ENGINE_NPU_ESRGAN -> GarasuNpu.Model.RealEsrgan
+        engine == ENGINE_NPU_ESRGAN || gpu -> GarasuNpu.Model.RealEsrgan
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    // Real-ESRGAN in 256 and 420 px tiles, and in integers, to see what's faster here (and how each looks)
-    val models = if (model == GarasuNpu.Model.RealEsrgan) {
-        listOf(
+    // Real-ESRGAN in 256 and 420 px tiles (and on the NPU in integers), to see what's faster here and how each
+    // looks. The GPU takes the float models only.
+    val models = when {
+        gpu -> listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrgan420)
+        model == GarasuNpu.Model.RealEsrgan -> listOf(
             GarasuNpu.Model.RealEsrgan,
             GarasuNpu.Model.RealEsrgan420,
             GarasuNpu.Model.RealEsrgan420Int8,
             GarasuNpu.Model.RealEsrgan420Int16,
         )
-            .filter { GarasuNpu.hasModel(context, it) }
-            .ifEmpty { listOf(model) }
-    } else {
-        listOf(model)
-    }
+        else -> listOf(model)
+    }.filter { GarasuNpu.hasModel(context, it) }.ifEmpty { listOf(model) }
     return GarasuPageUpscaler.exclusive {
         val runs = mutableListOf<TileRun>()
         var best: Bitmap? = null
@@ -387,7 +391,7 @@ private suspend fun runNpu(
         var reference: Bitmap? = null
         for ((index, candidate) in models.withIndex()) {
             onProgress(UpscaleTestState.Preparing)
-            val error = GarasuNpu.prepare(context, candidate)
+            val error = GarasuNpu.prepare(context, candidate, accelerator)
             if (error != null) {
                 if (index == 0) {
                     best?.recycle()
@@ -479,6 +483,7 @@ private fun modeName(mode: Int): String = stringResource(
         ENGINE_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k_gpu
         ENGINE_NPU_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k_npu
         ENGINE_NPU_ESRGAN -> KMR.strings.garasu_upscale_engine_esrgan_npu
+        ENGINE_GPU_ESRGAN -> KMR.strings.garasu_upscale_engine_esrgan_gpu
         GarasuUpscaler.MODE_GPU -> KMR.strings.garasu_upscale_mode_gpu
         GarasuUpscaler.MODE_GPU_FULL -> KMR.strings.garasu_upscale_mode_gpu_full
         else -> KMR.strings.garasu_upscale_mode_cpu
@@ -500,10 +505,9 @@ private fun decodeRegion(bytes: ByteArray, rect: Rect): Bitmap? {
     }
 }
 
-/** Anime4K on the GPU (what the app uses now) or the NPU, and Real-ESRGAN on the NPU or the GPU. */
+/** Anime4K on the GPU or the NPU, and Real-ESRGAN on the NPU (what pages use) or the GPU (the fallback). */
 @Composable
 private fun EngineSwitcher(mode: Int, onMode: (TestRequest) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     val selected = when (mode) {
         ENGINE_ANIME4K -> 0
         ENGINE_NPU_ANIME4K -> 1
@@ -515,7 +519,7 @@ private fun EngineSwitcher(mode: Int, onMode: (TestRequest) -> Unit, modifier: M
             modeName(ENGINE_ANIME4K),
             modeName(ENGINE_NPU_ANIME4K),
             modeName(ENGINE_NPU_ESRGAN),
-            stringResource(KMR.strings.garasu_upscale_engine_esrgan_gpu),
+            modeName(ENGINE_GPU_ESRGAN),
         ),
         selectedIndex = selected,
         onSelect = {
@@ -525,7 +529,7 @@ private fun EngineSwitcher(mode: Int, onMode: (TestRequest) -> Unit, modifier: M
                         0 -> TestRequest(ENGINE_ANIME4K, false)
                         1 -> TestRequest(ENGINE_NPU_ANIME4K, false)
                         2 -> TestRequest(ENGINE_NPU_ESRGAN, false)
-                        else -> TestRequest(GarasuUpscaler.savedMode(context), true)
+                        else -> TestRequest(ENGINE_GPU_ESRGAN, false)
                     },
                 )
             }

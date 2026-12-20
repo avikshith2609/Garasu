@@ -25,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Garasu: turns one page image into its upscaled JPEG with Real-ESRGAN on the NPU ([GarasuNpu]), for the reader
  * (pages just ahead of the one being read), the downloader (each page as it arrives) and the background upscaler
- * (older downloads, while charging). Only the NPU: where it can't run, pages stay as they are.
+ * (older downloads, while charging). Where the NPU can't run, pages stay as they are, or, with the GPU fallback on,
+ * are upscaled with the same network on the GPU (LiteRT's GPU accelerator).
  *
  * One page at a time, so memory stays at about one page's worth: the reader's pages go first, and downloads and
  * the background wait while one is waiting. Work that isn't for the page about to be shown pauses for a moment
@@ -57,6 +58,9 @@ object GarasuPageUpscaler {
     private const val PREFS = "garasu_page_upscaler"
     private const val PREF_BROKEN = "broken"
 
+    /** The NPU couldn't take the model on this device: pages go to the GPU, if the fallback is on. */
+    private const val PREF_NPU_FAILED = "npu_failed"
+
     private val readerPreferences: ReaderPreferences by lazy { Injekt.get<ReaderPreferences>() }
     private val gate = Mutex()
     private val readerWaiting = MutableStateFlow(0)
@@ -85,9 +89,37 @@ object GarasuPageUpscaler {
     fun pageModel(context: Context): GarasuNpu.Model? =
         pageModel ?: pageModels.firstOrNull { GarasuNpu.hasModel(context, it) }?.also { pageModel = it }
 
-    /** Whether this device and build can upscale pages at all (an NPU LiteRT supports, and the model). */
-    fun isAvailable(context: Context): Boolean =
-        GarasuNpu.isSupportedDevice() && GarasuUpscaler.hasLibrary(context) && pageModel(context) != null
+    /** The GPU fallback's models: LiteRT's GPU takes floats, and 420 px tiles were faster on the NPU. */
+    private val gpuModels = listOf(GarasuNpu.Model.RealEsrgan420, GarasuNpu.Model.RealEsrgan)
+
+    @Volatile
+    private var gpuModel: GarasuNpu.Model? = null
+
+    private fun gpuModel(context: Context): GarasuNpu.Model? =
+        gpuModel ?: gpuModels.firstOrNull { GarasuNpu.hasModel(context, it) }?.also { gpuModel = it }
+
+    fun gpuFallback(): Boolean = readerPreferences.garasuUpscaleGpuFallback.get()
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Whether the NPU can upscale pages here (one LiteRT supports, the model, and it hasn't failed). */
+    private fun npuUsable(context: Context): Boolean =
+        GarasuNpu.isSupportedDevice() && GarasuUpscaler.hasLibrary(context) && pageModel(context) != null &&
+            !prefs(context).getBoolean(PREF_NPU_FAILED, false)
+
+    /** Whether this build can upscale on the GPU here (whether or not the fallback is on). */
+    fun canUseGpu(context: Context): Boolean =
+        GarasuUpscaler.hasLibrary(context) && GarasuNpu.hasGpu(context) && gpuModel(context) != null
+
+    /** The model and accelerator pages are upscaled with now: the NPU, or the GPU as the fallback. */
+    private fun engine(context: Context): Pair<GarasuNpu.Model, GarasuNpu.Accelerator>? = when {
+        npuUsable(context) -> pageModel(context)?.let { it to GarasuNpu.Accelerator.Npu }
+        gpuFallback() && canUseGpu(context) -> gpuModel(context)?.let { it to GarasuNpu.Accelerator.Gpu }
+        else -> null
+    }
+
+    /** Whether this device and build can upscale pages at all (on the NPU, or the GPU with the fallback on). */
+    fun isAvailable(context: Context): Boolean = engine(context) != null
 
     /** Anime4K's variant, for the Upscale test's comparison on the GPU. */
     fun variant(): GarasuAnime4K.Variant = if (readerPreferences.garasuUpscaleDenoise.get()) {
@@ -99,9 +131,9 @@ object GarasuPageUpscaler {
     fun isBroken(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_BROKEN, false)
 
-    /** Turned on again: tries this device again. */
+    /** Turned on again: tries this device again (the NPU too). */
     fun clearBroken(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_BROKEN, false).apply()
+        prefs(context).edit().putBoolean(PREF_BROKEN, false).putBoolean(PREF_NPU_FAILED, false).apply()
         checked = 0
     }
 
@@ -109,7 +141,7 @@ object GarasuPageUpscaler {
     fun canUpscale(context: Context): Boolean = isEnabled() && !isBroken(context) && isAvailable(context)
 
     private fun markBroken(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF_BROKEN, true).apply()
+        prefs(context).edit().putBoolean(PREF_BROKEN, true).apply()
     }
 
     /** Runs [block] with the upscaler to itself (between pages being upscaled for the reader or downloads). */
@@ -164,11 +196,16 @@ object GarasuPageUpscaler {
         beforeBand: suspend () -> Unit,
         open: () -> OutputStream,
     ): Result {
-        val model = pageModel(context) ?: return Result.Kept
-        // (the first time, the NPU compiles the model: a few seconds)
-        val error = GarasuNpu.prepare(context, model)
+        val (model, accelerator) = engine(context) ?: return Result.Kept
+        // (the first time, the model is compiled for the accelerator: a few seconds)
+        var error = GarasuNpu.prepare(context, model, accelerator)
+        if (error != null && accelerator == GarasuNpu.Accelerator.Npu && gpuFallback() && canUseGpu(context)) {
+            logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); using the GPU" }
+            prefs(context).edit().putBoolean(PREF_NPU_FAILED, true).apply()
+            error = gpuModel(context)?.let { GarasuNpu.prepare(context, it, GarasuNpu.Accelerator.Gpu) }
+        }
         if (error != null) {
-            logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); upscaling is off" }
+            logcat(LogPriority.ERROR) { "Garasu: pages can't be upscaled here ($error); upscaling is off" }
             markBroken(context)
             return Result.Broken
         }
@@ -184,7 +221,7 @@ object GarasuPageUpscaler {
                 if (checked < CHECKS) {
                     checked++
                     if (GarasuUpscaler.looksBroken(page, upscaled)) {
-                        logcat(LogPriority.ERROR) { "Garasu: the NPU drew a page wrong; upscaling is off" }
+                        logcat(LogPriority.ERROR) { "Garasu: $accelerator drew a page wrong; upscaling is off" }
                         markBroken(context)
                         return Result.Broken
                     }

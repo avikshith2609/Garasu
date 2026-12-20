@@ -397,5 +397,7 @@ android {
 dependencies {
     implementation("com.google.ai.edge.litert:litert:2.3.0")
     implementation("com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.3.0")
+    // LiteRT's GPU accelerator, for upscaling on the GPU where the NPU can't
+    implementation("com.google.ai.edge.litert:litert-gpu:2.3.0")
 }
 // KMK <--

@@ -11,11 +11,12 @@ import java.security.MessageDigest
 
 // KMK -->
 /**
- * Garasu: upscales pages on the NPU (MediaTek's, through Google's LiteRT and NeuroPilot), with the LiteRT models the
- * CI makes (tools/npu): Real-ESRGAN's anime video model and Anime4K's CNN x2 UL. The native side (npu_runner.cpp)
- * runs only on the NPU: a model it can't take whole isn't run, and [lastError] says why.
+ * Garasu: upscales pages on the NPU (MediaTek's, through Google's LiteRT and NeuroPilot) or, as a fallback, the GPU
+ * (LiteRT's GPU accelerator: OpenCL, or OpenGL), with the LiteRT models the CI makes (tools/npu): Real-ESRGAN's
+ * anime video model and Anime4K's CNN x2 UL. The native side (npu_runner.cpp) runs only on the accelerator asked
+ * for: a model it can't take whole isn't run, and [lastError] says why.
  *
- * The first time a model is used it's compiled for this NPU (this can take a while); the result is cached.
+ * The first time a model is used it's compiled for the accelerator (this can take a while); the result is cached.
  */
 object GarasuNpu {
 
@@ -38,6 +39,8 @@ object GarasuNpu {
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }
 
+    enum class Accelerator { Npu, Gpu }
+
     /** Tiles per native call: the NPU runs one while the next is copied in and the last copied out. */
     private const val BATCH = 8
 
@@ -55,6 +58,20 @@ object GarasuNpu {
 
     @Volatile
     private var loaded: Model? = null
+
+    @Volatile
+    private var loadedOn: Accelerator? = null
+
+    /** LiteRT's GPU accelerator libraries (from the litert-gpu package), any of which it can load. */
+    private val GPU_LIBRARIES = listOf(
+        "libLiteRtClGlAccelerator.so",
+        "libLiteRtOpenClAccelerator.so",
+        "libLiteRtGpuAccelerator.so",
+    )
+
+    /** An arm64 device with LiteRT's GPU accelerator in this build. */
+    fun hasGpu(context: Context): Boolean = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
+        GPU_LIBRARIES.any { File(context.applicationInfo.nativeLibraryDir, it).isFile }
 
     @Volatile
     private var padding = 0
@@ -80,16 +97,19 @@ object GarasuNpu {
     fun hasModel(context: Context, model: Model): Boolean = info(context, model) != null
 
     /**
-     * Gets [model] ready on the NPU: copies it out of the app the first time, compiles it for this NPU (cached)
+     * Gets [model] ready on [accelerator]: copies it out of the app the first time, compiles it for it (cached)
      * and loads it. Null when ready, otherwise why it can't run. Slow the first time: call off the main thread.
      */
     @Synchronized
-    fun prepare(context: Context, model: Model): String? {
-        if (loaded == model) return null
+    fun prepare(context: Context, model: Model, accelerator: Accelerator = Accelerator.Npu): String? {
+        if (loaded == model && loadedOn == accelerator) return null
         loaded = null
+        loadedOn = null
+        val gpu = accelerator == Accelerator.Gpu
         val error = try {
             when {
-                !isSupportedDevice() -> "This device has no MediaTek NPU that LiteRT supports"
+                gpu && !hasGpu(context) -> "This build has no GPU accelerator for this device"
+                !gpu && !isSupportedDevice() -> "This device has no MediaTek NPU that LiteRT supports"
                 !GarasuUpscaler.hasLibrary(context) -> "This build doesn't have the upscaler for this device"
                 else -> {
                     val info = info(context, model) ?: return "This build doesn't include the NPU model".also {
@@ -112,20 +132,28 @@ object GarasuNpu {
                     val known = Model.entries.map { it.key }.toSet()
                     File(context.noBackupFilesDir, "npu").listFiles()?.filter { it.name !in known }
                         ?.forEach { it.deleteRecursively() }
-                    val cache = File(directory, "compiled")
+                    val cache = File(directory, if (gpu) "compiled-gpu" else "compiled")
                     cache.mkdirs()
                     padding = info.padding
-                    GarasuUpscaler.noted(context, "setting up the NPU") {
-                        nativeLoad(file.absolutePath, cache.absolutePath, context.applicationInfo.nativeLibraryDir)
+                    GarasuUpscaler.noted(context, if (gpu) "setting up the GPU" else "setting up the NPU") {
+                        nativeLoad(
+                            file.absolutePath,
+                            cache.absolutePath,
+                            context.applicationInfo.nativeLibraryDir,
+                            gpu,
+                        )
                     }.ifEmpty { null }
                 }
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.WARN, e) { "Garasu: the NPU couldn't take ${model.key}" }
+            logcat(LogPriority.WARN, e) { "Garasu: the ${accelerator.name} couldn't take ${model.key}" }
             e.message ?: e.javaClass.simpleName
         }
         lastError = error
-        if (error == null) loaded = model
+        if (error == null) {
+            loaded = model
+            loadedOn = accelerator
+        }
         return error
     }
 
@@ -189,7 +217,7 @@ object GarasuNpu {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private external fun nativeLoad(model: String, cache: String, libraries: String): String
+    private external fun nativeLoad(model: String, cache: String, libraries: String, useGpu: Boolean): String
     private external fun nativeTileSize(): Int
     private external fun nativeTimings(): LongArray
     private external fun nativeTileCount(width: Int, height: Int, padding: Int): Int

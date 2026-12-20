@@ -97,7 +97,9 @@ object SettingsDownloadScreen : SearchableSettings {
         val readerPreferences = remember { Injekt.get<ReaderPreferences>() }
         val enabled by readerPreferences.garasuUpscaleDownloads.collectAsState()
         val status by GarasuChapterUpscaler.status.collectAsState()
-        val available = remember { GarasuPageUpscaler.isAvailable(context) }
+        val gpuFallback by readerPreferences.garasuUpscaleGpuFallback.collectAsState()
+        val available = remember(gpuFallback) { GarasuPageUpscaler.isAvailable(context) }
+        val gpuPossible = remember { GarasuPageUpscaler.canUseGpu(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
 
         val paused = when (status.paused) {
@@ -137,6 +139,18 @@ object SettingsDownloadScreen : SearchableSettings {
                     onValueChanged = { on ->
                         readerPreferences.garasuUpscaleDownloads.set(on)
                         if (on) GarasuChapterUpscaler.onEnabled()
+                        true
+                    },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuUpscaleGpuFallback,
+                    title = stringResource(KMR.strings.garasu_upscale_gpu_fallback),
+                    subtitle = stringResource(KMR.strings.garasu_upscale_gpu_fallback_summary),
+                    enabled = gpuPossible,
+                    onValueChanged = { on ->
+                        readerPreferences.garasuUpscaleGpuFallback.set(on)
+                        // A device the NPU failed on can now be tried again (on the GPU if it fails again)
+                        if (on && enabled) GarasuChapterUpscaler.onEnabled()
                         true
                     },
                 ),

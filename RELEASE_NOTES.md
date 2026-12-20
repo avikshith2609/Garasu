@@ -5,6 +5,11 @@
   values: as good as full precision to the eye, about 0.3 s for an 800×1040 part). Only the NPU: where it can't
   run, pages stay as they are. The first page takes a few seconds more while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **GPU fallback (optional):** Settings → Downloads → Upscaling → **Use the GPU when the NPU can't** (off by
+  default). Where the NPU isn't supported, or fails to load the model, pages are upscaled with the same
+  Real-ESRGAN on the GPU instead, through LiteRT's GPU accelerator (OpenCL, or OpenGL) rather than the old ncnn
+  path: the same models, tiles and overlapped copying as on the NPU. **Real-ESRGAN · GPU** in the Upscale test now
+  runs this, in 256 and 420 px tiles, with the time per tile.
 - **Upscale test: 8-bit Real-ESRGAN, tuned:** the 8-bit version's channels are evened out (the network computes
   the same) and its ranges leave out the rarest extreme values, so its 256 steps go where pages are: in a
   simulation it has about half the error of the blotchy one. Tap its line in the test to compare it with the

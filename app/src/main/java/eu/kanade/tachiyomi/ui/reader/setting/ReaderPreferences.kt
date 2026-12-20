@@ -126,6 +126,10 @@ class ReaderPreferences(
     // Garasu: the upscaler also smooths out compression noise (Anime4K's upscale + denoise network)
     val garasuUpscaleDenoise: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_denoise", true)
+
+    // Garasu: where the NPU can't upscale (unsupported, or it fails), use Real-ESRGAN on the GPU instead
+    val garasuUpscaleGpuFallback: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_gpu_fallback", false)
     // KMK <--
 
     // KMK -->

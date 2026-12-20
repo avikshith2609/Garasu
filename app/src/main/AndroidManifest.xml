@@ -70,6 +70,8 @@
         <uses-native-library android:name="libneuronusdk_adapter.9.mtk.so" android:required="false" />
         <uses-native-library android:name="libneuronusdk_adapter.10.mtk.so" android:required="false" />
         <uses-native-library android:name="libneuron_sys_util.mtk.so" android:required="false" />
+        <!-- Garasu: LiteRT's GPU accelerator uses OpenCL where the firmware exposes it (OpenGL otherwise) -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <!-- KMK -->
 
         <activity
