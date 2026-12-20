@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.model
 
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.InputStream
 
@@ -30,6 +31,9 @@ open class ReaderPage(
     // KMK -->
     /** Garasu: whether the page shown is upscaled (null: not known yet, or upscaling is off). */
     val garasuUpscaled = MutableStateFlow<Boolean?>(null)
+
+    /** Garasu: where it was upscaled (the NPU or the GPU), if that's known. */
+    val garasuUpscaledOn = MutableStateFlow<GarasuNpu.Accelerator?>(null)
 
     /** Garasu: the chapter's file already says how this page was upscaled (the reader leaves it as it is). */
     var garasuAtSource: Boolean = false

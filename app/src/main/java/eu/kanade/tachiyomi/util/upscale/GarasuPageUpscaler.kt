@@ -18,6 +18,7 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -68,8 +69,21 @@ object GarasuPageUpscaler {
     @Volatile
     private var checked = 0
 
-    /** Downloaded files that were upscaled, by chapter id, until the chapter is archived. */
-    private val downloaded = ConcurrentHashMap<Long, MutableSet<String>>()
+    /** Downloaded files that were upscaled (and where), by chapter id, until the chapter is archived. */
+    private val downloaded = ConcurrentHashMap<Long, ConcurrentHashMap<String, GarasuNpu.Accelerator>>()
+
+    /** Where pages would be upscaled now (the NPU, or the GPU as the fallback), or null if nowhere. */
+    fun currentAccelerator(context: Context): GarasuNpu.Accelerator? = engine(context)?.second
+
+    /** Notes beside an upscaled page [file] where it was upscaled (an empty "<file>.npu" or "<file>.gpu"). */
+    fun noteAccelerator(file: File, accelerator: GarasuNpu.Accelerator) {
+        GarasuNpu.Accelerator.entries.forEach { File("${file.path}.${it.tag}").delete() }
+        File("${file.path}.${accelerator.tag}").createNewFile()
+    }
+
+    /** Where the upscaled page [file] was upscaled, if it was noted. */
+    fun acceleratorOf(file: File): GarasuNpu.Accelerator? =
+        GarasuNpu.Accelerator.entries.firstOrNull { File("${file.path}.${it.tag}").exists() }
 
     fun isEnabled(): Boolean = readerPreferences.garasuUpscaleDownloads.get()
 
@@ -149,7 +163,8 @@ object GarasuPageUpscaler {
 
     /**
      * Writes the upscaled JPEG of the image in [bytes] to [open]'s stream. [yieldToReader] says whether to pause
-     * between groups of tiles while the reader scrolls (work nobody is waiting for).
+     * between groups of tiles while the reader scrolls (work nobody is waiting for); [onUpscaled] hears where it
+     * was upscaled, when it was.
      */
     suspend fun upscaleToJpeg(
         context: Context,
@@ -157,6 +172,7 @@ object GarasuPageUpscaler {
         priority: Priority,
         yieldToReader: () -> Boolean = { priority != Priority.Reader },
         beforeBand: suspend () -> Unit = {},
+        onUpscaled: (GarasuNpu.Accelerator) -> Unit = {},
         open: () -> OutputStream,
     ): Result {
         if (!canUpscale(context)) return Result.Kept
@@ -177,7 +193,7 @@ object GarasuPageUpscaler {
                     waiting = false
                 }
                 try {
-                    upscaleLocked(context, bytes, yieldToReader, beforeBand, open)
+                    upscaleLocked(context, bytes, yieldToReader, beforeBand, onUpscaled, open)
                 } catch (e: OutOfMemoryError) {
                     logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
                     Result.Kept
@@ -194,15 +210,17 @@ object GarasuPageUpscaler {
         bytes: ByteArray,
         yieldToReader: () -> Boolean,
         beforeBand: suspend () -> Unit,
+        onUpscaled: (GarasuNpu.Accelerator) -> Unit,
         open: () -> OutputStream,
     ): Result {
-        val (model, accelerator) = engine(context) ?: return Result.Kept
+        var (model, accelerator) = engine(context) ?: return Result.Kept
         // (the first time, the model is compiled for the accelerator: a few seconds)
         var error = GarasuNpu.prepare(context, model, accelerator)
         if (error != null && accelerator == GarasuNpu.Accelerator.Npu && gpuFallback() && canUseGpu(context)) {
             logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); using the GPU" }
             prefs(context).edit().putBoolean(PREF_NPU_FAILED, true).apply()
-            error = gpuModel(context)?.let { GarasuNpu.prepare(context, it, GarasuNpu.Accelerator.Gpu) }
+            accelerator = GarasuNpu.Accelerator.Gpu
+            error = gpuModel(context)?.let { GarasuNpu.prepare(context, it, accelerator) }
         }
         if (error != null) {
             logcat(LogPriority.ERROR) { "Garasu: pages can't be upscaled here ($error); upscaling is off" }
@@ -227,6 +245,7 @@ object GarasuPageUpscaler {
                     }
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+                if (written) onUpscaled(accelerator)
                 return if (written) Result.Upscaled else Result.Kept
             } finally {
                 upscaled.recycle()
@@ -257,7 +276,10 @@ object GarasuPageUpscaler {
             dir.findFile(tempName)?.delete()
             val temp = dir.createFile(tempName) ?: continue
             val bytes = file.openInputStream().use { it.readBytes() }
-            val result = upscaleToJpeg(context, bytes, Priority.Download) { temp.openOutputStream() }
+            var on: GarasuNpu.Accelerator? = null
+            val result = upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { on = it }) {
+                temp.openOutputStream()
+            }
             if (result != Result.Upscaled) {
                 temp.delete()
                 if (result == Result.Broken) return
@@ -274,7 +296,7 @@ object GarasuPageUpscaler {
                 continue
             }
             dir.findFile(asideName)?.delete()
-            downloaded.getOrPut(chapterId) { ConcurrentHashMap.newKeySet() }.add(finalName)
+            downloaded.getOrPut(chapterId) { ConcurrentHashMap() }[finalName] = on ?: GarasuNpu.Accelerator.Npu
         }
     }
 
@@ -289,8 +311,11 @@ object GarasuPageUpscaler {
             .filter { it.isFile && ImageUtil.isImage(it.name) }
             .mapNotNull { it.name }
             .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
-        val upscaled = images.withIndex().filter { it.value in names }.map { it.index }
-        val marker = GarasuChapterUpscaler.markerText(upscaled)
+        val upscaled = images.withIndex().filter { it.value in names }
+        val marker = GarasuChapterUpscaler.markerText(
+            upscaled.map { it.index },
+            upscaled.associate { it.index to names.getValue(it.value) },
+        )
         dir.findFile(GarasuChapterUpscaler.MARKER)?.delete()
         val file = dir.createFile(GarasuChapterUpscaler.MARKER) ?: return false
         file.openOutputStream().use { it.write(marker.toByteArray()) }

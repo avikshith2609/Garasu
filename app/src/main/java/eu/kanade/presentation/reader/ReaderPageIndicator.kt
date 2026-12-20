@@ -23,6 +23,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassSurface
@@ -40,6 +41,8 @@ fun ReaderPageIndicator(
     upscaled: Boolean? = null,
     /** Garasu: for an original page, how far its chapter's upscaling is (shown instead of "Original"). */
     upscaleProgress: String? = null,
+    /** Garasu: where an upscaled page was upscaled (the NPU or the GPU), if known. */
+    upscaledOn: GarasuNpu.Accelerator? = null,
     // KMK <--
 ) {
     // KMK -->
@@ -94,6 +97,10 @@ fun ReaderPageIndicator(
                     modifier = Modifier.size(14.dp),
                 )
                 val label = when {
+                    upscaled && upscaledOn == GarasuNpu.Accelerator.Npu ->
+                        stringResource(KMR.strings.garasu_upscale_badge_upscaled_npu)
+                    upscaled && upscaledOn == GarasuNpu.Accelerator.Gpu ->
+                        stringResource(KMR.strings.garasu_upscale_badge_upscaled_gpu)
                     upscaled -> stringResource(KMR.strings.garasu_upscale_badge_upscaled)
                     upscaleProgress != null -> upscaleProgress
                     else -> stringResource(KMR.strings.garasu_upscale_badge_original)

@@ -85,6 +85,7 @@ object GarasuLiveUpscaler {
                 return null
             }
         }
+        page.garasuUpscaledOn.value = GarasuPageUpscaler.acceleratorOf(file)
         page.garasuUpscaled.value = true
         return { file.inputStream() }
     }
@@ -134,17 +135,20 @@ object GarasuLiveUpscaler {
             dir.mkdirs()
             val file = file(chapterId, page.index)
             val temp = File(dir, "${page.index}.jpg.tmp")
+            var on: GarasuNpu.Accelerator? = null
             val result = GarasuPageUpscaler.upscaleToJpeg(
                 context = context,
                 bytes = bytes,
                 priority = GarasuPageUpscaler.Priority.Reader,
                 // Work nobody waits for yet steps aside while the reader scrolls
                 yieldToReader = { !awaited.get() },
+                onUpscaled = { on = it },
             ) { temp.outputStream() }
             if (result != GarasuPageUpscaler.Result.Upscaled || !temp.renameTo(file)) {
                 temp.delete()
                 return null
             }
+            on?.let { GarasuPageUpscaler.noteAccelerator(file, it) }
             return file
         } catch (e: CancellationException) {
             throw e

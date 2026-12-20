@@ -371,6 +371,7 @@ class ReaderActivity : BaseActivity() {
                         // KMK -->
                         upscaled = state.garasuPageUpscaled,
                         upscaleProgress = upscaleProgress,
+                        upscaledOn = state.garasuPageUpscaledOn,
                         // KMK <--
                     )
                 }

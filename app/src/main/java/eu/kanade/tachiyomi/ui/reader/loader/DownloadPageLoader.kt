@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import mihon.core.archive.archiveReader
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.injectLazy
@@ -75,8 +76,10 @@ internal class DownloadPageLoader(
         }
         if (marker != null) {
             val upscaled = GarasuChapterUpscaler.upscaledPages(marker, size)
+            val on = GarasuChapterUpscaler.upscaledOn(marker)
             forEach {
                 it.garasuAtSource = true
+                it.garasuUpscaledOn.value = on[it.index]
                 it.garasuUpscaled.value = it.index in upscaled
             }
             return this
@@ -87,6 +90,7 @@ internal class DownloadPageLoader(
             val original = page.stream ?: return@forEach
             page.stream = {
                 val ready = GarasuChapterUpscaler.readyPage(chapterId, page.index)
+                page.garasuUpscaledOn.value = ready?.let { GarasuPageUpscaler.acceleratorOf(it) }
                 page.garasuUpscaled.value = if (GarasuChapterUpscaler.isEnabled()) ready != null else null
                 ready?.inputStream() ?: original()
             }

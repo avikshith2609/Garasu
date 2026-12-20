@@ -103,6 +103,8 @@
     <string name="garasu_upscale_test_wrong">%1$s draws this page wrong on this device</string>
     <string name="garasu_upscale_test_fell_back">%1$s drew this page wrong on this device, so this used %2$s</string>
     <string name="garasu_upscale_badge_upscaled">Upscaled</string>
+    <string name="garasu_upscale_badge_upscaled_npu">Upscaled · NPU</string>
+    <string name="garasu_upscale_badge_upscaled_gpu">Upscaled · GPU</string>
     <string name="garasu_upscale_badge_original">Original</string>
     <string name="garasu_upscale_badge_progress">Original · upscaling %1$d of %2$d</string>
     <string name="garasu_upscale_badge_paused">Original · upscaling paused</string>
@@ -110,6 +112,10 @@
     <string name="garasu_upscale_downloads">Upscale pages</string>
     <string name="garasu_upscale_downloads_summary">Redraws pages at twice the resolution with Real-ESRGAN on the NPU: as chapters download, and just ahead of where you\'re reading. Chapters downloaded before are done while charging.</string>
     <string name="garasu_upscale_status">Status</string>
+    <string name="garasu_upscale_runs_on">Runs on</string>
+    <string name="garasu_upscale_runs_on_npu">The NPU (Real-ESRGAN)</string>
+    <string name="garasu_upscale_runs_on_gpu">The GPU (Real-ESRGAN), as the NPU can\'t here</string>
+    <string name="garasu_upscale_runs_on_nothing">Nothing: there\'s no NPU it can use here. Turn on the GPU fallback to use the GPU.</string>
     <string name="garasu_upscale_gpu_fallback">Use the GPU when the NPU can\'t</string>
     <string name="garasu_upscale_gpu_fallback_summary">Where the NPU isn\'t supported or fails, upscale with the same Real-ESRGAN on the GPU instead: slower, and it uses more power</string>
     <string name="garasu_upscale_denoise">Clean up compression</string>

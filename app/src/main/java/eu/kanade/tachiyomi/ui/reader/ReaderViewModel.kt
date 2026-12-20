@@ -53,6 +53,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil.MAX_FILE_NAME_BYTES
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuLiveUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -65,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -716,9 +718,10 @@ class ReaderViewModel @JvmOverloads constructor(
         // Garasu: the badge follows whether this page is upscaled (known once the page has loaded)
         garasuUpscaledJob?.cancel()
         garasuUpscaledJob = viewModelScope.launch {
-            page.garasuUpscaled.collect { upscaled ->
-                mutableState.update { it.copy(garasuPageUpscaled = upscaled) }
-            }
+            page.garasuUpscaled.combine(page.garasuUpscaledOn) { upscaled, on -> upscaled to on }
+                .collect { (upscaled, on) ->
+                    mutableState.update { it.copy(garasuPageUpscaled = upscaled, garasuPageUpscaledOn = on) }
+                }
         }
 
         // Garasu: the next few pages are upscaled ahead of reading, so they're ready before they're shown
@@ -1553,6 +1556,9 @@ class ReaderViewModel @JvmOverloads constructor(
         // KMK -->
         /** Garasu: whether the page being read is upscaled (null: not a downloaded chapter, or not known yet). */
         val garasuPageUpscaled: Boolean? = null,
+
+        /** Garasu: where it was upscaled (the NPU or the GPU), if known. */
+        val garasuPageUpscaledOn: GarasuNpu.Accelerator? = null,
         // KMK <--
     ) {
         val currentChapter: ReaderChapter?

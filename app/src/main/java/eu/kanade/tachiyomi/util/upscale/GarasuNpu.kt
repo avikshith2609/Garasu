@@ -39,7 +39,8 @@ object GarasuNpu {
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }
 
-    enum class Accelerator { Npu, Gpu }
+    /** Where a model runs; [tag] names it in files (a page's note of where it was upscaled, a chapter's marker). */
+    enum class Accelerator(val tag: String) { Npu("npu"), Gpu("gpu") }
 
     /** Tiles per native call: the NPU runs one while the next is copied in and the last copied out. */
     private const val BATCH = 8

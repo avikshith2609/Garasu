@@ -15,6 +15,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -100,6 +101,7 @@ object SettingsDownloadScreen : SearchableSettings {
         val gpuFallback by readerPreferences.garasuUpscaleGpuFallback.collectAsState()
         val available = remember(gpuFallback) { GarasuPageUpscaler.isAvailable(context) }
         val gpuPossible = remember { GarasuPageUpscaler.canUseGpu(context) }
+        val runsOn = remember(gpuFallback, status) { GarasuPageUpscaler.currentAccelerator(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
 
         val paused = when (status.paused) {
@@ -152,6 +154,14 @@ object SettingsDownloadScreen : SearchableSettings {
                         // A device the NPU failed on can now be tried again (on the GPU if it fails again)
                         if (on && enabled) GarasuChapterUpscaler.onEnabled()
                         true
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.garasu_upscale_runs_on),
+                    subtitle = when (runsOn) {
+                        GarasuNpu.Accelerator.Npu -> stringResource(KMR.strings.garasu_upscale_runs_on_npu)
+                        GarasuNpu.Accelerator.Gpu -> stringResource(KMR.strings.garasu_upscale_runs_on_gpu)
+                        null -> stringResource(KMR.strings.garasu_upscale_runs_on_nothing)
                     },
                 ),
                 Preference.PreferenceItem.TextPreference(
