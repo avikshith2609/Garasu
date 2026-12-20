@@ -6,7 +6,7 @@ the 8-bit model), and returns its 2x upscale as sub-pixels: [1, tile, tile, 12],
 being colour c of output pixel (2y + i, 2x + j). The app spreads them out while it turns them into bytes, so the
 NPU never moves pixels around.
 
-Real-ESRGAN comes four ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly), and 256 px tiles
+Real-ESRGAN comes four ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly), and 420 px tiles
 in integers, calibrated on line-art-like tiles: int8 weights with int8 activations (bytes in and out) or with int16
 activations (floats in and out).
 
@@ -737,8 +737,8 @@ def main() -> None:
     weights = args.ncnn_model.with_suffix(".bin")
     references = {}
     # (tile, key, bits: 0 for floats, or the activations' integer size)
-    for tile, key, bits in ((TILE, "realesrgan-x2", 0), (420, "realesrgan-x2-420", 0), (TILE, "realesrgan-x2-int8", 8),
-                            (TILE, "realesrgan-x2-int16", 16)):
+    for tile, key, bits in ((TILE, "realesrgan-x2", 0), (420, "realesrgan-x2-420", 0),
+                            (420, "realesrgan-x2-420-int8", 8), (420, "realesrgan-x2-420-int16", 16)):
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"

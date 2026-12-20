@@ -29,11 +29,11 @@ object GarasuNpu {
         /** The same network in 420 px tiles: two cover an 800 px wide page exactly. */
         RealEsrgan420("realesrgan-x2-420", 420),
 
-        /** The same network in 8 bits: faster on the NPU, less exact. */
-        RealEsrganInt8("realesrgan-x2-int8", 256, bits = 8),
+        /** 420 px tiles in 8 bits: several times faster on the NPU, less exact. */
+        RealEsrgan420Int8("realesrgan-x2-420-int8", 420, bits = 8),
 
-        /** 8-bit weights and 16-bit values: between the two. */
-        RealEsrganInt16("realesrgan-x2-int16", 256, bits = 16),
+        /** 420 px tiles with 8-bit weights and 16-bit values: between the two. */
+        RealEsrgan420Int16("realesrgan-x2-420-int16", 420, bits = 16),
         Anime4K("anime4k-upscale-ul", 256),
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }

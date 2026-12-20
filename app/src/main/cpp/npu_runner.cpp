@@ -274,7 +274,9 @@ inline int reflect(int v, int size) {
     return v < size ? v : period - v;
 }
 
-// One call's tiles over a page: where each tile sits, and filling and reading a slot's buffers
+// One call's tiles over a page: where each tile sits, and filling and reading a slot's buffers. The NPU's buffers
+// may be uncached memory, where touching a byte (or a float) at a time is very slow, so tiles are built and read in
+// ordinary memory ([staging]) and moved with one memcpy each way.
 struct Tiler {
     Runtime& rt;
     const uint8_t* src;
@@ -287,15 +289,18 @@ struct Tiler {
     int core;
     int columns;
     std::vector<int> sourceColumns;
+    std::vector<uint8_t> stagingIn;
+    std::vector<uint8_t> stagingOut;
+
+    size_t valueSize(const Port& port) const { return port.quantized() ? 1 : 4; }
 
     bool fill(Slot& slot, int t) {
         const int tile = rt.tile;
         const int tx = (t % columns) * core;
         const int ty = (t / columns) * core;
-        void* memory = nullptr;
-        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.input, &memory, kLiteRtTensorBufferLockModeWrite), "Input")) {
-            return false;
-        }
+        const size_t bytes = static_cast<size_t>(tile) * tile * 3 * valueSize(rt.in);
+        if (stagingIn.size() < bytes) stagingIn.resize(bytes);
+        void* memory = stagingIn.data();
         for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
         for (int y = 0; y < tile; y++) {
             const uint8_t* row = src + static_cast<size_t>(reflect(ty - padding + y, h)) * srcStride;
@@ -318,6 +323,11 @@ struct Tiler {
                 }
             }
         }
+        void* buffer = nullptr;
+        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.input, &buffer, kLiteRtTensorBufferLockModeWrite), "Input")) {
+            return false;
+        }
+        std::memcpy(buffer, stagingIn.data(), bytes);
         return rt.okay(rt.LiteRtUnlockTensorBuffer_(slot.input), "Input");
     }
 
@@ -326,15 +336,22 @@ struct Tiler {
         const int tile = rt.tile;
         const int tx = (t % columns) * core;
         const int ty = (t / columns) * core;
-        void* memory = nullptr;
-        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.output, &memory, kLiteRtTensorBufferLockModeRead), "Output")) {
-            return false;
-        }
         const int cw = std::min(core, w - tx) * 2;
         const int ch = std::min(core, h - ty) * 2;
+        // Only the rows kept (the tile's middle), in one copy
+        const size_t rowBytes = static_cast<size_t>(tile) * 12 * valueSize(rt.out);
+        const size_t rows = static_cast<size_t>((ch + 1) / 2);
+        if (stagingOut.size() < rows * rowBytes) stagingOut.resize(rows * rowBytes);
+        void* buffer = nullptr;
+        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.output, &buffer, kLiteRtTensorBufferLockModeRead), "Output")) {
+            return false;
+        }
+        std::memcpy(stagingOut.data(), static_cast<const uint8_t*>(buffer) + padding * rowBytes, rows * rowBytes);
+        rt.LiteRtUnlockTensorBuffer_(slot.output);
+        const void* memory = stagingOut.data();
         for (int y = 0; y < ch; y++) {
             uint8_t* px = dst + static_cast<size_t>(ty * 2 + y) * dstStride + tx * 2 * 4;
-            const size_t line = static_cast<size_t>(padding + (y >> 1)) * tile * 12 + (y & 1) * 6;
+            const size_t line = static_cast<size_t>(y >> 1) * tile * 12 + (y & 1) * 6;
             if (rt.out.quantized()) {
                 const uint8_t* values = static_cast<const uint8_t*>(memory) + line;
                 for (int x = 0; x < cw; x++, px += 4) {
@@ -357,7 +374,6 @@ struct Tiler {
                 }
             }
         }
-        rt.LiteRtUnlockTensorBuffer_(slot.output);
         return true;
     }
 };
@@ -424,7 +440,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     const int first = std::max(0, static_cast<int>(firstTile));
     const int last = std::min(columns * rows, static_cast<int>(firstTile + count));
     Tiler tiler{rt, static_cast<const uint8_t*>(srcPixels), srcInfo.stride, static_cast<uint8_t*>(dstPixels),
-                dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile)};
+                dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile), {}, {}};
     int result = 0;
     if (first < last) {
         int64_t started = now();

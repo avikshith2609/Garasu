@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -226,8 +228,8 @@ private sealed interface UpscaleTestState {
 }
 
 /**
- * One NPU run of the band with [model]: [millis] in all, or [error] when it couldn't run. [difference] is how far
- * an integer result is from the full-precision one (0 to 1).
+ * One NPU run of the band with [model]: [millis] in all and its [image], or [error] when it couldn't run.
+ * [difference] is how far an integer result is from the full-precision one (0 to 1).
  */
 private data class TileRun(
     val model: GarasuNpu.Model,
@@ -235,6 +237,7 @@ private data class TileRun(
     val timings: GarasuNpu.Timings?,
     val error: String?,
     val difference: Double? = null,
+    val image: ImageBitmap? = null,
 )
 
 private suspend fun runUpscaleTest(
@@ -361,13 +364,13 @@ private suspend fun runNpu(
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    // Real-ESRGAN in 256 and 420 px tiles, and in integers, to see what's faster here
+    // Real-ESRGAN in 256 and 420 px tiles, and in integers, to see what's faster here (and how each looks)
     val models = if (model == GarasuNpu.Model.RealEsrgan) {
         listOf(
             GarasuNpu.Model.RealEsrgan,
             GarasuNpu.Model.RealEsrgan420,
-            GarasuNpu.Model.RealEsrganInt8,
-            GarasuNpu.Model.RealEsrganInt16,
+            GarasuNpu.Model.RealEsrgan420Int8,
+            GarasuNpu.Model.RealEsrgan420Int16,
         )
             .filter { GarasuNpu.hasModel(context, it) }
             .ifEmpty { listOf(model) }
@@ -412,18 +415,15 @@ private suspend fun runNpu(
                 continue
             }
             val difference = reference?.takeIf { candidate.bits != 0 }?.let { meanDifference(it, upscaled) }
-            runs += TileRun(candidate, millis, timings, null, difference)
+            // Every result is kept, to switch between them on the result screen
+            runs += TileRun(candidate, millis, timings, null, difference, upscaled.asImageBitmap())
             if (reference == null && candidate.bits == 0) reference = upscaled
             if (millis < bestMillis) {
-                if (best !== reference) best?.recycle()
                 best = upscaled
                 bestMillis = millis
                 bestModel = candidate
-            } else if (upscaled !== reference) {
-                upscaled.recycle()
             }
         }
-        if (reference !== best) reference?.recycle()
         val upscaled = best ?: return@exclusive UpscaleTestState.Error(engine, "it stopped part way")
 
         val anime4k = model != GarasuNpu.Model.RealEsrgan
@@ -596,6 +596,15 @@ private fun Message(text: String) {
 private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode: (TestRequest) -> Unit) {
     val context = LocalContext.current
     var split by remember { mutableFloatStateOf(0.5f) }
+    // The NPU model shown (the fastest at first; a tap on another's line shows that one)
+    var shown by remember(result) { mutableStateOf(result.tileRuns.firstOrNull { it.model == result.npuModel }) }
+    val upscaledImage = shown?.image ?: result.upscaled
+    val millis = shown?.millis ?: result.millis
+    val pageMillis = if (shown != null && result.millis > 0) {
+        result.pageMillis * millis / result.millis
+    } else {
+        result.pageMillis
+    }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
 
@@ -632,7 +641,7 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 drawImage(original, dstOffset = offset, dstSize = drawSize, filterQuality = FilterQuality.Low)
             }
             clipRect(left = splitX) {
-                drawImage(result.upscaled, dstOffset = offset, dstSize = drawSize, filterQuality = FilterQuality.Low)
+                drawImage(upscaledImage, dstOffset = offset, dstSize = drawSize, filterQuality = FilterQuality.Low)
             }
             drawLine(
                 color = Color.White,
@@ -697,6 +706,10 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 for (run in result.tileRuns) {
                     val timings = run.timings
                     val label = npuVariant(run.model)
+                    val selected = run === shown
+                    val lineColor = if (selected) Color.White else Color.White.copy(alpha = 0.7f)
+                    val lineWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    val pick = Modifier.clickable(enabled = run.image != null) { shown = run }
                     Text(
                         text = if (run.error != null || timings == null) {
                             stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, label, run.error ?: "")
@@ -711,7 +724,9 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                             )
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.8f),
+                        fontWeight = lineWeight,
+                        color = lineColor,
+                        modifier = pick,
                     )
                     if (run.difference != null) {
                         Text(
@@ -721,12 +736,22 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                                 String.format(Locale.getDefault(), "%.2f%%", run.difference * 100),
                             ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f),
+                            fontWeight = lineWeight,
+                            color = lineColor,
+                            modifier = pick,
                         )
                     }
                 }
-                val where = if (result.npuModel != null) {
-                    "${modeName(result.mode)} (${npuVariant(result.npuModel)})"
+                if (result.tileRuns.count { it.image != null } > 1) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_npu_pick),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+                val shownModel = shown?.model ?: result.npuModel
+                val where = if (shownModel != null) {
+                    "${modeName(result.mode)} (${npuVariant(shownModel)})"
                 } else if (result.mode >= ENGINE_ANIME4K) {
                     modeName(result.mode)
                 } else if (result.mode == GarasuUpscaler.MODE_CPU) {
@@ -738,7 +763,7 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                     text = stringResource(
                         KMR.strings.garasu_upscale_test_part,
                         "${result.original.width}×${result.original.height}",
-                        formatDuration(result.millis),
+                        formatDuration(millis),
                         where,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -747,9 +772,9 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 Text(
                     text = stringResource(
                         KMR.strings.garasu_upscale_test_estimate,
-                        formatDuration(result.pageMillis),
+                        formatDuration(pageMillis),
                         chapterPages,
-                        formatDuration(result.pageMillis * chapterPages),
+                        formatDuration(pageMillis * chapterPages),
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
