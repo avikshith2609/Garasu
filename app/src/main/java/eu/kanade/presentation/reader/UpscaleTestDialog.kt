@@ -218,8 +218,10 @@ private sealed interface UpscaleTestState {
         val fellBackFrom: Int?,
         /** Anything else worth saying (how close the NPU's Anime4K is to the GPU's). */
         val note: String? = null,
-        /** On the NPU: each tile size tried, and where its time went. */
+        /** On the NPU: each model tried, and where its time went. */
         val tileRuns: List<TileRun> = emptyList(),
+        /** On the NPU: the model shown (the fastest). */
+        val npuModel: GarasuNpu.Model? = null,
     ) : UpscaleTestState
 }
 
@@ -376,6 +378,7 @@ private suspend fun runNpu(
         val runs = mutableListOf<TileRun>()
         var best: Bitmap? = null
         var bestMillis = Long.MAX_VALUE
+        var bestModel: GarasuNpu.Model? = null
         // The first full-precision result, to compare the 8-bit one with
         var reference: Bitmap? = null
         for ((index, candidate) in models.withIndex()) {
@@ -415,6 +418,7 @@ private suspend fun runNpu(
                 if (best !== reference) best?.recycle()
                 best = upscaled
                 bestMillis = millis
+                bestModel = candidate
             } else if (upscaled !== reference) {
                 upscaled.recycle()
             }
@@ -443,6 +447,7 @@ private suspend fun runNpu(
             fellBackFrom = null,
             note = note,
             tileRuns = runs,
+            npuModel = bestModel.takeIf { models.size > 1 },
         )
     }
 }
@@ -691,11 +696,7 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 }
                 for (run in result.tileRuns) {
                     val timings = run.timings
-                    val label = when (run.model.bits) {
-                        8 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int8, run.model.tile)
-                        16 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int16, run.model.tile)
-                        else -> stringResource(KMR.strings.garasu_upscale_test_npu_variant, run.model.tile)
-                    }
+                    val label = npuVariant(run.model)
                     Text(
                         text = if (run.error != null || timings == null) {
                             stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, label, run.error ?: "")
@@ -724,7 +725,9 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         )
                     }
                 }
-                val where = if (result.mode >= ENGINE_ANIME4K) {
+                val where = if (result.npuModel != null) {
+                    "${modeName(result.mode)} (${npuVariant(result.npuModel)})"
+                } else if (result.mode >= ENGINE_ANIME4K) {
                     modeName(result.mode)
                 } else if (result.mode == GarasuUpscaler.MODE_CPU) {
                     result.device
@@ -760,6 +763,14 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
             }
         }
     }
+}
+
+/** How [model] runs: its tile size, and its integer size if it isn't in floats. */
+@Composable
+private fun npuVariant(model: GarasuNpu.Model): String = when (model.bits) {
+    8 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int8, model.tile)
+    16 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int16, model.tile)
+    else -> stringResource(KMR.strings.garasu_upscale_test_npu_variant, model.tile)
 }
 
 private fun formatDuration(millis: Long): String {

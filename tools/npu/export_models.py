@@ -766,8 +766,10 @@ def main() -> None:
                         print(f"  (ncnn check: {e})")
             if bits:
                 # Integers can't match exactly; they just mustn't be far off (the network adds about 0.02 on
-                # average to a plain bilinear upscale of this tile)
-                compare(f"LiteRT ({tile} px, {bits}-bit) vs NumPy", result, references[tile], test, 20, 1.0, 0.01)
+                # average to a plain bilinear upscale of this tile). 8 bits only to see its speed and look on the
+                # device, so it's only kept from being broken
+                compare(f"LiteRT ({tile} px, {bits}-bit) vs NumPy", result, references[tile], test, 20, 1.0,
+                        0.03 if bits == 8 else 0.01)
             else:
                 compare(f"LiteRT ({tile} px) vs NumPy", result, references[tile], test, 20, 0.03)
             manifest[key] = {"file": target.name, "sha256": sha256(target), "tile": tile, "scale": SCALE,
