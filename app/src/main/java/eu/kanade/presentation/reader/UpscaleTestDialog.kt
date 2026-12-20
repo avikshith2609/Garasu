@@ -223,8 +223,13 @@ private sealed interface UpscaleTestState {
     ) : UpscaleTestState
 }
 
-/** One NPU run of the band in [tile] px tiles: [millis] in all, or [error] when it couldn't run. */
-private data class TileRun(val tile: Int, val millis: Long, val timings: GarasuNpu.Timings?, val error: String?)
+/** One NPU run of the band with [model]: [millis] in all, or [error] when it couldn't run. */
+private data class TileRun(
+    val model: GarasuNpu.Model,
+    val millis: Long,
+    val timings: GarasuNpu.Timings?,
+    val error: String?,
+)
 
 private suspend fun runUpscaleTest(
     context: Context,
@@ -350,9 +355,9 @@ private suspend fun runNpu(
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    // Real-ESRGAN in both tile sizes, to see which is faster here
+    // Real-ESRGAN as it is, with PReLU as one op, and in 512 px tiles, to see what's faster here
     val models = if (model == GarasuNpu.Model.RealEsrgan) {
-        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrgan512)
+        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrganPrelu, GarasuNpu.Model.RealEsrgan512)
             .filter { GarasuNpu.hasModel(context, it) }
             .ifEmpty { listOf(model) }
     } else {
@@ -370,7 +375,7 @@ private suspend fun runNpu(
                     best?.recycle()
                     return@exclusive UpscaleTestState.Error(engine, error)
                 }
-                runs += TileRun(candidate.tile, 0, null, error)
+                runs += TileRun(candidate, 0, null, error)
                 continue
             }
             onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
@@ -389,10 +394,10 @@ private suspend fun runNpu(
                     best?.recycle()
                     return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError ?: "it stopped part way")
                 }
-                runs += TileRun(candidate.tile, 0, null, GarasuNpu.lastError ?: "it stopped part way")
+                runs += TileRun(candidate, 0, null, GarasuNpu.lastError ?: "it stopped part way")
                 continue
             }
-            runs += TileRun(candidate.tile, millis, timings, null)
+            runs += TileRun(candidate, millis, timings, null)
             if (millis < bestMillis) {
                 best?.recycle()
                 best = upscaled
@@ -672,13 +677,18 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 }
                 for (run in result.tileRuns) {
                     val timings = run.timings
+                    val label = if (run.model.onePrelu) {
+                        stringResource(KMR.strings.garasu_upscale_test_npu_variant_prelu, run.model.tile)
+                    } else {
+                        stringResource(KMR.strings.garasu_upscale_test_npu_variant, run.model.tile)
+                    }
                     Text(
                         text = if (run.error != null || timings == null) {
-                            stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, run.tile, run.error ?: "")
+                            stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, label, run.error ?: "")
                         } else {
                             stringResource(
                                 KMR.strings.garasu_upscale_test_npu_tiles,
-                                run.tile,
+                                label,
                                 formatDuration(run.millis),
                                 timings.tiles.toInt(),
                                 String.format(Locale.getDefault(), "%.0f", timings.npuMillis),

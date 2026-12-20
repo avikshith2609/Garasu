@@ -19,9 +19,12 @@ import java.security.MessageDigest
  */
 object GarasuNpu {
 
-    /** A model, and the size of the tiles it takes. */
-    enum class Model(val key: String, val tile: Int) {
+    /** A model, the size of the tiles it takes, and whether its PReLUs are one op each (or three). */
+    enum class Model(val key: String, val tile: Int, val onePrelu: Boolean = false) {
         RealEsrgan("realesrgan-x2", 256),
+
+        /** The same network with each PReLU one op (PRELU) instead of three. */
+        RealEsrganPrelu("realesrgan-x2-prelu", 256, onePrelu = true),
 
         /** The same network in 512 px tiles: a quarter as many runs, for the same pixels. */
         RealEsrgan512("realesrgan-x2-512", 512),

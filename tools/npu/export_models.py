@@ -19,8 +19,9 @@ TRANSPOSE_CONV and a DEPTHWISE_CONV_2D, so:
 - Real-ESRGAN's end (its last convolution, the pixel shuffle x4 plus the input upscaled by nearest neighbour,
   and the bicubic halving) is all linear, so it's one 5x5 convolution straight to the 12 sub-pixel channels;
 - Anime4K's end (each colour's 4 sub-pixels plus the input's bilinear 2x) is one 3x3 convolution;
-- PReLU is written as Keras writes it, which the converter turns into one PRELU op (if it doesn't, relu(x) +
-  a * (x - relu(x))), and max(-x, 0) is relu(x) - x.
+- PReLU is relu(x) + a * (x - relu(x)) (the converter makes no PRELU op of any way of writing it tried), and a
+  second Real-ESRGAN model has each of those rewritten into one PRELU op in the .tflite itself; max(-x, 0) is
+  relu(x) - x.
 
 Weights are stored as FP32 constants: FP16 weights come with DEQUANTIZE ops, and the compiler wants constant
 weights and biases. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
@@ -163,7 +164,7 @@ def esrgan_tail(weight: np.ndarray, bias: np.ndarray):
     return kernel.astype(np.float32), (b.astype(np.float64) @ halve.sum(axis=(0, 1))).astype(np.float32)
 
 
-def esrgan_module(layers, tile: int, keras_prelu: bool):
+def esrgan_module(layers, tile: int):
     import tensorflow as tf
 
     def const(value):
@@ -183,10 +184,8 @@ def esrgan_module(layers, tile: int, keras_prelu: bool):
                 elif layer[0] == "conv":
                     w = const(layer[1].transpose(2, 3, 1, 0))
                     x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
-                elif keras_prelu:
-                    # As Keras writes PReLU, which the converter makes one PRELU op
-                    x = tf.nn.relu(x) + tf.nn.relu(-x) * const(-layer[1])
                 else:
+                    # PReLU without NEG (fuse_prelu can make it one op afterwards)
                     positive = tf.nn.relu(x)
                     x = positive + const(layer[1]) * (x - positive)
             return {"output": x}
@@ -474,6 +473,80 @@ def convert(module, target: Path) -> None:
     target.write_bytes(converter.convert())
 
 
+def fuse_prelu(source: Path, target: Path) -> int:
+    """Copies the model with each relu(x) + a * (x - relu(x)) (RELU, SUB, MUL by a constant, ADD, nothing else
+    reading their results) replaced by one PRELU op; how many were replaced."""
+    from tensorflow.lite.python import schema_py_generated as schema
+    from tensorflow.lite.tools import flatbuffer_utils
+
+    model = flatbuffer_utils.read_model(str(source))
+    graph = model.subgraphs[0]
+    codes = [max(code.builtinCode, code.deprecatedBuiltinCode) for code in model.operatorCodes]
+    ops = schema.BuiltinOperator
+
+    def kind(op):
+        return codes[op.opcodeIndex]
+
+    def plain(op):
+        options = op.builtinOptions
+        return options is None or getattr(options, "fusedActivationFunction", 0) == 0
+
+    def constant(tensor):
+        buffer = model.buffers[graph.tensors[tensor].buffer]
+        return buffer.data is not None and len(buffer.data) > 0
+
+    readers = {}
+    for op in graph.operators:
+        for tensor in op.inputs:
+            readers.setdefault(int(tensor), []).append(op)
+    outputs = {int(t) for t in graph.outputs}
+
+    def only_reader(tensor):
+        found = readers.get(tensor, [])
+        return found[0] if len(found) == 1 and tensor not in outputs else None
+
+    prelu_code = None
+    replaced = {}
+    removed = set()
+    for relu in graph.operators:
+        if kind(relu) != ops.RELU:
+            continue
+        x, positive = int(relu.inputs[0]), int(relu.outputs[0])
+        users = readers.get(positive, [])
+        sub = next((op for op in users if kind(op) == ops.SUB), None)
+        add = next((op for op in users if kind(op) == ops.ADD), None)
+        if len(users) != 2 or positive in outputs or sub is None or add is None:
+            continue
+        if [int(t) for t in sub.inputs] != [x, positive] or not plain(sub):
+            continue
+        mul = only_reader(int(sub.outputs[0]))
+        if mul is None or kind(mul) != ops.MUL or not plain(mul):
+            continue
+        alpha = [int(t) for t in mul.inputs if int(t) != int(sub.outputs[0])]
+        if len(alpha) != 1 or not constant(alpha[0]):
+            continue
+        if not plain(add) or sorted(int(t) for t in add.inputs) != sorted([positive, int(mul.outputs[0])]):
+            continue
+        if prelu_code is None:
+            code = schema.OperatorCodeT()
+            code.builtinCode = ops.PRELU
+            code.deprecatedBuiltinCode = ops.PRELU
+            code.version = 1
+            model.operatorCodes.append(code)
+            prelu_code = len(model.operatorCodes) - 1
+        alpha_tensor = graph.tensors[alpha[0]]
+        alpha_tensor.shape = [1, 1, int(np.prod(alpha_tensor.shape))]
+        prelu = schema.OperatorT()
+        prelu.opcodeIndex = prelu_code
+        prelu.inputs = [x, alpha[0]]
+        prelu.outputs = [int(add.outputs[0])]
+        replaced[id(add)] = prelu
+        removed.update({id(relu), id(sub), id(mul)})
+    graph.operators = [replaced.get(id(op), op) for op in graph.operators if id(op) not in removed]
+    flatbuffer_utils.write_model(model, str(target))
+    return len(replaced)
+
+
 def model_ops(path: Path) -> set[str]:
     import tensorflow as tf
 
@@ -563,17 +636,18 @@ def main() -> None:
     print("Real-ESRGAN (animevideov3 x2)")
     param = args.ncnn_model.with_suffix(".param")
     weights = args.ncnn_model.with_suffix(".bin")
-    keras_prelu = True
-    for tile, key in ((TILE, "realesrgan-x2"), (TILE * 2, "realesrgan-x2-512")):
+    # 256 px tiles; the same with PReLU as one op; 512 px tiles
+    for tile, key in ((TILE, "realesrgan-x2"), (TILE, "realesrgan-x2-prelu"), (TILE * 2, "realesrgan-x2-512")):
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"
-            convert(esrgan_module(layers, tile, keras_prelu), target)
-            ops = model_ops(target)
-            if keras_prelu and ("PRELU" not in ops or "NEG" in ops):
-                print(f"  PReLU wasn't made one op ({', '.join(sorted(ops))}); writing it out instead")
-                keras_prelu = False
-                convert(esrgan_module(layers, tile, keras_prelu), target)
+            convert(esrgan_module(layers, tile), target)
+            if key.endswith("-prelu"):
+                prelus = sum(1 for layer in layers if layer[0] == "prelu")
+                fused = fuse_prelu(target, target)
+                print(f"  {fused} of {prelus} PReLUs made one op")
+                if fused != prelus:
+                    raise RuntimeError("Not every PReLU could be made one op")
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             numpy_result = esrgan_numpy(layers, test)
