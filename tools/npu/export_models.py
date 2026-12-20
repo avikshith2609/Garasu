@@ -6,8 +6,9 @@ the 8-bit model), and returns its 2x upscale as sub-pixels: [1, tile, tile, 12],
 being colour c of output pixel (2y + i, 2x + j). The app spreads them out while it turns them into bytes, so the
 NPU never moves pixels around.
 
-Real-ESRGAN comes three ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly) and 256 px tiles
-in 8 bits (int8 weights and activations, calibrated on line-art-like tiles; bytes in and out).
+Real-ESRGAN comes four ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly), and 256 px tiles
+in integers, calibrated on line-art-like tiles: int8 weights with int8 activations (bytes in and out) or with int16
+activations (floats in and out).
 
 - realesrgan-x2: Real-ESRGAN's anime video model, from the same ncnn files the app's GPU path runs
   (realesr-animevideov3-x2: 18 convolutions with PReLU, pixel shuffle x4 plus the input upscaled x4 by
@@ -182,8 +183,10 @@ def esrgan_module(layers, tile: int):
             x = image
             for index, layer in enumerate(layers):
                 if index == last:
-                    x = tf.concat([x, image], axis=3)
-                    x = tf.nn.bias_add(tf.nn.conv2d(x, const(tail_kernel), 1, "SAME"), const(tail_bias))
+                    # The features and the input through the tail separately, then added: in 8 bits a concatenation
+                    # would put the input on the features' much coarser scale
+                    x = tf.nn.bias_add(tf.nn.conv2d(x, const(tail_kernel[:, :, :64]), 1, "SAME"), const(tail_bias))
+                    x = x + tf.nn.conv2d(image, const(tail_kernel[:, :, 64:]), 1, "SAME")
                 elif layer[0] == "conv":
                     w = const(layer[1].transpose(2, 3, 1, 0))
                     x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
@@ -610,9 +613,9 @@ def calibration_images(size: int, count: int = 16):
         yield (np.round(image * 255) / 255).astype(np.float32)
 
 
-def quantize(source: Path, target: Path, tile: int) -> None:
-    """[source] (float) in 8 bits: int8 weights and activations, calibrated on line-art-like tiles; the input and
-    output become bytes."""
+def quantize(source: Path, target: Path, tile: int, bits: int) -> None:
+    """[source] (float) in integers, calibrated on line-art-like tiles: int8 weights, and int8 activations with
+    bytes in and out ([bits] 8) or int16 activations with floats in and out ([bits] 16)."""
     from tensorflow.lite.python.optimize import calibrator
     from tensorflow.python.framework import dtypes
 
@@ -621,7 +624,12 @@ def quantize(source: Path, target: Path, tile: int) -> None:
             yield [image[None]]
 
     model = calibrator.Calibrator(source.read_bytes())
-    target.write_bytes(model.calibrate_and_quantize(dataset, dtypes.uint8, dtypes.uint8, False, dtypes.int8))
+    if bits == 8:
+        quantized = model.calibrate_and_quantize(dataset, dtypes.uint8, dtypes.uint8, False, dtypes.int8)
+    else:
+        quantized = model.calibrate_and_quantize(dataset, dtypes.float32, dtypes.float32, False, dtypes.int16,
+                                                 dtypes.int64)
+    target.write_bytes(quantized)
 
 
 def model_ops(path: Path) -> set[str]:
@@ -728,8 +736,9 @@ def main() -> None:
     param = args.ncnn_model.with_suffix(".param")
     weights = args.ncnn_model.with_suffix(".bin")
     references = {}
-    for tile, key, eight_bit in ((TILE, "realesrgan-x2", False), (420, "realesrgan-x2-420", False),
-                                 (TILE, "realesrgan-x2-int8", True)):
+    # (tile, key, bits: 0 for floats, or the activations' integer size)
+    for tile, key, bits in ((TILE, "realesrgan-x2", 0), (420, "realesrgan-x2-420", 0), (TILE, "realesrgan-x2-int8", 8),
+                            (TILE, "realesrgan-x2-int16", 16)):
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"
@@ -738,8 +747,13 @@ def main() -> None:
             fused = fuse_prelu(target, target)
             if fused != prelus:
                 raise RuntimeError(f"Only {fused} of {prelus} PReLUs could be made one op")
-            if eight_bit:
-                quantize(target, target, tile)
+            if bits:
+                try:
+                    quantize(target, target, tile, bits)
+                except Exception as e:  # noqa: BLE001 - PRELU may have no kernel at this size; try it split
+                    print(f"  ({bits}-bit with PRELU: {e}; trying PReLU as RELU, SUB, MUL, ADD)")
+                    convert(esrgan_module(layers, tile), target)
+                    quantize(target, target, tile, bits)
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:
@@ -750,9 +764,10 @@ def main() -> None:
                                 0.03)
                     except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
                         print(f"  (ncnn check: {e})")
-            if eight_bit:
-                # 8 bits can't match exactly; it just mustn't be far off
-                compare(f"LiteRT ({tile} px, 8-bit) vs NumPy", result, references[tile], test, 20, 1.0, 0.02)
+            if bits:
+                # Integers can't match exactly; they just mustn't be far off (the network adds about 0.02 on
+                # average to a plain bilinear upscale of this tile)
+                compare(f"LiteRT ({tile} px, {bits}-bit) vs NumPy", result, references[tile], test, 20, 1.0, 0.01)
             else:
                 compare(f"LiteRT ({tile} px) vs NumPy", result, references[tile], test, 20, 0.03)
             manifest[key] = {"file": target.name, "sha256": sha256(target), "tile": tile, "scale": SCALE,

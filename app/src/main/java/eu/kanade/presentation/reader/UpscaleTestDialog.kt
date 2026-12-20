@@ -225,7 +225,7 @@ private sealed interface UpscaleTestState {
 
 /**
  * One NPU run of the band with [model]: [millis] in all, or [error] when it couldn't run. [difference] is how far
- * an 8-bit result is from the full-precision one (0 to 1).
+ * an integer result is from the full-precision one (0 to 1).
  */
 private data class TileRun(
     val model: GarasuNpu.Model,
@@ -359,9 +359,14 @@ private suspend fun runNpu(
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    // Real-ESRGAN in 256 and 420 px tiles, and in 8 bits, to see what's faster here
+    // Real-ESRGAN in 256 and 420 px tiles, and in integers, to see what's faster here
     val models = if (model == GarasuNpu.Model.RealEsrgan) {
-        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrgan420, GarasuNpu.Model.RealEsrganInt8)
+        listOf(
+            GarasuNpu.Model.RealEsrgan,
+            GarasuNpu.Model.RealEsrgan420,
+            GarasuNpu.Model.RealEsrganInt8,
+            GarasuNpu.Model.RealEsrganInt16,
+        )
             .filter { GarasuNpu.hasModel(context, it) }
             .ifEmpty { listOf(model) }
     } else {
@@ -403,9 +408,9 @@ private suspend fun runNpu(
                 runs += TileRun(candidate, 0, null, GarasuNpu.lastError ?: "it stopped part way")
                 continue
             }
-            val difference = reference?.takeIf { candidate.eightBit }?.let { meanDifference(it, upscaled) }
+            val difference = reference?.takeIf { candidate.bits != 0 }?.let { meanDifference(it, upscaled) }
             runs += TileRun(candidate, millis, timings, null, difference)
-            if (reference == null && !candidate.eightBit) reference = upscaled
+            if (reference == null && candidate.bits == 0) reference = upscaled
             if (millis < bestMillis) {
                 if (best !== reference) best?.recycle()
                 best = upscaled
@@ -686,10 +691,10 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 }
                 for (run in result.tileRuns) {
                     val timings = run.timings
-                    val label = if (run.model.eightBit) {
-                        stringResource(KMR.strings.garasu_upscale_test_npu_variant_int8, run.model.tile)
-                    } else {
-                        stringResource(KMR.strings.garasu_upscale_test_npu_variant, run.model.tile)
+                    val label = when (run.model.bits) {
+                        8 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int8, run.model.tile)
+                        16 -> stringResource(KMR.strings.garasu_upscale_test_npu_variant_int16, run.model.tile)
+                        else -> stringResource(KMR.strings.garasu_upscale_test_npu_variant, run.model.tile)
                     }
                     Text(
                         text = if (run.error != null || timings == null) {

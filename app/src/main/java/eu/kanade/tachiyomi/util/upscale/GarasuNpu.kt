@@ -19,15 +19,21 @@ import java.security.MessageDigest
  */
 object GarasuNpu {
 
-    /** A model, the size of the tiles it takes, and whether it runs in 8 bits (or 16-bit floats). */
-    enum class Model(val key: String, val tile: Int, val eightBit: Boolean = false) {
+    /**
+     * A model, the size of the tiles it takes, and the size of its integer values ([bits]: 8 or 16, with 8-bit
+     * weights; 0 when it's in floats, 16-bit on the NPU).
+     */
+    enum class Model(val key: String, val tile: Int, val bits: Int = 0) {
         RealEsrgan("realesrgan-x2", 256),
 
         /** The same network in 420 px tiles: two cover an 800 px wide page exactly. */
         RealEsrgan420("realesrgan-x2-420", 420),
 
-        /** The same network in 8 bits: faster on the NPU, a little less exact. */
-        RealEsrganInt8("realesrgan-x2-int8", 256, eightBit = true),
+        /** The same network in 8 bits: faster on the NPU, less exact. */
+        RealEsrganInt8("realesrgan-x2-int8", 256, bits = 8),
+
+        /** 8-bit weights and 16-bit values: between the two. */
+        RealEsrganInt16("realesrgan-x2-int16", 256, bits = 16),
         Anime4K("anime4k-upscale-ul", 256),
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }
