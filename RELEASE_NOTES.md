@@ -1,5 +1,8 @@
 ### What's new
 
+- **Fixed: finished downloads ending in an error** (r119): the file noting each page's upscaling was counted as a
+  page, so a chapter with every page downloaded and upscaled was taken as failed and stayed in the queue. Resume the
+  queue and those chapters finish (their pages aren't downloaded or upscaled again).
 - **Chapters upscaled all the way:** a page a download couldn't upscale (the NPU failed on it, or the app restarted
   mid-download) is now done in the background afterwards, and the chapter only counts as upscaled once every page
   is. Chapters downloaded before with such pages are found and finished too. A page that can't be upscaled at all

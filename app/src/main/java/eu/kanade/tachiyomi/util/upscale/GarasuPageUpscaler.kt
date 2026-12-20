@@ -132,8 +132,8 @@ object GarasuPageUpscaler {
 
     private val downloads = ConcurrentHashMap<Long, Progress>()
 
-    /** A downloading chapter's [Progress], in its folder until it's archived. */
-    private const val PROGRESS = "garasu-upscaling.txt"
+    /** A downloading chapter's [Progress], in its folder until it's archived (not one of its pages). */
+    const val PROGRESS = "garasu-upscaling.txt"
 
     private fun progressOf(chapterId: Long, dir: UniFile): Progress = downloads.getOrPut(chapterId) {
         Progress().also { progress ->

@@ -666,6 +666,10 @@ class Downloader(
             val fileName = it.name.orEmpty()
             when {
                 fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
+                // KMK -->
+                // Garasu: its upscaling's notes and marker aren't pages
+                fileName == GarasuPageUpscaler.PROGRESS || fileName == GarasuChapterUpscaler.MARKER -> false
+                // KMK <--
                 fileName.endsWith(".tmp") -> false
                 // Only count the first split page and not the others
                 fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
