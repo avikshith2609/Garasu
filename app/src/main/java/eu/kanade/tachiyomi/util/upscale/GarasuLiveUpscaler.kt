@@ -48,7 +48,13 @@ object GarasuLiveUpscaler {
     @Volatile
     private var previousChapter: Long? = null
 
-    private fun dir(chapterId: Long) = File(File(context.cacheDir, DIR), chapterId.toString())
+    /**
+     * The pages each engine (model and accelerator) upscaled are kept apart, so a page another one upscaled
+     * (Anime4K in builds before Real-ESRGAN, or another model) is never shown as this one's.
+     */
+    private fun engineDir() = File(File(context.cacheDir, DIR), GarasuPageUpscaler.engineName(context) ?: "none")
+
+    private fun dir(chapterId: Long) = File(engineDir(), chapterId.toString())
 
     private fun file(chapterId: Long, index: Int) = File(dir(chapterId), "$index.jpg")
 
@@ -160,10 +166,15 @@ object GarasuLiveUpscaler {
         }
     }
 
-    /** Keeps the pages of the chapter being read and the one before; the rest of the cache goes. */
+    /**
+     * Keeps this engine's pages of the chapter being read and the one before; the rest of the cache goes (other
+     * engines' pages, and the chapter folders older builds kept right in the cache's folder).
+     */
     private fun trimCache() {
+        val engine = engineDir()
+        File(context.cacheDir, DIR).listFiles()?.forEach { if (it != engine) it.deleteRecursively() }
         val keep = setOfNotNull(currentChapter, previousChapter).map { it.toString() }.toSet()
-        File(context.cacheDir, DIR).listFiles()?.forEach { dir ->
+        engine.listFiles()?.forEach { dir ->
             if (dir.name !in keep) dir.deleteRecursively()
         }
     }

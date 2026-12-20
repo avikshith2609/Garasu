@@ -1,14 +1,17 @@
 ### What's new
 
 - **Pages are upscaled with Real-ESRGAN on the NPU:** downloads, the pages just ahead of where you're reading,
-  and older downloads while charging now use Real-ESRGAN on the NPU (420 px tiles, 8-bit weights and 16-bit
-  values: as good as full precision to the eye, about 0.3 s for an 800×1040 part). Only the NPU: where it can't
-  run, pages stay as they are. The first page takes a few seconds more while the NPU compiles the model.
+  and older downloads in the background now use Real-ESRGAN on the NPU (420 px tiles). Only the NPU, unless the
+  GPU fallback below is on: where it can't run, pages stay as they are. The first page takes a few seconds more
+  while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
 - **Upscale test: 8-bit Real-ESRGAN, fine-tuned:** the 8-bit version is now trained a little (on the build
-  machine) to give the full-precision result with its own 8-bit rounding, which removes most of the remaining
-  grain in flat colour: in a simulation its error in a speech bubble's fill is close to the 16-bit-values
-  version's, at 8-bit speed. Zoom into flat areas and tap between versions to compare.
+  machine) to give the full-precision result with its own 8-bit rounding, which removes most of its grain in flat
+  colour. Pages stay on the 16-bit-values version, which still cleans up noise better.
+- **Fixed: soft pages while reading online.** Pages upscaled while reading were kept in a cache that older builds
+  had filled with Anime4K's softer pages, and those were shown again (with the plain "Upscaled" badge). Each engine
+  now keeps its own pages, so they're upscaled again with Real-ESRGAN; the same goes for half-done chapters in
+  the background.
 - **Where a page was upscaled:** the reader's badge now says **Upscaled · NPU** or **Upscaled · GPU** (just
   "Upscaled" for pages upscaled before this version), and Settings → Downloads → Upscaling has a **Runs on** line.
   Pages are only ever upscaled with Real-ESRGAN (Anime4K is left in the Upscale test, for comparison).

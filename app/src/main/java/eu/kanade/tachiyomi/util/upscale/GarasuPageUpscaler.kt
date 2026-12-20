@@ -89,7 +89,8 @@ object GarasuPageUpscaler {
 
     /**
      * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles with 8-bit weights and 16-bit values (as
-     * good as full precision to the eye, and faster), or the next best this build has.
+     * good as full precision to the eye, and cleaner in flat colour than the fine-tuned 8-bit one, which stays in
+     * the Upscale test), or the next best this build has.
      */
     private val pageModels = listOf(
         GarasuNpu.Model.RealEsrgan420Int16,
@@ -131,6 +132,10 @@ object GarasuPageUpscaler {
         gpuFallback() && canUseGpu(context) -> gpuModel(context)?.let { it to GarasuNpu.Accelerator.Gpu }
         else -> null
     }
+
+    /** The engine pages are upscaled with now, as a name ("<model>-<npu or gpu>"); null if there's none. */
+    fun engineName(context: Context): String? =
+        engine(context)?.let { (model, accelerator) -> "${model.key}-${accelerator.tag}" }
 
     /** Whether this device and build can upscale pages at all (on the NPU, or the GPU with the fallback on). */
     fun isAvailable(context: Context): Boolean = engine(context) != null

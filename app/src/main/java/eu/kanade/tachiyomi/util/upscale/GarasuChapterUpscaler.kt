@@ -191,7 +191,7 @@ object GarasuChapterUpscaler {
     /** The upscaled page the reader can show in place of [index] of [chapterId], while its chapter isn't done. */
     fun readyPage(chapterId: Long, index: Int): File? {
         if (!isEnabled()) return null
-        return upscaledFile(workDir(chapterId), index)
+        return upscaledFile(workDir(chapterId), index)?.takeIf { isNoted(it) }
     }
 
     /** The reader's scrolling: work waits while it's true. */
@@ -373,8 +373,14 @@ object GarasuChapterUpscaler {
         return ChapterPages(files.map { it.name.orEmpty() }, { byName.getValue(it).openInputStream() }, {})
     }
 
+    /**
+     * Whether an upscaled work page says where it was upscaled: Real-ESRGAN's pages do. One that doesn't is from a
+     * build before that (Anime4K's, or the GPU sharpening's), and is upscaled again.
+     */
+    private fun isNoted(file: File) = GarasuPageUpscaler.acceleratorOf(file) != null
+
     private fun isPageDone(dir: File, index: Int) =
-        File(dir, "$index.webp").exists() || File(dir, "$index.jpg").exists() || File(dir, "$index.orig").exists()
+        File(dir, "$index.orig").exists() || upscaledFile(dir, index)?.let { isNoted(it) } == true
 
     private suspend fun upscaleChapter(item: Item) {
         val file = findChapterFile(item)
@@ -430,6 +436,8 @@ object GarasuChapterUpscaler {
     /** Upscales page [index] into [dir]; false if this device draws pages wrong (everything stops). */
     private suspend fun upscalePage(pages: ChapterPages, index: Int, dir: File): Boolean {
         waitUntilAllowed()
+        // An older build's page (WebP is found before JPEG)
+        File(dir, "$index.webp").delete()
         val bytes = pages.open(pages.names[index]).use { it.readBytes() }
         val temp = File(dir, "$index.jpg.tmp")
         var on: GarasuNpu.Accelerator? = null
