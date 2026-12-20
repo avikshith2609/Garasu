@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import eu.kanade.tachiyomi.util.storage.saveTo
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import exh.source.MERGED_SOURCE_ID
 import exh.source.isEhBasedSource
 import exh.util.DataSaver
@@ -438,6 +439,11 @@ class Downloader(
                 download.source,
             )
 
+            // KMK -->
+            // Garasu: the chapter says which of its pages were upscaled
+            val garasuUpscaled = GarasuPageUpscaler.finishDownload(download.chapter.id, tmpDir)
+            // KMK <--
+
             // Only rename the directory if it's downloaded
             if (downloadPreferences.saveChaptersAsCBZ.get()) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
@@ -451,8 +457,8 @@ class Downloader(
             download.status = Download.State.DOWNLOADED
 
             // KMK -->
-            // Garasu: the new chapter is upscaled ahead of reading
-            GarasuChapterUpscaler.enqueueDownloaded(download.manga, download.chapter)
+            // Garasu: a chapter that couldn't be upscaled as it downloaded is done later, while charging
+            if (!garasuUpscaled) GarasuChapterUpscaler.enqueueDownloaded(download.manga, download.chapter)
             // KMK <--
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -499,6 +505,13 @@ class Downloader(
 
             // When the page is ready, set page path, progress (just in case) and status
             splitTallImageIfNeeded(page, tmpDir)
+
+            // KMK -->
+            // Garasu: a page that just arrived is upscaled right away, while the next ones download
+            if (imageFile == null) {
+                GarasuPageUpscaler.upscaleDownloadedPage(context, download.chapter.id, tmpDir, filename)
+            }
+            // KMK <--
 
             page.uri = file.uri
             page.progress = 100

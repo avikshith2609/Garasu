@@ -25,3 +25,4 @@ app/standard/preview/*
 # Garasu: the ncnn SDK and the upscaling model (downloaded by the CI)
 /third_party/ncnn-*/
 /app/src/main/assets/realesrgan/
+/app/src/main/assets/anime4k/

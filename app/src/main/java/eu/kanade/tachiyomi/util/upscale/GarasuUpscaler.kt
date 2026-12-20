@@ -74,15 +74,21 @@ object GarasuUpscaler {
         }
     }
 
-    /** Whether this build has the upscaler for this device (loads its library the first time). */
+    /** Whether this build has Real-ESRGAN for this device (loads the native library the first time). */
     @Synchronized
     fun isAvailable(context: Context): Boolean {
-        if (Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a") return false
         try {
             context.assets.open(PARAM).close()
         } catch (e: Exception) {
             return false
         }
+        return hasLibrary(context)
+    }
+
+    /** Whether the native library (Real-ESRGAN and Anime4K) loads on this device; loads it the first time. */
+    @Synchronized
+    fun hasLibrary(context: Context): Boolean {
+        if (Build.SUPPORTED_ABIS.firstOrNull() != "arm64-v8a") return false
         if (library == 0) {
             library = noted(context, "starting the upscaler") {
                 try {

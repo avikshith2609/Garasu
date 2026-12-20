@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
@@ -86,10 +88,10 @@ fun UpscaleTestDialog(
     val context = LocalContext.current
     // If the upscaler closed the app last time, say at which step and let them choose how to try again
     val crashedStep = remember { GarasuUpscaler.crashedLastTime(context) }
-    // Starts with the set-up that last worked here, and moves to a safer one if the result comes out wrong
-    var request by remember {
-        mutableStateOf(if (crashedStep == null) TestRequest(GarasuUpscaler.savedMode(context), true) else null)
-    }
+    // Starts with Anime4K as the app uses it; Real-ESRGAN starts with the set-up that last worked here and moves
+    // to a safer one if the result comes out wrong
+    val defaultRequest = remember { TestRequest(defaultEngine(), false) }
+    var request by remember { mutableStateOf(if (crashedStep == null) defaultRequest else null) }
     val state by produceState<UpscaleTestState>(UpscaleTestState.LoadingModel, page, request) {
         val current = request ?: return@produceState
         value = UpscaleTestState.LoadingModel
@@ -109,7 +111,7 @@ fun UpscaleTestDialog(
             when {
                 request == null -> CrashedLastTime(
                     step = crashedStep.orEmpty(),
-                    onTryGpu = { request = TestRequest(GarasuUpscaler.savedMode(context), true) },
+                    onTryGpu = { request = defaultRequest },
                     onTryCpu = { request = TestRequest(GarasuUpscaler.MODE_CPU, false) },
                 )
                 current == UpscaleTestState.LoadingModel ->
@@ -128,7 +130,7 @@ fun UpscaleTestDialog(
                 current is UpscaleTestState.Done -> Comparison(
                     result = current,
                     chapterPages = page.chapter.pages?.size ?: 0,
-                    onMode = { request = TestRequest(it, false) },
+                    onMode = { request = it },
                 )
             }
 
@@ -156,8 +158,17 @@ fun UpscaleTestDialog(
     }
 }
 
-/** Run in [mode] (GarasuUpscaler.MODE_*); with [fallback], move to safer set-ups while the result comes out wrong. */
+/**
+ * Run in [mode]: [ENGINE_ANIME4K] or [ENGINE_ANIME4K_DENOISE], or Real-ESRGAN in GarasuUpscaler.MODE_*; with
+ * [fallback], Real-ESRGAN moves to safer set-ups while the result comes out wrong.
+ */
 private data class TestRequest(val mode: Int, val fallback: Boolean)
+
+private const val ENGINE_ANIME4K = 10
+private const val ENGINE_ANIME4K_DENOISE = 11
+
+private fun defaultEngine(): Int =
+    if (GarasuPageUpscaler.variant() == GarasuAnime4K.Variant.Denoise) ENGINE_ANIME4K_DENOISE else ENGINE_ANIME4K
 
 private sealed interface UpscaleTestState {
     data object LoadingModel : UpscaleTestState
@@ -184,7 +195,9 @@ private suspend fun runUpscaleTest(
     request: TestRequest,
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
-    if (!GarasuUpscaler.isAvailable(context)) return UpscaleTestState.Unavailable
+    val anime4k = request.mode >= ENGINE_ANIME4K
+    val available = if (anime4k) GarasuAnime4K.isAvailable(context) else GarasuUpscaler.isAvailable(context)
+    if (!available) return UpscaleTestState.Unavailable
     val open = page.stream ?: return UpscaleTestState.Failed
     return try {
         // Read the page once into memory and decode from there
@@ -198,6 +211,8 @@ private suspend fun runUpscaleTest(
             val top = (bounds.outHeight - bandHeight) / 2
             decodeRegion(bytes, Rect(0, top, bounds.outWidth, top + bandHeight))?.let { it to bounds.outHeight }
         } ?: return UpscaleTestState.Failed
+
+        if (anime4k) return runAnime4K(context, request.mode, band, height, onProgress)
 
         var mode = request.mode
         var firstBroken: Int? = null
@@ -241,9 +256,45 @@ private suspend fun runUpscaleTest(
     }
 }
 
+/** Anime4K on [band] (of a page [height] tall), with the shader the app uses for that engine. */
+private suspend fun runAnime4K(
+    context: Context,
+    engine: Int,
+    band: Bitmap,
+    height: Int,
+    onProgress: suspend (UpscaleTestState) -> Unit,
+): UpscaleTestState {
+    val variant = if (engine == ENGINE_ANIME4K_DENOISE) GarasuAnime4K.Variant.Denoise else GarasuAnime4K.Variant.Upscale
+    onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
+    // Not while a page is being upscaled for the reader or a download
+    return GarasuPageUpscaler.exclusive {
+        if (!GarasuAnime4K.prepare(context, variant)) return@exclusive UpscaleTestState.Failed
+        // The first run sets up the shaders on the GPU; a small one first, so the time below is the upscaling alone
+        Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { warmUp ->
+            GarasuAnime4K.upscale2x(warmUp)?.recycle()
+            if (warmUp !== band) warmUp.recycle()
+        }
+        val start = SystemClock.elapsedRealtime()
+        val upscaled = GarasuAnime4K.upscale2x(band) ?: return@exclusive UpscaleTestState.Failed
+        val millis = SystemClock.elapsedRealtime() - start
+        UpscaleTestState.Done(
+            original = band.asImageBitmap(),
+            upscaled = upscaled.asImageBitmap(),
+            millis = millis,
+            pageMillis = millis * height / band.height,
+            device = "",
+            mode = engine,
+            broken = GarasuUpscaler.looksBroken(band, upscaled),
+            fellBackFrom = null,
+        )
+    }
+}
+
 @Composable
 private fun modeName(mode: Int): String = stringResource(
     when (mode) {
+        ENGINE_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k
+        ENGINE_ANIME4K_DENOISE -> KMR.strings.garasu_upscale_engine_anime4k_denoise
         GarasuUpscaler.MODE_GPU -> KMR.strings.garasu_upscale_mode_gpu
         GarasuUpscaler.MODE_GPU_FULL -> KMR.strings.garasu_upscale_mode_gpu_full
         else -> KMR.strings.garasu_upscale_mode_cpu
@@ -325,7 +376,8 @@ private fun Message(text: String) {
 
 /** The page as the reader draws it now (left of the divider) and upscaled (right), pinch to zoom. */
 @Composable
-private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode: (Int) -> Unit) {
+private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode: (TestRequest) -> Unit) {
+    val context = LocalContext.current
     var split by remember { mutableFloatStateOf(0.5f) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -399,14 +451,30 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                     )
                 }
                 Slider(value = split, onValueChange = { split = it })
+                // Anime4K (what the app uses), with clean-up, or Real-ESRGAN (the heavy model, to compare)
+                val selected = when (result.mode) {
+                    ENGINE_ANIME4K -> 0
+                    ENGINE_ANIME4K_DENOISE -> 1
+                    else -> 2
+                }
                 GlassSegmentedControl(
                     options = listOf(
-                        modeName(GarasuUpscaler.MODE_GPU),
-                        modeName(GarasuUpscaler.MODE_GPU_FULL),
-                        modeName(GarasuUpscaler.MODE_CPU),
+                        modeName(ENGINE_ANIME4K),
+                        modeName(ENGINE_ANIME4K_DENOISE),
+                        stringResource(KMR.strings.garasu_upscale_engine_esrgan),
                     ),
-                    selectedIndex = result.mode,
-                    onSelect = { if (it != result.mode) onMode(it) },
+                    selectedIndex = selected,
+                    onSelect = {
+                        if (it != selected) {
+                            onMode(
+                                when (it) {
+                                    0 -> TestRequest(ENGINE_ANIME4K, false)
+                                    1 -> TestRequest(ENGINE_ANIME4K_DENOISE, false)
+                                    else -> TestRequest(GarasuUpscaler.savedMode(context), true)
+                                },
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.size(8.dp))
@@ -427,7 +495,9 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         color = Color.White,
                     )
                 }
-                val where = if (result.mode == GarasuUpscaler.MODE_CPU) {
+                val where = if (result.mode >= ENGINE_ANIME4K) {
+                    stringResource(KMR.strings.garasu_upscale_engine_on_gpu, modeName(result.mode))
+                } else if (result.mode == GarasuUpscaler.MODE_CPU) {
                     result.device
                 } else {
                     "${result.device} (${modeName(result.mode)})"

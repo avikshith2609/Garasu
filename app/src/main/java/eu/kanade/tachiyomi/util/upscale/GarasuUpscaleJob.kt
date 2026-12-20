@@ -5,6 +5,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -27,9 +28,9 @@ import tachiyomi.i18n.kmk.KMR
 
 // KMK -->
 /**
- * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress), so it keeps going
- * while the app is in the background. Started after a download, when the app opens and when the reader opens a
- * chapter that isn't upscaled yet.
+ * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress) for chapters that
+ * were downloaded before upscaling, only while the device charges (new downloads are upscaled as they download,
+ * and the reader upscales pages just ahead of the one being read). WorkManager stops it when the charger goes.
  */
 class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -94,6 +95,7 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
         fun start(context: Context) {
             val request = OneTimeWorkRequestBuilder<GarasuUpscaleJob>()
                 .addTag(TAG)
+                .setConstraints(Constraints.Builder().setRequiresCharging(true).build())
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(TAG, ExistingWorkPolicy.APPEND_OR_REPLACE, request)

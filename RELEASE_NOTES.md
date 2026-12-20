@@ -1,5 +1,15 @@
 ### What's new
 
+- **Upscaling that keeps up:** pages are now upscaled with Anime4K (a small network made for real-time video)
+  instead of Real-ESRGAN: a fraction of a second per page on the GPU instead of about 16 seconds, with far less
+  power and memory.
+  - **New downloads come out upscaled:** each page is upscaled as it arrives, while the next ones download.
+  - **While reading:** the next 3 pages are upscaled ahead of the one you're on, so they're ready before they
+    come into view, for chapters read online too. To keep scrolling smooth, a page on screen never changes, the
+    work is done in small pieces that step aside while you scroll, and pages are JPEGs, which decode faster.
+  - **Older downloads** are done in the background only while charging.
+  - **Clean up compression** (Settings → Downloads → Upscaling, on by default) also smooths out JPEG blocks.
+  - The Upscale test compares Anime4K, Anime4K with clean-up, and Real-ESRGAN.
 - **Large pages upscaled too:** pages over 10 million pixels used to keep their originals; now every page is
   upscaled (a page only stays original if it's animated, or if the device runs out of memory for it).
 - **Upscaled badge:** the page number capsule at the bottom of the reader says whether the page you're on is

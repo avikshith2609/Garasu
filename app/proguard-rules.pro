@@ -334,4 +334,7 @@
 -keep class eu.kanade.tachiyomi.util.upscale.GarasuUpscaler {
     native <methods>;
 }
+-keep class eu.kanade.tachiyomi.util.upscale.GarasuAnime4K {
+    native <methods>;
+}
 # KMK <--

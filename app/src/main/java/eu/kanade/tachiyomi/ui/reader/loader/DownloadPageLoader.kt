@@ -57,23 +57,28 @@ internal class DownloadPageLoader(
     /**
      * Garasu: while the chapter is being upscaled, a page that's done is read from the upscaler's files instead.
      * The choice is made when the page loads, so a page on screen never changes. Each page says whether it's
-     * upscaled (for the reader's badge): an upscaled CBZ lists its upscaled pages in its marker.
+     * upscaled (for the reader's badge): an upscaled chapter lists its upscaled pages in its marker.
      */
     private fun List<ReaderPage>.withUpscaledPages(chapterPath: UniFile?): List<ReaderPage> {
-        val marker = if (chapterPath?.isFile == true) {
-            try {
-                chapterPath.archiveReader(context).use { reader ->
+        val marker = try {
+            when {
+                chapterPath == null -> null
+                chapterPath.isFile -> chapterPath.archiveReader(context).use { reader ->
                     reader.getInputStream(GarasuChapterUpscaler.MARKER)?.use { it.readBytes().decodeToString() }
                 }
-            } catch (e: Exception) {
-                null
+                else -> chapterPath.findFile(GarasuChapterUpscaler.MARKER)
+                    ?.openInputStream()
+                    ?.use { it.readBytes().decodeToString() }
             }
-        } else {
+        } catch (e: Exception) {
             null
         }
         if (marker != null) {
             val upscaled = GarasuChapterUpscaler.upscaledPages(marker, size)
-            forEach { it.garasuUpscaled.value = it.index in upscaled }
+            forEach {
+                it.garasuAtSource = true
+                it.garasuUpscaled.value = it.index in upscaled
+            }
             return this
         }
 

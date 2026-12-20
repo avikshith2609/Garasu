@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.18)
 project(garasu-upscale)
 
-# Garasu: page upscaling with Real-ESRGAN's anime video model (realesr-animevideov3, 2x) on ncnn's Vulkan
-# backend. The CI downloads the ncnn Android Vulkan SDK into third_party/ (see app/build.gradle.kts).
+# Garasu: page upscaling. Anime4K's CNN upscaling shaders on OpenGL ES 3 (anime4k_gl.cpp) for reading and
+# downloads, and Real-ESRGAN's anime video model (realesr-animevideov3, 2x) on ncnn's Vulkan backend for the
+# Upscale test. The CI downloads the ncnn Android Vulkan SDK into third_party/ (see app/build.gradle.kts).
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -14,5 +15,5 @@ endif()
 set(ncnn_DIR ${NCNN_SDK_DIR}/${ANDROID_ABI}/lib/cmake/ncnn)
 find_package(ncnn REQUIRED)
 
-add_library(garasu-upscale SHARED upscale_jni.cpp)
-target_link_libraries(garasu-upscale ncnn android log jnigraphics)
+add_library(garasu-upscale SHARED upscale_jni.cpp anime4k_gl.cpp)
+target_link_libraries(garasu-upscale ncnn android log jnigraphics EGL GLESv3)

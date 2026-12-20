@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.upscale.GarasuLiveUpscaler
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -182,7 +183,12 @@ class PagerPageHolder(
 
         try {
             val (source, isAnimated, background) = withIOContext {
-                streamFn().buffered(16).use { source ->
+                // KMK -->
+                // Garasu: the page upscaled (made ahead of time, or now); a page on screen is never swapped.
+                // Two pages shown side by side stay as they are, so they keep the same size.
+                val open = (if (extraPage == null) GarasuLiveUpscaler.open(page) else null) ?: streamFn
+                // KMK <--
+                /* KMK --> */ open /* KMK <-- */().buffered(16).use { source ->
                     // SY -->
                     if (extraPage != null) {
                         streamFn2?.invoke()

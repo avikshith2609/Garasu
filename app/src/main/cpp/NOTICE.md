@@ -6,3 +6,6 @@
   realesr-animevideov3 2x model (ncnn format, from the v0.2.5.0 release) is downloaded by the CI into the app's
   assets. The tiling (10-pixel overlap, mirrored edges) follows
   [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan) (MIT).
+- [Anime4K](https://github.com/bloc97/Anime4K), by bloc97: MIT License. The Upscale CNN x2 and Upscale+Denoise
+  CNN x2 shaders (UL, VL and L) are downloaded by the CI into the app's assets with their LICENSE, and run as they
+  are by anime4k_gl.cpp, which implements the parts of mpv's user shader format they use.

@@ -15,7 +15,8 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
-import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
@@ -97,7 +98,7 @@ object SettingsDownloadScreen : SearchableSettings {
         val readerPreferences = remember { Injekt.get<ReaderPreferences>() }
         val enabled by readerPreferences.garasuUpscaleDownloads.collectAsState()
         val status by GarasuChapterUpscaler.status.collectAsState()
-        val available = remember { GarasuUpscaler.isAvailable(context) }
+        val available = remember { GarasuAnime4K.isAvailable(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
 
         val paused = when (status.paused) {
@@ -108,7 +109,7 @@ object SettingsDownloadScreen : SearchableSettings {
         }
         val statusText = when {
             !available -> stringResource(KMR.strings.garasu_upscale_test_unavailable)
-            status.unsupported || GarasuChapterUpscaler.isUnsupported() ->
+            status.unsupported || GarasuChapterUpscaler.isUnsupported() || GarasuPageUpscaler.isBroken(context) ->
                 stringResource(KMR.strings.garasu_upscale_status_unsupported)
             !enabled -> stringResource(KMR.strings.garasu_upscale_status_done, finished)
             status.running && status.chapter != null -> listOfNotNull(
@@ -139,6 +140,12 @@ object SettingsDownloadScreen : SearchableSettings {
                         if (on) GarasuChapterUpscaler.onEnabled()
                         true
                     },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuUpscaleDenoise,
+                    title = stringResource(KMR.strings.garasu_upscale_denoise),
+                    subtitle = stringResource(KMR.strings.garasu_upscale_denoise_summary),
+                    enabled = available && enabled,
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(KMR.strings.garasu_upscale_status),

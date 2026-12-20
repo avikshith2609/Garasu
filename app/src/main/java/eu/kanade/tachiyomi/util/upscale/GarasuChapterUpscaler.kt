@@ -4,8 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -28,7 +26,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.core.archive.ZipWriter
 import mihon.core.archive.archiveReader
-import okio.Buffer
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
@@ -90,6 +87,10 @@ object GarasuChapterUpscaler {
 
     private const val UPSCALED_PAGES = "Upscaled pages: "
 
+    /** What [MARKER] says: the pages (by their place in the chapter) that were upscaled. */
+    fun markerText(upscaledPages: List<Int>): String =
+        "Upscaled 2x by Garasu\n" + UPSCALED_PAGES + upscaledPages.sorted().joinToString(",") + "\n"
+
     /** The pages (indices) an upscaled CBZ's [MARKER] says were upscaled; every page if it doesn't say. */
     fun upscaledPages(marker: String, pageCount: Int): Set<Int> {
         val line = marker.lineSequence().firstOrNull { it.startsWith(UPSCALED_PAGES) }
@@ -104,14 +105,6 @@ object GarasuChapterUpscaler {
     private const val PREF_UNSUPPORTED = "unsupported"
     private const val PREF_LARGE_PAGES = "large_pages"
     private const val BACKUP_SUFFIX = ".garasu" + Downloader.TMP_DIR_SUFFIX
-
-    /** No image file can be taller or wider than this (JPEG's limit), so a page twice as big is left as it is. */
-    private const val MAX_SIDE = 65_535
-
-    /** WebP can't be taller or wider than this; larger results are saved as JPEG. */
-    private const val WEBP_MAX_SIDE = 16383
-
-    private const val QUALITY = 90
 
     private val context: Application by lazy { Injekt.get<Application>() }
     private val readerPreferences: ReaderPreferences by lazy { Injekt.get<ReaderPreferences>() }
@@ -140,7 +133,6 @@ object GarasuChapterUpscaler {
     @Volatile
     private var isRunning = false
 
-    private var mode = GarasuUpscaler.MODE_GPU
 
     private var checkedAt = 0L
     private var lastPause: Pause? = null
@@ -154,6 +146,7 @@ object GarasuChapterUpscaler {
     /** Turned on (again): tries this device again and starts. */
     fun onEnabled() {
         prefs().edit().putBoolean(PREF_UNSUPPORTED, false).apply()
+        GarasuPageUpscaler.clearBroken(context)
         mutableStatus.update { it.copy(unsupported = false) }
         skipped.clear()
         bump()
@@ -183,6 +176,8 @@ object GarasuChapterUpscaler {
     fun setScrolling(busy: Boolean) {
         scrolling.value = busy
     }
+
+    fun isScrolling(): Boolean = scrolling.value
 
     /** The reader shows [page] of a downloaded [chapter]; [next] is the chapter after it. */
     fun reading(manga: Manga, chapter: Chapter, page: Int, next: Chapter?) {
@@ -225,13 +220,10 @@ object GarasuChapterUpscaler {
 
     /** Works until there's nothing left (or it's turned off, or stopped); [status] follows the progress. */
     suspend fun run() {
-        if (!isEnabled() || isUnsupported() || !GarasuUpscaler.isAvailable(context)) return
+        if (!isEnabled() || isUnsupported() || !GarasuPageUpscaler.canUpscale(context)) return
         isRunning = true
         mutableStatus.update { Status(running = true, chaptersDone = it.chaptersDone) }
         try {
-            mode = GarasuUpscaler.savedMode(context).coerceAtMost(GarasuUpscaler.MODE_GPU_FULL)
-            if (!GarasuUpscaler.prepare(context, mode)) return
-            mode = GarasuUpscaler.mode() ?: return
             if (!prefs().getBoolean(PREF_LARGE_PAGES, false)) {
                 // Large pages used to be left as they were: chapters in progress try them again
                 File(context.filesDir, WORK_DIR).listFiles()?.forEach { chapter ->
@@ -284,12 +276,7 @@ object GarasuChapterUpscaler {
     private fun available(chapter: Chapter) = !isFinished(chapter.id) && chapter.id !in skipped
 
     private fun next(): Item? {
-        reading.value?.let { r ->
-            if (available(r.chapter) && r.chapter.id !in toFinish) return Item(r.manga, r.chapter)
-            r.next?.let { next ->
-                if (next.mangaId == r.manga.id && available(next) && next.id !in toFinish) return Item(r.manga, next)
-            }
-        }
+        // The chapter being read is upscaled by the reader itself (GarasuLiveUpscaler), from where it is
         while (true) {
             val item = justDownloaded.pollFirst() ?: break
             if (available(item.chapter) && item.chapter.id !in toFinish) return item
@@ -355,7 +342,9 @@ object GarasuChapterUpscaler {
                 .sortedWith { a, b -> a.compareToCaseInsensitiveNaturalOrder(b) }
             return ChapterPages(images, { reader.getInputStream(it)!! }, { reader.close() })
         }
-        val files = file.listFiles().orEmpty()
+        val all = file.listFiles().orEmpty()
+        if (all.any { it.name == MARKER }) return ChapterPages(emptyList(), { error("done") }, {})
+        val files = all
             .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
             .sortedBy { it.name }
         val byName = files.associateBy { it.name.orEmpty() }
@@ -395,19 +384,7 @@ object GarasuChapterUpscaler {
             }
 
             while (true) {
-                val r = reading.value
-                // The reader moved to another chapter that still needs doing: that one goes first
-                if (r != null && r.chapter.id != item.chapter.id && available(r.chapter) &&
-                    r.chapter.id !in toFinish
-                ) {
-                    justDownloaded.addFirst(item)
-                    return
-                }
-                // A little past the page being read: the reader has already loaded the next page or two
-                val from = if (r?.chapter?.id == item.chapter.id) (r.page + 2).coerceIn(0, total - 1) else 0
-                val index = (from until total).firstOrNull { !isPageDone(dir, it) }
-                    ?: (0 until from).firstOrNull { !isPageDone(dir, it) }
-                    ?: break
+                val index = (0 until total).firstOrNull { !isPageDone(dir, it) } ?: break
                 val doneCount = (0 until total).count { isPageDone(dir, it) }
                 mutableStatus.update {
                     it.copy(
@@ -432,89 +409,28 @@ object GarasuChapterUpscaler {
     private suspend fun upscalePage(pages: ChapterPages, index: Int, dir: File): Boolean {
         waitUntilAllowed()
         val bytes = pages.open(pages.names[index]).use { it.readBytes() }
-        val keep = File(dir, "$index.orig")
-
-        if (ImageUtil.isAnimatedAndSupported(Buffer().write(bytes))) {
-            keep.createNewFile()
-            return true
-        }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val tooSmall = bounds.outWidth < 16 || bounds.outHeight < 16
-        val tooBig = bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE
-        if (tooSmall || tooBig) {
-            keep.createNewFile()
-            return true
-        }
-        // Large pages are upscaled too; only if there isn't the memory for one does it keep its original
-        return try {
-            upscaleDecoded(bytes, index, dir, keep)
-        } catch (e: OutOfMemoryError) {
-            logcat(LogPriority.WARN) {
-                "Garasu upscaler: not enough memory for page $index (${bounds.outWidth}×${bounds.outHeight})"
+        val temp = File(dir, "$index.jpg.tmp")
+        val result = GarasuPageUpscaler.upscaleToJpeg(
+            context = context,
+            bytes = bytes,
+            priority = GarasuPageUpscaler.Priority.Background,
+            beforeBand = { waitUntilAllowed() },
+        ) { temp.outputStream() }
+        when (result) {
+            GarasuPageUpscaler.Result.Upscaled -> if (!temp.renameTo(File(dir, "$index.jpg"))) {
+                temp.delete()
+                File(dir, "$index.orig").createNewFile()
             }
-            keep.createNewFile()
-            true
-        }
-    }
-
-    private suspend fun upscaleDecoded(bytes: ByteArray, index: Int, dir: File, keep: File): Boolean {
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (page == null) {
-            keep.createNewFile()
-            return true
-        }
-        try {
-            while (true) {
-                // The Upscale test may have loaded another set-up meanwhile
-                if (GarasuUpscaler.mode() != mode && !GarasuUpscaler.prepare(context, mode)) return false
-                val upscaled = GarasuUpscaler.upscale2xInSteps(page) { waitUntilAllowed() }
-                if (upscaled == null) {
-                    keep.createNewFile()
-                    return true
-                }
-                try {
-                    if (GarasuUpscaler.looksBroken(page, upscaled)) {
-                        logcat(LogPriority.WARN) { "Garasu upscaler: set-up $mode drew a page wrong" }
-                        val safer = GarasuUpscaler.MODE_GPU_FULL
-                        if (mode == GarasuUpscaler.MODE_GPU && GarasuUpscaler.prepare(context, safer)) {
-                            mode = GarasuUpscaler.mode() ?: return false
-                            GarasuUpscaler.saveMode(context, mode)
-                            continue
-                        }
-                        prefs().edit().putBoolean(PREF_UNSUPPORTED, true).apply()
-                        mutableStatus.update { it.copy(unsupported = true) }
-                        return false
-                    }
-                    if (!save(upscaled, dir, index)) keep.createNewFile()
-                    return true
-                } finally {
-                    upscaled.recycle()
-                }
+            GarasuPageUpscaler.Result.Kept -> {
+                temp.delete()
+                File(dir, "$index.orig").createNewFile()
             }
-        } finally {
-            page.recycle()
-        }
-    }
-
-    /** Writes the page next to its final name first, so the reader never reads half of one; false if it can't. */
-    private fun save(bitmap: Bitmap, dir: File, index: Int): Boolean {
-        val webp = bitmap.width <= WEBP_MAX_SIDE && bitmap.height <= WEBP_MAX_SIDE
-        val format = when {
-            !webp -> Bitmap.CompressFormat.JPEG
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP_LOSSY
-            else -> @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-        }
-        val name = if (webp) "$index.webp" else "$index.jpg"
-        val temp = File(dir, "$name.tmp")
-        val written = temp.outputStream().buffered().use { bitmap.compress(format, QUALITY, it) }
-        if (!written || temp.length() == 0L || !temp.renameTo(File(dir, name))) {
-            logcat(LogPriority.WARN) {
-                "Garasu upscaler: couldn't save page $index (${bitmap.width}×${bitmap.height})"
+            GarasuPageUpscaler.Result.Broken -> {
+                temp.delete()
+                prefs().edit().putBoolean(PREF_UNSUPPORTED, true).apply()
+                mutableStatus.update { it.copy(unsupported = true) }
+                return false
             }
-            temp.delete()
-            return false
         }
         return true
     }
@@ -680,9 +596,7 @@ object GarasuChapterUpscaler {
                             zip.write(open(name).use { it.readBytes() }, name)
                         }
                     }
-                    val marker = "Upscaled 2x by Garasu (Real-ESRGAN animevideov3)\n" +
-                        UPSCALED_PAGES + upscaledPages.sorted().joinToString(",") + "\n"
-                    zip.write(marker.toByteArray(), MARKER)
+                    zip.write(markerText(upscaledPages).toByteArray(), MARKER)
                 }
                 complete = true
                 return temp

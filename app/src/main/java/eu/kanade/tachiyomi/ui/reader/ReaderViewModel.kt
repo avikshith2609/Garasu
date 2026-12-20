@@ -52,6 +52,7 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.MAX_FILE_NAME_BYTES
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuLiveUpscaler
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -720,7 +721,10 @@ class ReaderViewModel @JvmOverloads constructor(
             }
         }
 
-        // Garasu: a downloaded chapter being read is upscaled first, from this page on, then the next one
+        // Garasu: the next few pages are upscaled ahead of reading, so they're ready before they're shown
+        GarasuLiveUpscaler.prefetch(pages, page.index)
+
+        // Garasu: the background upscaler (older downloads, while charging) leaves this series' files alone
         if (selectedChapter.pageLoader is DownloadPageLoader) {
             val mangas = state.value.mergedManga ?: manga?.let { mapOf(it.id to it) }.orEmpty()
             val readingManga = mangas[selectedChapter.chapter.manga_id]

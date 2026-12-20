@@ -71,6 +71,21 @@ jobs:
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/realesrgan.zip" \
             https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip
           unzip -q -j -o "$RUNNER_TEMP/realesrgan.zip" '*realesr-animevideov3-x2.*' -d app/src/main/assets/realesrgan/
+          # Anime4K's CNN x2 upscaling shaders (MIT), plain and with denoising
+          mkdir -p app/src/main/assets/anime4k
+          A4K=https://raw.githubusercontent.com/bloc97/Anime4K/master
+          for size in UL VL L; do
+            curl -sSfL --retry 3 -o "app/src/main/assets/anime4k/Anime4K_Upscale_CNN_x2_$size.glsl" \
+              "$A4K/glsl/Upscale/Anime4K_Upscale_CNN_x2_$size.glsl"
+            curl -sSfL --retry 3 -o "app/src/main/assets/anime4k/Anime4K_Upscale_Denoise_CNN_x2_$size.glsl" \
+              "$A4K/glsl/Upscale%2BDenoise/Anime4K_Upscale_Denoise_CNN_x2_$size.glsl"
+          done
+          curl -sSfL --retry 3 -o app/src/main/assets/anime4k/LICENSE "$A4K/LICENSE"
+          for f in app/src/main/assets/anime4k/*.glsl; do
+            # Passes, and the most textures one pass reads
+            echo "$f: $(grep -c '^//!DESC' "$f") passes, at most $(awk '/^\/\/!DESC/{n=0} /^\/\/!BIND/{n++; if(n>m)m=n} END{print m}' "$f") binds"
+          done
+          grep '^//!\(DESC\|BIND\|SAVE\|WIDTH\|HEIGHT\)' app/src/main/assets/anime4k/Anime4K_Upscale_CNN_x2_UL.glsl | tail -12
           ls -la app/src/main/assets/realesrgan
           test -s app/src/main/assets/realesrgan/realesr-animevideov3-x2.param
           test -s app/src/main/assets/realesrgan/realesr-animevideov3-x2.bin

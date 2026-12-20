@@ -28,7 +28,10 @@ open class ReaderPage(
         }
 
     // KMK -->
-    /** Garasu: whether the page shown is upscaled (null: not a downloaded chapter, or not known yet). */
+    /** Garasu: whether the page shown is upscaled (null: not known yet, or upscaling is off). */
     val garasuUpscaled = MutableStateFlow<Boolean?>(null)
+
+    /** Garasu: the chapter's file already says how this page was upscaled (the reader leaves it as it is). */
+    var garasuAtSource: Boolean = false
     // KMK <--
 }

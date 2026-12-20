@@ -122,6 +122,10 @@ class ReaderPreferences(
     // Garasu: upscale every downloaded chapter ahead of reading (GarasuChapterUpscaler)
     val garasuUpscaleDownloads: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_downloads", true)
+
+    // Garasu: the upscaler also smooths out compression noise (Anime4K's upscale + denoise network)
+    val garasuUpscaleDenoise: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_denoise", true)
     // KMK <--
 
     // KMK -->
