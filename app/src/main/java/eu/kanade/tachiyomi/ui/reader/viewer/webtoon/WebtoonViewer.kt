@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
@@ -112,6 +113,13 @@ class WebtoonViewer(
         recycler.adapter = adapter
         recycler.addOnScrollListener(
             object : RecyclerView.OnScrollListener() {
+                // KMK -->
+                // Garasu: upscaling in the background waits while the strip scrolls
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    GarasuChapterUpscaler.setScrolling(newState != RecyclerView.SCROLL_STATE_IDLE)
+                }
+                // KMK <--
+
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     onScrolled()
 

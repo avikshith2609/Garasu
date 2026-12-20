@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.util.lang.byteSize
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.MAX_FILE_NAME_BYTES
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -394,6 +395,10 @@ class ReaderViewModel @JvmOverloads constructor(
                 downloadManager.addDownloadsToStartOfQueue(listOf(it))
             }
         }
+        // KMK -->
+        // Garasu: the upscaler can replace the pages of this series' done chapters now
+        GarasuChapterUpscaler.stopReading()
+        // KMK <--
     }
 
     /**
@@ -700,6 +705,23 @@ class ReaderViewModel @JvmOverloads constructor(
         if (inDownloadRange) {
             downloadNextChapters()
         }
+
+        // KMK -->
+        // Garasu: a downloaded chapter being read is upscaled first, from this page on, then the next one
+        if (selectedChapter.pageLoader is DownloadPageLoader) {
+            val mangas = state.value.mergedManga ?: manga?.let { mapOf(it.id to it) }.orEmpty()
+            val readingManga = mangas[selectedChapter.chapter.manga_id]
+            val readingChapter = selectedChapter.chapter.toDomainChapter()
+            if (readingManga != null && readingChapter != null) {
+                GarasuChapterUpscaler.reading(
+                    manga = readingManga,
+                    chapter = readingChapter,
+                    page = page.index,
+                    next = state.value.viewerChapters?.nextChapter?.chapter?.toDomainChapter(),
+                )
+            }
+        }
+        // KMK <--
 
         eventChannel.trySend(Event.PageChanged)
     }

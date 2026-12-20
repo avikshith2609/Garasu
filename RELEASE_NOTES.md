@@ -1,5 +1,13 @@
 ### What's new
 
+- **Upscaled chapters:** every downloaded chapter is redrawn at twice the resolution with the AI model (Real-ESRGAN
+  anime), so lines stay clean on a big screen. It runs in the background (a notification shows its progress) and
+  never while you scroll: it pauses whenever the page moves, on low battery or battery saver (unless charging) and
+  when the device runs hot. The chapter you open goes first, starting just ahead of where you are, then the next
+  chapter, then new downloads, then the rest (unread first). Pages that are done show while the rest is upscaled;
+  once a whole chapter is done, its upscaled pages replace the originals (deleting and downloading it again
+  brings them back). Each page is checked, and the set-up that works on this device is used. About 16 s a page on
+  a Mali-G925. Switch and status: **Settings → Downloads → Upscaling**.
 - **Upscale test, broken result fixed:** on some GPUs (the Mali-G925 among them) the upscaler's default half-precision
   maths overflowed and covered the page in black blocks. It now uses full-precision maths, checks every result
   against the original page, and if it still comes out wrong moves to a safer set-up (full-precision GPU, then the

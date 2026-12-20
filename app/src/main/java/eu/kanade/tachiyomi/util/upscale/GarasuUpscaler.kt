@@ -159,18 +159,25 @@ object GarasuUpscaler {
                 val b = top[x * 2 + 1]
                 val c = bottom[x * 2]
                 val d = bottom[x * 2 + 1]
-                var diff = 0
-                for (shift in intArrayOf(16, 8, 0)) {
-                    val mean = ((a shr shift and 0xFF) + (b shr shift and 0xFF) + (c shr shift and 0xFF) +
-                        (d shr shift and 0xFF)) / 4
-                    diff = maxOf(diff, kotlin.math.abs(mean - (row[x] shr shift and 0xFF)))
-                }
+                val source = row[x]
+                val diff = maxOf(
+                    channelDiff(a, b, c, d, source, 16),
+                    channelDiff(a, b, c, d, source, 8),
+                    channelDiff(a, b, c, d, source, 0),
+                )
                 checked++
                 if (diff > 96) far++
             }
         }
         // A good result has almost no pixel this far off; the broken GPU result had about a third
         return checked > 0 && far * 100 > checked
+    }
+
+    /** How far the mean of one channel of [a] to [d] is from [source]'s. */
+    private fun channelDiff(a: Int, b: Int, c: Int, d: Int, source: Int, shift: Int): Int {
+        val sum = (a shr shift and 0xFF) + (b shr shift and 0xFF) + (c shr shift and 0xFF) + (d shr shift and 0xFF)
+        val mean = sum / 4
+        return kotlin.math.abs(mean - (source shr shift and 0xFF))
     }
 
     /** [source] at twice its size, or null if it couldn't be done. Call [prepare] first, off the main thread. */
@@ -183,7 +190,7 @@ object GarasuUpscaler {
             source.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         }
         val output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
-        val result = noted(context, "upscaling") { nativeUpscale(input, output, TILE) }
+        val result = noted(context, "upscaling") { nativeUpscale(input, output, TILE, 0, Int.MAX_VALUE) }
         if (input !== source) input.recycle()
         if (result != 0) {
             logcat(LogPriority.ERROR) { "Garasu: upscaling failed ($result)" }
@@ -193,9 +200,46 @@ object GarasuUpscaler {
         return output
     }
 
+    /**
+     * [source] at twice its size, a tile at a time, calling [beforeTile] before each one (it can wait, or throw to
+     * stop); null if it couldn't be done. Call [prepare] first, off the main thread.
+     */
+    suspend fun upscale2xInSteps(source: Bitmap, beforeTile: suspend () -> Unit): Bitmap? {
+        if (readyMode == null) return null
+        val input = if (source.config == Bitmap.Config.ARGB_8888) {
+            source
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        }
+        val output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
+        val tiles = ((input.width + TILE - 1) / TILE) * ((input.height + TILE - 1) / TILE)
+        var done = false
+        try {
+            for (tile in 0 until tiles) {
+                beforeTile()
+                val result = nativeUpscale(input, output, TILE, tile, 1)
+                if (result != 0) {
+                    logcat(LogPriority.ERROR) { "Garasu: upscaling failed ($result)" }
+                    return null
+                }
+            }
+            done = true
+            return output
+        } finally {
+            if (input !== source) input.recycle()
+            if (!done) output.recycle()
+        }
+    }
+
     private external fun nativeCreateGpu(): Boolean
     private external fun nativeLoadModel(assets: AssetManager, param: String, model: String, mode: Int): Boolean
     private external fun nativeDevice(): String
-    private external fun nativeUpscale(source: Bitmap, destination: Bitmap, tileSize: Int): Int
+    private external fun nativeUpscale(
+        source: Bitmap,
+        destination: Bitmap,
+        tileSize: Int,
+        firstTile: Int,
+        tileCount: Int,
+    ): Int
 }
 // KMK <--

@@ -133,10 +133,11 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeDevice(JNIEnv* env, j
     return env->NewStringUTF(gDevice.c_str());
 }
 
-// Fills dst (twice src's size, both ARGB_8888) with src upscaled. 0 on success.
+// Fills dst (twice src's size, both ARGB_8888) with src upscaled, tiles firstTile to firstTile + tileCount - 1
+// (tileSize squares, row by row from the top left), so a caller can pause between tiles. 0 on success.
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeUpscale(
-    JNIEnv* env, jobject, jobject src, jobject dst, jint tileSize) {
+    JNIEnv* env, jobject, jobject src, jobject dst, jint tileSize, jint firstTile, jint tileCount) {
     std::lock_guard<std::mutex> lock(gLock);
     if (gNet == nullptr) return -1;
 
@@ -164,8 +165,16 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuUpscaler_nativeUpscale(
     const int tile = std::max(32, static_cast<int>(tileSize));
     int result = 0;
 
-    for (int ty = 0; ty < h && result == 0; ty += tile) {
-        for (int tx = 0; tx < w && result == 0; tx += tile) {
+    const int columns = (w + tile - 1) / tile;
+    const int rows = (h + tile - 1) / tile;
+    const long long total = static_cast<long long>(columns) * rows;
+    const long long first = std::max(0, static_cast<int>(firstTile));
+    const long long last = std::min(total, first + std::max(0, static_cast<int>(tileCount)));
+
+    for (long long t = first; t < last && result == 0; t++) {
+        {
+            const int tx = static_cast<int>(t % columns) * tile;
+            const int ty = static_cast<int>(t / columns) * tile;
             const int tw = std::min(tile, w - tx);
             const int th = std::min(tile, h - ty);
             const int pw = tw + 2 * kPad;

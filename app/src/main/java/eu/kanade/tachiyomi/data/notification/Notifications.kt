@@ -52,6 +52,12 @@ object Notifications {
     const val CHANNEL_DOWNLOADER_ERROR = "downloader_error_channel"
     const val ID_DOWNLOAD_CHAPTER_ERROR = -202
 
+    // KMK -->
+    // Garasu: upscaling downloaded chapters
+    const val CHANNEL_GARASU_UPSCALE = "garasu_upscale_channel"
+    const val ID_GARASU_UPSCALE = -210
+    // KMK <--
+
     /**
      * Notification channel and ids used by the library updater.
      */
@@ -174,6 +180,13 @@ object Notifications {
                     setGroup(GROUP_DOWNLOADER)
                     setShowBadge(false)
                 },
+                // KMK -->
+                buildNotificationChannel(CHANNEL_GARASU_UPSCALE, IMPORTANCE_LOW) {
+                    setName(context.stringResource(KMR.strings.garasu_upscale_channel))
+                    setGroup(GROUP_DOWNLOADER)
+                    setShowBadge(false)
+                },
+                // KMK <--
                 buildNotificationChannel(CHANNEL_BACKUP_RESTORE_PROGRESS, IMPORTANCE_LOW) {
                     setName(context.stringResource(MR.strings.channel_progress))
                     setGroup(GROUP_BACKUP_RESTORE)

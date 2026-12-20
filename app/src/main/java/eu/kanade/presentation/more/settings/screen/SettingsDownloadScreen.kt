@@ -8,10 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastMap
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
@@ -80,9 +84,71 @@ object SettingsDownloadScreen : SearchableSettings {
             getDownloadAheadGroup(downloadPreferences = downloadPreferences),
             // KMK -->
             getDownloadCacheRenewInterval(downloadPreferences = downloadPreferences),
+            getGarasuUpscaleGroup(),
             // KMK <--
         )
     }
+
+    // KMK -->
+    /** Garasu: upscaling every downloaded chapter, its switch and what it's doing. */
+    @Composable
+    private fun getGarasuUpscaleGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val readerPreferences = remember { Injekt.get<ReaderPreferences>() }
+        val enabled by readerPreferences.garasuUpscaleDownloads.collectAsState()
+        val status by GarasuChapterUpscaler.status.collectAsState()
+        val available = remember { GarasuUpscaler.isAvailable(context) }
+        val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
+
+        val paused = when (status.paused) {
+            GarasuChapterUpscaler.Pause.Scrolling -> stringResource(KMR.strings.garasu_upscale_paused_scrolling)
+            GarasuChapterUpscaler.Pause.Battery -> stringResource(KMR.strings.garasu_upscale_paused_battery)
+            GarasuChapterUpscaler.Pause.Heat -> stringResource(KMR.strings.garasu_upscale_paused_heat)
+            null -> null
+        }
+        val statusText = when {
+            !available -> stringResource(KMR.strings.garasu_upscale_test_unavailable)
+            status.unsupported || GarasuChapterUpscaler.isUnsupported() ->
+                stringResource(KMR.strings.garasu_upscale_status_unsupported)
+            !enabled -> stringResource(KMR.strings.garasu_upscale_status_done, finished)
+            status.running && status.chapter != null -> listOfNotNull(
+                stringResource(
+                    KMR.strings.garasu_upscale_status_working,
+                    status.manga.orEmpty(),
+                    status.chapter.orEmpty(),
+                    status.page,
+                    status.pages,
+                ),
+                paused,
+            ).joinToString("\n")
+            status.waitingForReader -> stringResource(KMR.strings.garasu_upscale_notification_waiting)
+            status.running -> stringResource(KMR.strings.garasu_upscale_notification_looking)
+            else -> stringResource(KMR.strings.garasu_upscale_status_done, finished)
+        }
+
+        return Preference.PreferenceGroup(
+            title = stringResource(KMR.strings.garasu_upscale_group),
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuUpscaleDownloads,
+                    title = stringResource(KMR.strings.garasu_upscale_downloads),
+                    subtitle = stringResource(KMR.strings.garasu_upscale_downloads_summary),
+                    enabled = available,
+                    onValueChanged = { on ->
+                        readerPreferences.garasuUpscaleDownloads.set(on)
+                        if (on) GarasuChapterUpscaler.onEnabled()
+                        true
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.garasu_upscale_status),
+                    subtitle = statusText,
+                ),
+                Preference.PreferenceItem.InfoPreference(stringResource(KMR.strings.garasu_upscale_info)),
+            ),
+        )
+    }
+    // KMK <--
 
     @Composable
     private fun getDeleteChaptersGroup(

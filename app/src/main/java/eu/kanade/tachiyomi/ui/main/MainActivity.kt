@@ -101,6 +101,7 @@ import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
 import eu.kanade.tachiyomi.util.system.updaterEnabled
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.DebugToggles
 import exh.eh.EHentaiUpdateWorker
@@ -475,6 +476,11 @@ class MainActivity : BaseActivity() {
                 chapterCache.clear()
             }
         }
+
+        // KMK -->
+        // Garasu: carry on upscaling the downloaded chapters that aren't done
+        if (isLaunch) GarasuChapterUpscaler.requestStart(force = true)
+        // KMK <--
     }
 
     // KMK -->

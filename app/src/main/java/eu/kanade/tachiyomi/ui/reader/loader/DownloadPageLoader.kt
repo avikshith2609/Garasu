@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import mihon.core.archive.archiveReader
 import tachiyomi.domain.manga.model.Manga
 import uy.kohesive.injekt.injectLazy
@@ -42,12 +43,30 @@ internal class DownloadPageLoader(
             // SY <--
             source,
         )
-        return if (chapterPath?.isFile == true) {
+        /* KMK --> */ val pages = /* KMK <-- */ if (chapterPath?.isFile == true) {
             getPagesFromArchive(chapterPath)
         } else {
             getPagesFromDirectory()
         }
+        // KMK -->
+        return pages.withUpscaledPages()
+        // KMK <--
     }
+
+    // KMK -->
+    /**
+     * Garasu: while the chapter is being upscaled, a page that's done is read from the upscaler's files instead.
+     * The choice is made when the page loads, so a page on screen never changes.
+     */
+    private fun List<ReaderPage>.withUpscaledPages(): List<ReaderPage> {
+        val chapterId = chapter.chapter.id ?: return this
+        forEach { page ->
+            val original = page.stream ?: return@forEach
+            page.stream = { GarasuChapterUpscaler.readyPage(chapterId, page.index)?.inputStream() ?: original() }
+        }
+        return this
+    }
+    // KMK <--
 
     override fun recycle() {
         super.recycle()

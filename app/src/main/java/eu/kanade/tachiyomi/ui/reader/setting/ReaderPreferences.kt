@@ -118,6 +118,10 @@ class ReaderPreferences(
         preferenceStore.getFloat("pref_garasu_webtoon_zoom_landscape", 1f)
     val garasuWebtoonZoomLocked: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_webtoon_zoom_locked", false)
+
+    // Garasu: upscale every downloaded chapter ahead of reading (GarasuChapterUpscaler)
+    val garasuUpscaleDownloads: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_downloads", true)
     // KMK <--
 
     // KMK -->

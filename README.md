@@ -56,8 +56,10 @@ smaller `Garasu-r<number>-arm64-v8a.apk` for nearly every phone and tablet from 
   current and longest streaks, reading days, titles and chapters read, the last 12 weeks of activity, your
   most read series and a library overview.
 - **More** in rounded groups with coloured icons, with the settings categories right there.
-- **Upscale test**: long-press a page → Upscale redraws part of it at twice the resolution with Real-ESRGAN's
-  anime video model on the GPU (ncnn, Vulkan; arm64) and shows it next to the page as it's drawn now.
+- **Upscaled chapters**: every downloaded chapter is redrawn at twice the resolution with Real-ESRGAN's anime
+  video model on the GPU (ncnn, Vulkan; arm64), in the background and never while the reader scrolls. The chapter
+  being read goes first; a finished chapter's upscaled pages replace its originals. Settings → Downloads →
+  Upscaling. **Upscale test**: long-press a page → Upscale shows part of it before and after, with the time taken.
 - **Zoom for long strips:** pick a zoom from 100% down to 30% in the reader settings, or pinch in (fingers
   together) to make the pages narrower. The zoom is kept for every series (one for portrait, one for
   landscape). The lock button at the bottom of the reader stops pinches and double taps from zooming;
