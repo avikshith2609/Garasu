@@ -726,7 +726,13 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                                 timings.tiles.toInt(),
                                 String.format(Locale.getDefault(), "%.0f", timings.npuMillis),
                                 String.format(Locale.getDefault(), "%.0f", timings.copyMillis),
-                            )
+                            ) + if (timings.skipped > 0) {
+                                // Garasu: tiles of one flat colour don't go through the model
+                                " · " +
+                                    stringResource(KMR.strings.garasu_upscale_test_npu_skipped, timings.skipped.toInt())
+                            } else {
+                                ""
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = lineWeight,

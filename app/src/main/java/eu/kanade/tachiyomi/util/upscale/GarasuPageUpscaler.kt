@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -37,7 +38,11 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object GarasuPageUpscaler {
 
-    enum class Priority { Reader, Download, Background }
+    /**
+     * Who the NPU goes to first: a page on screen waiting for it ([Now]), then the reader's pages ahead, then
+     * downloads, then the background. Work below one that's waiting gives the NPU up between tiles.
+     */
+    enum class Priority { Now, Reader, Download, Background }
 
     enum class Result {
         /** The JPEG was written. */
@@ -66,7 +71,28 @@ object GarasuPageUpscaler {
 
     private val readerPreferences: ReaderPreferences by lazy { Injekt.get<ReaderPreferences>() }
     private val gate = Mutex()
-    private val readerWaiting = MutableStateFlow(0)
+
+    /** How many jobs of each [Priority] wait for the NPU. */
+    private val waiting = MutableStateFlow(IntArray(Priority.entries.size))
+
+    private fun countWaiting(priority: Priority, by: Int) =
+        waiting.update { counts -> counts.copyOf().also { it[priority.ordinal] += by } }
+
+    private fun anyWaitingAbove(priority: Priority): Boolean {
+        val counts = waiting.value
+        return (0 until priority.ordinal).any { counts[it] > 0 }
+    }
+
+    /** Takes the NPU, after every job above [priority] that's waiting. */
+    private suspend fun acquire(priority: Priority) {
+        countWaiting(priority, 1)
+        try {
+            waiting.first { counts -> (0 until priority.ordinal).all { counts[it] == 0 } }
+            gate.lock()
+        } finally {
+            countWaiting(priority, -1)
+        }
+    }
 
     @Volatile
     private var checked = 0
@@ -218,26 +244,43 @@ object GarasuPageUpscaler {
         if (bounds.outWidth < 16 || bounds.outHeight < 16) return Result.Kept
         if (bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE) return Result.Kept
 
-        // The reader's pages are counted while they wait, and downloads and the background let them go first
-        var waiting = priority == Priority.Reader
-        if (waiting) readerWaiting.update { it + 1 }
+        acquire(priority)
+        var held = true
         try {
-            if (priority != Priority.Reader) readerWaiting.first { it == 0 }
-            return gate.withLock {
-                if (waiting) {
-                    readerWaiting.update { it - 1 }
-                    waiting = false
-                }
-                try {
-                    upscaleLocked(context, bytes, yieldToReader, beforeBand, onUpscaled, quick, open)
-                } catch (e: OutOfMemoryError) {
-                    logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
-                    Result.Kept
-                }
-            }
+            return upscaleLocked(
+                context = context,
+                bytes = bytes,
+                yieldToReader = yieldToReader,
+                beforeBand = beforeBand,
+                onUpscaled = onUpscaled,
+                quick = quick,
+                open = open,
+                // Between tiles: a job above this one is waiting, so it goes first (true: the NPU was given up and
+                // taken back, and this job's model has to be made the current one again)
+                giveWay = {
+                    if (anyWaitingAbove(priority)) {
+                        held = false
+                        gate.unlock()
+                        acquire(priority)
+                        held = true
+                        true
+                    } else {
+                        false
+                    }
+                },
+                // The JPEG is written without the NPU, which the next page can have meanwhile
+                release = {
+                    if (held) {
+                        held = false
+                        gate.unlock()
+                    }
+                },
+            )
+        } catch (e: OutOfMemoryError) {
+            logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
+            return Result.Kept
         } finally {
-            // Cancelled before its turn
-            if (waiting) readerWaiting.update { it - 1 }
+            if (held) gate.unlock()
         }
     }
 
@@ -249,6 +292,8 @@ object GarasuPageUpscaler {
         onUpscaled: (How) -> Unit,
         quick: Boolean,
         open: () -> OutputStream,
+        giveWay: suspend () -> Boolean,
+        release: () -> Unit,
     ): Result {
         val (model, usual) = engine(context) ?: return Result.Kept
         // A page wanted at once: the quick engine, if it loads (otherwise the usual one)
@@ -280,10 +325,15 @@ object GarasuPageUpscaler {
             val upscaled = GarasuNpu.upscale2x(page) {
                 // Work that was stopped (the reader wants another page at once) gives the NPU up between tiles
                 currentCoroutineContext().ensureActive()
+                // So does work below a page that's waiting; when it has the NPU back, its model comes back too
+                if (giveWay()) {
+                    GarasuNpu.prepare(context, used, accelerator)?.let { error("The model didn't come back: $it") }
+                }
                 beforeBand()
                 // Leave the device to the reader for a moment while it scrolls
                 if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) delay(12)
             } ?: return Result.Kept
+            release()
             try {
                 if (checked < CHECKS) {
                     checked++
@@ -326,8 +376,17 @@ object GarasuPageUpscaler {
             val temp = dir.createFile(tempName) ?: continue
             val bytes = file.openInputStream().use { it.readBytes() }
             var how: How? = null
-            val result = upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }) {
-                temp.openOutputStream()
+            // (a page the upscaler fails on keeps its original: the download goes on)
+            val result = try {
+                upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }) {
+                    temp.openOutputStream()
+                }
+            } catch (e: CancellationException) {
+                temp.delete()
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Garasu: couldn't upscale a downloaded page" }
+                Result.Kept
             }
             if (result != Result.Upscaled) {
                 temp.delete()

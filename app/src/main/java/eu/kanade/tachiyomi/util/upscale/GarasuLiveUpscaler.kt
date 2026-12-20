@@ -119,7 +119,7 @@ object GarasuLiveUpscaler {
     private suspend fun upscaleNow(page: ReaderPage, chapterId: Long): File? {
         val own = jobs[key(chapterId, page.index)]
         val quick = GarasuPageUpscaler.quickEngineName(context) != null && own?.started?.get() != true
-        if (!quick) return awaitJob(own ?: jobFor(page))
+        if (!quick) return awaitJob(own ?: jobFor(page, now = true))
         val quickFile = file(chapterId, page.index, quick = true)
         if (!quickFile.isFile) {
             dropWaitingJobs()
@@ -183,18 +183,19 @@ object GarasuLiveUpscaler {
         }
     }
 
-    private fun jobFor(page: ReaderPage, quick: Boolean = false): Job? {
+    /** [now]: a page on screen waits for it (a quick version always is). */
+    private fun jobFor(page: ReaderPage, quick: Boolean = false, now: Boolean = quick): Job? {
         val chapterId = page.chapter.chapter.id ?: return null
         val key = key(chapterId, page.index, quick)
         val job = jobs.computeIfAbsent(key) {
-            // (a quick version is only made for a page wanted now)
-            val awaited = AtomicBoolean(quick)
+            // (a page on screen waits for it from the start; a quick version is only made for one)
+            val awaited = AtomicBoolean(now)
             val started = AtomicBoolean(false)
             lateinit var created: Job
             created = Job(
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        upscale(page, chapterId, awaited, started, quick)
+                        upscale(page, chapterId, awaited, started, quick, now)
                     } finally {
                         // (only this job: a cancelled one can end after another took its place)
                         jobs.remove(key, created)
@@ -217,6 +218,7 @@ object GarasuLiveUpscaler {
         awaited: AtomicBoolean,
         started: AtomicBoolean,
         quick: Boolean,
+        now: Boolean,
     ): File? {
         try {
             val stream = page.stream ?: return null
@@ -229,7 +231,8 @@ object GarasuLiveUpscaler {
             val result = GarasuPageUpscaler.upscaleToJpeg(
                 context = context,
                 bytes = bytes,
-                priority = GarasuPageUpscaler.Priority.Reader,
+                // A page on screen goes before everything; the pages ahead before downloads and the background
+                priority = if (now) GarasuPageUpscaler.Priority.Now else GarasuPageUpscaler.Priority.Reader,
                 // Work nobody waits for yet steps aside while the reader scrolls
                 yieldToReader = { !awaited.get() },
                 beforeBand = { started.set(true) },

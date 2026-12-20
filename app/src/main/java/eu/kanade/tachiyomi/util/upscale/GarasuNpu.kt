@@ -46,7 +46,13 @@ object GarasuNpu {
     private const val BATCH = 8
 
     /** Where the time went: [tiles] run, and per tile, milliseconds on the NPU and copying pixels in and out. */
-    data class Timings(val tiles: Long, val npuMillis: Double, val copyMillis: Double)
+    data class Timings(
+        val tiles: Long,
+        val npuMillis: Double,
+        val copyMillis: Double,
+        /** Tiles of one flat colour, written without the accelerator. */
+        val skipped: Long = 0,
+    )
 
     private data class Info(val file: String, val sha256: String, val padding: Int)
 
@@ -176,9 +182,10 @@ object GarasuNpu {
     fun takeTimings(): Timings {
         val values = nativeTimings()
         val tiles = values.getOrElse(0) { 0L }
-        if (tiles <= 0L) return Timings(0, 0.0, 0.0)
+        val skipped = values.getOrElse(4) { 0L }
+        if (tiles <= 0L) return Timings(0, 0.0, 0.0, skipped)
         val perTile = { nanos: Long -> nanos / 1e6 / tiles }
-        return Timings(tiles, perTile(values[2]), perTile(values[1] + values[3]))
+        return Timings(tiles, perTile(values[2]), perTile(values[1] + values[3]), skipped)
     }
 
     /**

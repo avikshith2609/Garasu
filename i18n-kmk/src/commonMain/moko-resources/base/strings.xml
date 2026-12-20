@@ -121,6 +121,8 @@
     <string name="garasu_whats_new_title">What\'s new in Garasu</string>
     <string name="garasu_whats_new_release">Release r%1$s</string>
     <string name="garasu_whats_new_done">Got it</string>
+    <string name="garasu_download_concurrent_chapters">Chapters at once per source</string>
+    <string name="garasu_download_concurrent_chapters_summary">How many chapters of one source download at the same time. Their pages share the NPU, and a page you\'re reading goes first.</string>
     <string name="garasu_upscale_downloads">Upscale pages</string>
     <string name="garasu_upscale_downloads_summary">Redraws pages at twice the resolution with Real-ESRGAN on the NPU: as chapters download, and just ahead of where you\'re reading. Chapters downloaded before are done in the background, pausing while you scroll, on low battery or when the device gets hot.</string>
     <string name="garasu_upscale_status">Status</string>
@@ -157,6 +159,7 @@
     <string name="garasu_upscale_test_npu_variant">%1$d px tiles</string>
     <string name="garasu_upscale_test_npu_variant_int8">%1$d px tiles, 8-bit, smoothed</string>
     <string name="garasu_upscale_test_npu_variant_int16">%1$d px tiles, 8-bit weights and 16-bit values</string>
+    <string name="garasu_upscale_test_npu_skipped">%1$d flat tiles skipped</string>
     <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms running, with %5$s ms of copying alongside</string>
     <string name="garasu_upscale_test_npu_pick">Tap a line to show that version</string>
     <string name="garasu_upscale_test_npu_difference">%1$s: differs from full precision by %2$s on average</string>

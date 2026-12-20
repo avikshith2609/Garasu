@@ -211,7 +211,10 @@ class Downloader(
             val activeDownloadsFlow = combine(
                 queueState,
                 downloadPreferences.parallelSourceLimit.changes(),
-            ) { a, b -> a to b }.transformLatest { (queue, parallelCount) ->
+                // KMK -->
+                downloadPreferences.garasuParallelChapterLimit.changes(),
+            ) { a, b, c -> Triple(a, b, c) }.transformLatest { (queue, parallelCount, chaptersPerSource) ->
+                // KMK <--
                 while (true) {
                     val activeDownloads = queue.asSequence()
                         // Ignore completed downloads, leave them in the queue
@@ -219,7 +222,10 @@ class Downloader(
                         .groupBy { it.source }
                         .toList()
                         .take(parallelCount)
-                        .map { (_, downloads) -> downloads.first() }
+                        // KMK -->
+                        // Garasu: a few chapters of each source at once, not one
+                        .flatMap { (_, downloads) -> downloads.take(chaptersPerSource.coerceAtLeast(1)) }
+                    // KMK <--
                     emit(activeDownloads)
 
                     if (activeDownloads.isEmpty()) break

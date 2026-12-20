@@ -343,6 +343,8 @@ Worker& gWorker = *new Worker();
 // Where the time goes, since the last nativeTimings: tiles, then nanoseconds filling the input, running the model
 // (with handing the buffers over) and reading the output
 int64_t gTiles = 0;
+// Tiles of one flat colour, written without the accelerator
+int64_t gSkipped = 0;
 int64_t gFillNs = 0;
 int64_t gRunNs = 0;
 int64_t gReadNs = 0;
@@ -395,21 +397,21 @@ struct Tiler {
         return v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
     }
 
-    // [planes] (three planes of w x h, the part kept plus r around it) smoothed into the RGBA rows at [out]
-    void smoothInto(int w, int h, int r, uint8_t* out, int cw, int ch) {
+    // [planes] (three planes of pw x ph, the part kept plus r around it) smoothed into the RGBA rows at [out]
+    void smoothInto(int pw, int ph, int r, uint8_t* out, int cw, int ch) {
         sums.resize(cw);
         counts.resize(cw);
         for (int c = 0; c < 3; c++) {
-            const uint8_t* plane = planes.data() + static_cast<size_t>(c) * w * h;
+            const uint8_t* plane = planes.data() + static_cast<size_t>(c) * pw * ph;
             for (int y = 0; y < ch; y++) {
-                const uint8_t* center = plane + static_cast<size_t>(y + r) * w + r;
+                const uint8_t* center = plane + static_cast<size_t>(y + r) * pw + r;
                 uint16_t* sum = sums.data();
                 uint16_t* count = counts.data();
                 std::fill(sum, sum + cw, 0);
                 std::fill(count, count + cw, 0);
                 for (int dy = -r; dy <= r; dy++) {
                     for (int dx = -r; dx <= r; dx++) {
-                        const uint8_t* near = center + static_cast<ptrdiff_t>(dy) * w + dx;
+                        const uint8_t* near = center + static_cast<ptrdiff_t>(dy) * pw + dx;
                         // (one simple loop over the row, so the compiler does it 16 values at a time)
                         for (int x = 0; x < cw; x++) {
                             const int a = center[x];
@@ -469,6 +471,53 @@ struct Tiler {
         }
         std::memcpy(buffer, stagingIn.data(), bytes);
         return rt.okay(rt.LiteRtUnlockTensorBuffer_(slot.input), "Input");
+    }
+
+    // Whether tile t's input (with its overlap) is one colour, to within kFlatLevels on each channel: the model
+    // gives that colour back, so the tile is written straight away and the accelerator skips it. Webtoon pages have
+    // a lot of these (the white or black between panels). [colour]: the colour.
+    static constexpr int kFlatLevels = 2;
+
+    bool flat(int t, uint8_t colour[3]) {
+        const int tile = rt.tile;
+        const int tx = (t % columns) * core;
+        const int ty = (t / columns) * core;
+        for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
+        int lo[3] = {255, 255, 255};
+        int hi[3] = {0, 0, 0};
+        for (int y = 0; y < tile; y++) {
+            const uint8_t* row = src + static_cast<size_t>(reflect(ty - padding + y, h)) * srcStride;
+            for (int x = 0; x < tile; x++) {
+                const uint8_t* px = row + sourceColumns[x];
+                for (int c = 0; c < 3; c++) {
+                    lo[c] = std::min(lo[c], static_cast<int>(px[c]));
+                    hi[c] = std::max(hi[c], static_cast<int>(px[c]));
+                }
+            }
+            // (most tiles that aren't flat stop at their first row)
+            for (int c = 0; c < 3; c++) {
+                if (hi[c] - lo[c] > kFlatLevels) return false;
+            }
+        }
+        for (int c = 0; c < 3; c++) colour[c] = static_cast<uint8_t>((lo[c] + hi[c] + 1) / 2);
+        return true;
+    }
+
+    // Tile t's part of the page, in one colour
+    void writeFlat(int t, const uint8_t colour[3]) {
+        const int tx = (t % columns) * core;
+        const int ty = (t / columns) * core;
+        const int cw = std::min(core, w - tx) * 2;
+        const int ch = std::min(core, h - ty) * 2;
+        for (int y = 0; y < ch; y++) {
+            uint8_t* px = dst + static_cast<size_t>(ty * 2 + y) * dstStride + tx * 2 * 4;
+            for (int x = 0; x < cw; x++, px += 4) {
+                px[0] = colour[0];
+                px[1] = colour[1];
+                px[2] = colour[2];
+                px[3] = 255;
+            }
+        }
     }
 
     // Output pixel (2y + i, 2x + j) is at sub-pixel tile (y, x), channels (i * 2 + j) * 3 to + 2
@@ -641,13 +690,28 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
                 dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile), {}, {}};
     tiler.smooth = smooth == JNI_TRUE;
     int result = 0;
-    if (first < last) {
-        int64_t started = now();
-        if (!tiler.fill(rt.slots[0], first)) result = -5;
+    // Tiles of one flat colour are written straight away; the others go through the accelerator
+    std::vector<int> work;
+    work.reserve(std::max(0, last - first));
+    int64_t started = now();
+    for (int t = first; t < last; t++) {
+        uint8_t colour[3];
+        if (tiler.flat(t, colour)) {
+            tiler.writeFlat(t, colour);
+            gSkipped++;
+        } else {
+            work.push_back(t);
+        }
+    }
+    gFillNs += now() - started;
+    const int busy = static_cast<int>(work.size());
+    if (busy > 0) {
+        started = now();
+        if (!tiler.fill(rt.slots[0], work[0])) result = -5;
         gFillNs += now() - started;
-        for (int t = first; t < last && result == 0; t++) {
-            Slot& running = rt.slots[(t - first) & 1];
-            Slot& other = rt.slots[(t - first + 1) & 1];
+        for (int k = 0; k < busy && result == 0; k++) {
+            Slot& running = rt.slots[k & 1];
+            Slot& other = rt.slots[(k + 1) & 1];
             LiteRtStatus status = kLiteRtStatusOk;
             int64_t runNs = 0;
             gWorker.start([&] {
@@ -658,9 +722,9 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
             // Meanwhile: the next tile in, the one before out (both in the other slot)
             bool ok = true;
             started = now();
-            if (t + 1 < last) ok = tiler.fill(other, t + 1);
+            if (k + 1 < busy) ok = tiler.fill(other, work[k + 1]);
             const int64_t filled = now();
-            if (ok && t > first) ok = tiler.read(other, t - 1);
+            if (ok && k > 0) ok = tiler.read(other, work[k - 1]);
             gFillNs += filled - started;
             gReadNs += now() - filled;
             gWorker.finish();
@@ -675,7 +739,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
         }
         if (result == 0) {
             started = now();
-            if (!tiler.read(rt.slots[(last - 1 - first) & 1], last - 1)) result = -5;
+            if (!tiler.read(rt.slots[(busy - 1) & 1], work[busy - 1])) result = -5;
             gReadNs += now() - started;
         }
     }
@@ -685,14 +749,15 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     return result;
 }
 
-// Where the time went since the last call: [tiles, ns filling inputs, ns running, ns reading outputs]; resets.
+// Where the time went since the last call: [tiles, ns filling inputs, ns running, ns reading outputs, tiles skipped
+// (flat)]; resets.
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(gLock);
-    const jlong values[] = {gTiles, gFillNs, gRunNs, gReadNs};
-    gTiles = gFillNs = gRunNs = gReadNs = 0;
-    jlongArray array = env->NewLongArray(4);
-    if (array) env->SetLongArrayRegion(array, 0, 4, values);
+    const jlong values[] = {gTiles, gFillNs, gRunNs, gReadNs, gSkipped};
+    gTiles = gFillNs = gRunNs = gReadNs = gSkipped = 0;
+    jlongArray array = env->NewLongArray(5);
+    if (array) env->SetLongArrayRegion(array, 0, 5, values);
     return array;
 }
 

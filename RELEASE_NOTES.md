@@ -1,5 +1,12 @@
 ### What's new
 
+- **The page you're reading comes first:** a page on screen waiting to be upscaled takes the NPU from downloads and
+  background work between tiles (within about half a second), instead of waiting for their whole page; the pages
+  ahead come next. Each page's picture is also written after the NPU is handed on.
+- **Blank areas skipped:** parts of a page in one flat colour (the white or black between panels) don't go through
+  the model, which speeds up both models and downloads. The Upscale test says how many tiles it skipped.
+- **Several chapters at once:** Settings → Downloads → **Chapters at once per source** (3 by default) downloads more
+  than one chapter of a source at a time. Their pages share the NPU.
 - **Upscaled badges:** the Downloads tab says which titles' chapters are upscaled ("Upscaled", or "3 of 6
   upscaled"), and a series' chapter list marks each upscaled chapter, or how far one being upscaled in the
   background has got.

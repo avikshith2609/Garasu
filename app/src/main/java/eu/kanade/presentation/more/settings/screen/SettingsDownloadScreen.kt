@@ -55,6 +55,9 @@ object SettingsDownloadScreen : SearchableSettings {
         val downloadPreferences = remember { Injekt.get<DownloadPreferences>() }
         val parallelSourceLimit by downloadPreferences.parallelSourceLimit.collectAsState()
         val parallelPageLimit by downloadPreferences.parallelPageLimit.collectAsState()
+        // KMK -->
+        val parallelChapterLimit by downloadPreferences.garasuParallelChapterLimit.collectAsState()
+        // KMK <--
         return listOf(
             Preference.PreferenceItem.SwitchPreference(
                 preference = downloadPreferences.downloadOnlyOverWifi,
@@ -75,6 +78,15 @@ object SettingsDownloadScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_download_concurrent_sources),
                 onValueChanged = { downloadPreferences.parallelSourceLimit.set(it) },
             ),
+            // KMK -->
+            Preference.PreferenceItem.SliderPreference(
+                value = parallelChapterLimit,
+                valueRange = 1..5,
+                title = stringResource(KMR.strings.garasu_download_concurrent_chapters),
+                subtitle = stringResource(KMR.strings.garasu_download_concurrent_chapters_summary),
+                onValueChanged = { downloadPreferences.garasuParallelChapterLimit.set(it) },
+            ),
+            // KMK <--
             Preference.PreferenceItem.SliderPreference(
                 value = parallelPageLimit,
                 valueRange = 1..15,

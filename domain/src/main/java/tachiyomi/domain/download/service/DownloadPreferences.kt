@@ -53,6 +53,12 @@ class DownloadPreferences(
 
     val parallelPageLimit: Preference<Int> = preferenceStore.getInt("download_parallel_page_limit", 5)
 
+    // KMK -->
+    /** Garasu: how many chapters of one source download at once. */
+    val garasuParallelChapterLimit: Preference<Int> =
+        preferenceStore.getInt("download_garasu_parallel_chapter_limit", 3)
+    // KMK <--
+
     // SY -->
     val includeChapterUrlHash: Preference<Boolean> = preferenceStore.getBoolean("download_include_chapter_url_hash", false)
     // SY <--
