@@ -1,32 +1,18 @@
 package eu.kanade.presentation.reader
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
-import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassSurface
-import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun ReaderPageIndicator(
@@ -35,15 +21,8 @@ fun ReaderPageIndicator(
     // SY <--
     totalPages: Int,
     modifier: Modifier = Modifier,
-    // KMK -->
-    /** Garasu: whether the page is upscaled; null shows no badge. */
-    upscaled: Boolean? = null,
-    // KMK <--
 ) {
-    // KMK -->
-    val showNumber = currentPage.isNotEmpty() && totalPages > 0
-    if (!showNumber && upscaled == null) return
-    // KMK <--
+    if (currentPage.isEmpty() || totalPages <= 0) return
 
     val text = "$currentPage / $totalPages"
 
@@ -56,54 +35,14 @@ fun ReaderPageIndicator(
         // The pages are only recorded while the menu is open; the capsule uses the plain glass tint
         backdrop = null,
     ) {
-        Row(
+        Text(
+            text = text,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (showNumber) {
-                Text(
-                    text = text,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = MaterialTheme.typography.labelMedium.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
-                )
-            }
-            if (upscaled != null) {
-                if (showNumber) {
-                    Box(
-                        modifier = Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)),
-                    )
-                }
-                // Upscaled pages get the accent colour and a sparkle; originals a muted label
-                val color = if (upscaled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                }
-                Icon(
-                    imageVector = if (upscaled) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(14.dp),
-                )
-                val label = if (upscaled) {
-                    KMR.strings.garasu_upscale_badge_upscaled
-                } else {
-                    KMR.strings.garasu_upscale_badge_original
-                }
-                Text(
-                    text = stringResource(label),
-                    color = color,
-                    fontSize = MaterialTheme.typography.labelMedium.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = MaterialTheme.typography.labelMedium.fontSize,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp,
+        )
     }
     // KMK <--
 }
@@ -113,7 +52,7 @@ fun ReaderPageIndicator(
 private fun ReaderPageIndicatorPreview() {
     TachiyomiPreviewTheme {
         Surface {
-            ReaderPageIndicator(currentPage = "10", totalPages = 69, upscaled = true)
+            ReaderPageIndicator(currentPage = "10", totalPages = 69)
         }
     }
 }

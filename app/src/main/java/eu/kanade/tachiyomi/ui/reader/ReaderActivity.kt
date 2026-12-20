@@ -75,6 +75,7 @@ import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.UpscaleTestDialog
+import eu.kanade.presentation.reader.UpscaledBadge
 import eu.kanade.presentation.reader.appbars.NavBarType
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
@@ -340,26 +341,30 @@ class ReaderActivity : BaseActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // KMK -->
-                // Garasu: the capsule also shows whether the page is upscaled, even with page numbers off
-                val showBadge = state.garasuPageUpscaled != null
-                // KMK <--
-                if (!state.menuVisible && (showPageNumber /* KMK --> */ || showBadge /* KMK <-- */)) {
+                if (!state.menuVisible && showPageNumber) {
                     ReaderPageIndicator(
                         // SY -->
-                        currentPage = /* KMK --> */ if (!showPageNumber) "" else /* KMK <-- */ state.currentPageText,
+                        currentPage = state.currentPageText,
                         // SY <--
                         totalPages = state.totalPages,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding(),
-                        // KMK -->
-                        upscaled = state.garasuPageUpscaled,
-                        // KMK <--
                     )
                 }
 
                 ContentOverlay(state = state)
+
+                // KMK -->
+                // Garasu: whether this page is upscaled, at the top, menu open or not
+                state.garasuPageUpscaled?.let { upscaled ->
+                    UpscaledBadge(
+                        upscaled = upscaled,
+                        menuVisible = state.menuVisible,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                // KMK <--
 
                 AppBars(state = state)
             }

@@ -15,7 +15,6 @@ import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
@@ -45,7 +44,6 @@ import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import eu.kanade.presentation.more.GarasuMoreScreen
-import eu.kanade.tachiyomi.ui.download.DownloadsTab
 import eu.kanade.tachiyomi.ui.stats.InsightsScreen
 
 data object MoreTab : Tab {
@@ -76,9 +74,7 @@ data object MoreTab : Tab {
         val downloadQueueState by screenModel.downloadQueueState.collectAsState()
         // KMK -->
         // Garasu: Tachimanga's More, with the settings categories in it
-        val tabNavigator = LocalTabNavigator.current
         GarasuMoreScreen(
-            downloadQueueStateProvider = { downloadQueueState },
             downloadedOnly = screenModel.downloadedOnly,
             onDownloadedOnlyChange = { screenModel.downloadedOnly = it },
             incognitoMode = screenModel.incognitoMode,
@@ -89,7 +85,6 @@ data object MoreTab : Tab {
                 navigator.push(if (destination != null) SettingsScreen(destination) else SettingsScreen())
             },
             onClickInsights = { navigator.push(InsightsScreen()) },
-            onClickDownloads = { tabNavigator.current = DownloadsTab },
             onClickCategories = { navigator.push(CategoryScreen()) },
             onClickStats = { navigator.push(StatsScreen()) },
             onClickLibraryUpdateErrors = { navigator.push(LibraryUpdateErrorScreen()) },

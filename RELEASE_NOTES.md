@@ -1,8 +1,9 @@
 ### What's new
 
-- **Upscaled badge:** the page number capsule at the bottom of the reader says whether the page you're on is
-  **Upscaled** (a sparkle in the accent colour) or still the **Original**. It shows for downloaded chapters,
-  even with page numbers turned off.
+- **Upscaled badge:** a small capsule at the top of the reader says whether the page you're on is **Upscaled**
+  (a sparkle in the accent colour) or still the **Original**. It's always there for downloaded chapters, with
+  the menu open (under the back button) or closed.
+- **More:** the second Downloads row is gone (the Downloads tab is in the tab bar; Settings → Downloads stays).
 - **Upscaled chapters:** every downloaded chapter is redrawn at twice the resolution with the AI model (Real-ESRGAN
   anime), so lines stay clean on a big screen. It runs in the background (a notification shows its progress) and
   never while you scroll: it pauses whenever the page moves, on low battery or battery saver (unless charging) and

@@ -8,7 +8,6 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.GetApp
@@ -30,13 +29,11 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.GroupedCard
 import eu.kanade.presentation.components.GroupedListColors
 import eu.kanade.presentation.components.GroupedRow
-import eu.kanade.tachiyomi.ui.more.DownloadQueueState
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import tachiyomi.core.common.Constants
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 // KMK -->
@@ -46,7 +43,6 @@ import tachiyomi.presentation.core.i18n.stringResource
  */
 @Composable
 fun GarasuMoreScreen(
-    downloadQueueStateProvider: () -> DownloadQueueState,
     downloadedOnly: Boolean,
     onDownloadedOnlyChange: (Boolean) -> Unit,
     incognitoMode: Boolean,
@@ -55,7 +51,6 @@ fun GarasuMoreScreen(
     showNavHistory: Boolean,
     onClickSettings: (SettingsScreen.Destination?) -> Unit,
     onClickInsights: () -> Unit,
-    onClickDownloads: () -> Unit,
     onClickCategories: () -> Unit,
     onClickStats: () -> Unit,
     onClickLibraryUpdateErrors: () -> Unit,
@@ -161,22 +156,6 @@ fun GarasuMoreScreen(
                         icon = Icons.Outlined.Insights,
                         tint = GroupedListColors.Pink,
                         onClick = onClickInsights,
-                    )
-                    val queueSubtitle = when (val queue = downloadQueueStateProvider()) {
-                        DownloadQueueState.Stopped -> null
-                        is DownloadQueueState.Paused -> stringResource(MR.strings.paused)
-                        is DownloadQueueState.Downloading -> pluralStringResource(
-                            MR.plurals.download_queue_summary,
-                            count = queue.pending,
-                            queue.pending,
-                        )
-                    }
-                    GroupedRow(
-                        title = stringResource(KMR.strings.garasu_label_downloads),
-                        subtitle = queueSubtitle,
-                        icon = Icons.Outlined.Download,
-                        tint = GroupedListColors.Teal,
-                        onClick = onClickDownloads,
                     )
                     if (!showNavUpdates) {
                         GroupedRow(
