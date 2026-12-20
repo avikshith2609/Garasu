@@ -1,10 +1,11 @@
 ### What's new
 
-- **Faster Real-ESRGAN on the NPU (test):** its last steps (the 4x pixel shuffle and the shrink back to 2x) are
-  now one convolution, so the NPU no longer builds and shrinks a 4x image for every tile. The app now spreads
-  the output pixels out itself while saving them. The Upscale test runs Real-ESRGAN · NPU three ways: 256 px
-  tiles, 256 px tiles with each activation (PReLU) as one step instead of three, and 512 px tiles. It shows the
-  fastest and lists each, with how long a tile takes on the NPU and how long copying takes.
+- **Faster Real-ESRGAN on the NPU (test):** its last steps (the 4x pixel shuffle and the shrink back to 2x)
+  are now one convolution, each activation (PReLU) is one step instead of three, and the app now copies the
+  next tile in and the last one out while the NPU works, instead of in between. The Upscale test runs
+  Real-ESRGAN · NPU three ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly) and 256 px
+  tiles in 8 bits (faster on the NPU, a little less exact: the test says how far it is from full precision).
+  It shows the fastest and lists each, with how long a tile takes on the NPU.
 - **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU** (what
   the app uses now), **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
   NPU (no fallback); if it can't run a model, the test says why. The first NPU run compiles the model for this

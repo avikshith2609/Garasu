@@ -19,18 +19,21 @@ import java.security.MessageDigest
  */
 object GarasuNpu {
 
-    /** A model, the size of the tiles it takes, and whether its PReLUs are one op each (or three). */
-    enum class Model(val key: String, val tile: Int, val onePrelu: Boolean = false) {
+    /** A model, the size of the tiles it takes, and whether it runs in 8 bits (or 16-bit floats). */
+    enum class Model(val key: String, val tile: Int, val eightBit: Boolean = false) {
         RealEsrgan("realesrgan-x2", 256),
 
-        /** The same network with each PReLU one op (PRELU) instead of three. */
-        RealEsrganPrelu("realesrgan-x2-prelu", 256, onePrelu = true),
+        /** The same network in 420 px tiles: two cover an 800 px wide page exactly. */
+        RealEsrgan420("realesrgan-x2-420", 420),
 
-        /** The same network in 512 px tiles: a quarter as many runs, for the same pixels. */
-        RealEsrgan512("realesrgan-x2-512", 512),
+        /** The same network in 8 bits: faster on the NPU, a little less exact. */
+        RealEsrganInt8("realesrgan-x2-int8", 256, eightBit = true),
         Anime4K("anime4k-upscale-ul", 256),
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }
+
+    /** Tiles per native call: the NPU runs one while the next is copied in and the last copied out. */
+    private const val BATCH = 8
 
     /** Where the time went: [tiles] run, and per tile, milliseconds on the NPU and copying pixels in and out. */
     data class Timings(val tiles: Long, val npuMillis: Double, val copyMillis: Double)
@@ -98,8 +101,11 @@ object GarasuNpu {
                         file.delete()
                         check(partial.renameTo(file)) { "Can't save the NPU model" }
                     }
-                    // Models from older builds
+                    // Models from older builds, and ones this build doesn't have
                     directory.parentFile?.listFiles()?.filter { it != directory }?.forEach { it.deleteRecursively() }
+                    val known = Model.entries.map { it.key }.toSet()
+                    File(context.noBackupFilesDir, "npu").listFiles()?.filter { it.name !in known }
+                        ?.forEach { it.deleteRecursively() }
                     val cache = File(directory, "compiled")
                     cache.mkdirs()
                     padding = info.padding
@@ -132,8 +138,8 @@ object GarasuNpu {
     }
 
     /**
-     * [source] at twice its size, a tile at a time, calling [beforeTile] before each one (it can wait, or throw to
-     * stop); null if it couldn't be done. Call [prepare] first, off the main thread.
+     * [source] at twice its size, a few tiles at a time, calling [beforeTile] before each few (it can wait, or throw
+     * to stop); null if it couldn't be done. Call [prepare] first, off the main thread.
      */
     suspend fun upscale2x(source: Bitmap, beforeTile: suspend () -> Unit = {}): Bitmap? {
         if (loaded == null) return null
@@ -148,11 +154,11 @@ object GarasuNpu {
             output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
             val tiles = nativeTileCount(input.width, input.height, padding)
             if (tiles <= 0) return null
-            for (tile in 0 until tiles) {
+            for (first in 0 until tiles step BATCH) {
                 beforeTile()
-                val result = nativeUpscaleTiles(input, output, tile, 1, padding)
+                val result = nativeUpscaleTiles(input, output, first, BATCH, padding)
                 if (result != 0) {
-                    logcat(LogPriority.ERROR) { "Garasu: the NPU failed ($result) on tile $tile" }
+                    logcat(LogPriority.ERROR) { "Garasu: the NPU failed ($result) on tiles from $first" }
                     return null
                 }
             }

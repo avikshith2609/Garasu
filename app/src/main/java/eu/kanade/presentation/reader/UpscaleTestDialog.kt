@@ -223,12 +223,16 @@ private sealed interface UpscaleTestState {
     ) : UpscaleTestState
 }
 
-/** One NPU run of the band with [model]: [millis] in all, or [error] when it couldn't run. */
+/**
+ * One NPU run of the band with [model]: [millis] in all, or [error] when it couldn't run. [difference] is how far
+ * an 8-bit result is from the full-precision one (0 to 1).
+ */
 private data class TileRun(
     val model: GarasuNpu.Model,
     val millis: Long,
     val timings: GarasuNpu.Timings?,
     val error: String?,
+    val difference: Double? = null,
 )
 
 private suspend fun runUpscaleTest(
@@ -355,9 +359,9 @@ private suspend fun runNpu(
         denoise -> GarasuNpu.Model.Anime4KDenoise
         else -> GarasuNpu.Model.Anime4K
     }
-    // Real-ESRGAN as it is, with PReLU as one op, and in 512 px tiles, to see what's faster here
+    // Real-ESRGAN in 256 and 420 px tiles, and in 8 bits, to see what's faster here
     val models = if (model == GarasuNpu.Model.RealEsrgan) {
-        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrganPrelu, GarasuNpu.Model.RealEsrgan512)
+        listOf(GarasuNpu.Model.RealEsrgan, GarasuNpu.Model.RealEsrgan420, GarasuNpu.Model.RealEsrganInt8)
             .filter { GarasuNpu.hasModel(context, it) }
             .ifEmpty { listOf(model) }
     } else {
@@ -367,6 +371,8 @@ private suspend fun runNpu(
         val runs = mutableListOf<TileRun>()
         var best: Bitmap? = null
         var bestMillis = Long.MAX_VALUE
+        // The first full-precision result, to compare the 8-bit one with
+        var reference: Bitmap? = null
         for ((index, candidate) in models.withIndex()) {
             onProgress(UpscaleTestState.Preparing)
             val error = GarasuNpu.prepare(context, candidate)
@@ -397,15 +403,18 @@ private suspend fun runNpu(
                 runs += TileRun(candidate, 0, null, GarasuNpu.lastError ?: "it stopped part way")
                 continue
             }
-            runs += TileRun(candidate, millis, timings, null)
+            val difference = reference?.takeIf { candidate.eightBit }?.let { meanDifference(it, upscaled) }
+            runs += TileRun(candidate, millis, timings, null, difference)
+            if (reference == null && !candidate.eightBit) reference = upscaled
             if (millis < bestMillis) {
-                best?.recycle()
+                if (best !== reference) best?.recycle()
                 best = upscaled
                 bestMillis = millis
-            } else {
+            } else if (upscaled !== reference) {
                 upscaled.recycle()
             }
         }
+        if (reference !== best) reference?.recycle()
         val upscaled = best ?: return@exclusive UpscaleTestState.Error(engine, "it stopped part way")
 
         val anime4k = model != GarasuNpu.Model.RealEsrgan
@@ -677,8 +686,8 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                 }
                 for (run in result.tileRuns) {
                     val timings = run.timings
-                    val label = if (run.model.onePrelu) {
-                        stringResource(KMR.strings.garasu_upscale_test_npu_variant_prelu, run.model.tile)
+                    val label = if (run.model.eightBit) {
+                        stringResource(KMR.strings.garasu_upscale_test_npu_variant_int8, run.model.tile)
                     } else {
                         stringResource(KMR.strings.garasu_upscale_test_npu_variant, run.model.tile)
                     }
@@ -698,6 +707,17 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.8f),
                     )
+                    if (run.difference != null) {
+                        Text(
+                            text = stringResource(
+                                KMR.strings.garasu_upscale_test_npu_difference,
+                                label,
+                                String.format(Locale.getDefault(), "%.2f%%", run.difference * 100),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                    }
                 }
                 val where = if (result.mode >= ENGINE_ANIME4K) {
                     modeName(result.mode)

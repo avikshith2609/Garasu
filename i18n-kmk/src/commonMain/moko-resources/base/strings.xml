@@ -130,8 +130,9 @@
     <string name="garasu_upscale_test_npu_preparing">Getting the NPU ready (the first time it compiles the model, which can take a while)…</string>
     <string name="garasu_upscale_test_npu_error">The NPU couldn\'t run this: %1$s</string>
     <string name="garasu_upscale_test_npu_variant">%1$d px tiles</string>
-    <string name="garasu_upscale_test_npu_variant_prelu">%1$d px tiles, PReLU as one step</string>
-    <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms on the NPU and %5$s ms copying</string>
+    <string name="garasu_upscale_test_npu_variant_int8">%1$d px tiles, 8-bit</string>
+    <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms on the NPU, with %5$s ms of copying alongside</string>
+    <string name="garasu_upscale_test_npu_difference">%1$s: differs from full precision by %2$s on average</string>
     <string name="garasu_upscale_test_npu_tiles_failed">%1$s: couldn\'t run (%2$s)</string>
     <string name="garasu_upscale_test_npu_matches">Differs from Anime4K on the GPU by %1$s on average (they should match)</string>
     <string name="garasu_upscale_mode_gpu">Fast GPU</string>

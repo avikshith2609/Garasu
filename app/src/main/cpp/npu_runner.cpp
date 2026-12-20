@@ -21,6 +21,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #define LOG_TAG "GarasuNpu"
@@ -43,6 +44,8 @@ namespace {
     X(LiteRtGetSignatureInputTensorByIndex)                                                                       \
     X(LiteRtGetSignatureOutputTensorByIndex)                                                                      \
     X(LiteRtGetRankedTensorType)                                                                                  \
+    X(LiteRtGetQuantizationTypeId)                                                                                \
+    X(LiteRtGetPerTensorQuantization)                                                                             \
     X(LiteRtCreateCompiledModel)                                                                                  \
     X(LiteRtDestroyCompiledModel)                                                                                 \
     X(LiteRtCompiledModelIsFullyAccelerated)                                                                      \
@@ -54,6 +57,21 @@ namespace {
     X(LiteRtUnlockTensorBuffer)                                                                                   \
     X(LiteRtRunCompiledModel)
 
+// How values cross one end of the model: floats from 0 to 1, or bytes (uint8 or int8) with a scale and zero point.
+// Both ends are turned into lookup tables over the 256 byte values of a pixel channel.
+struct Port {
+    LiteRtElementType type = kLiteRtElementTypeFloat32;
+    float scale = 1.f;
+    int64_t zeroPoint = 0;
+
+    bool quantized() const { return type != kLiteRtElementTypeFloat32; }
+};
+
+struct Slot {
+    LiteRtTensorBuffer input = nullptr;
+    LiteRtTensorBuffer output = nullptr;
+};
+
 struct Runtime {
     void* library = nullptr;
 #define DECLARE(name) decltype(&name) name##_ = nullptr;
@@ -63,10 +81,14 @@ struct Runtime {
     LiteRtOptions options = nullptr;
     LiteRtModel model = nullptr;
     LiteRtCompiledModel compiled = nullptr;
-    LiteRtTensorBuffer input = nullptr;
-    LiteRtTensorBuffer output = nullptr;
+    // Two sets of buffers: the NPU runs one tile while the next is filled in and the last read out
+    Slot slots[2];
+    Port in;
+    Port out;
+    float inFloat[256]{};    // byte -> input float
+    uint8_t inByte[256]{};   // byte -> input byte (quantized)
+    uint8_t outByte[256]{};  // output byte (quantized, as stored) -> pixel byte
     int tile = 0;
-    int scale = 2;
     std::string path;
     std::string error;
     std::string libraries;
@@ -83,13 +105,15 @@ struct Runtime {
     }
 
     void close() {
-        if (input) LiteRtDestroyTensorBuffer_(input);
-        if (output) LiteRtDestroyTensorBuffer_(output);
+        for (auto& slot : slots) {
+            if (slot.input) LiteRtDestroyTensorBuffer_(slot.input);
+            if (slot.output) LiteRtDestroyTensorBuffer_(slot.output);
+            slot = Slot{};
+        }
         if (compiled) LiteRtDestroyCompiledModel_(compiled);
         if (model) LiteRtDestroyModel_(model);
         if (options) LiteRtDestroyOptions_(options);
         if (environment) LiteRtDestroyEnvironment_(environment);
-        input = output = nullptr;
         compiled = nullptr;
         model = nullptr;
         options = nullptr;
@@ -98,12 +122,43 @@ struct Runtime {
         tile = 0;
     }
 
-    // A float tile [1, side, side, channels]
-    static bool tileOf(const LiteRtRankedTensorType& type, int side, int channels) {
+    // A tile [1, side, side, channels] of floats or bytes; [port] gets its type and quantization
+    bool tileOf(LiteRtTensor tensor, const LiteRtRankedTensorType& type, int side, int channels, Port& port) {
         const auto& layout = type.layout;
-        return type.element_type == kLiteRtElementTypeFloat32 && layout.rank == 4 && !layout.has_strides &&
-               layout.dimensions[0] == 1 && layout.dimensions[1] == side && layout.dimensions[2] == side &&
-               layout.dimensions[3] == channels;
+        if (layout.rank != 4 || layout.has_strides || layout.dimensions[0] != 1 || layout.dimensions[1] != side ||
+            layout.dimensions[2] != side || layout.dimensions[3] != channels) {
+            return false;
+        }
+        port = Port{};
+        port.type = type.element_type;
+        if (port.type == kLiteRtElementTypeFloat32) return true;
+        if (port.type != kLiteRtElementTypeUInt8 && port.type != kLiteRtElementTypeInt8) return false;
+        LiteRtQuantizationTypeId kind = kLiteRtQuantizationNone;
+        LiteRtQuantizationPerTensor q{};
+        if (LiteRtGetQuantizationTypeId_(tensor, &kind) != kLiteRtStatusOk || kind != kLiteRtQuantizationPerTensor ||
+            LiteRtGetPerTensorQuantization_(tensor, &q) != kLiteRtStatusOk || !(q.scale > 0.f)) {
+            return false;
+        }
+        port.scale = q.scale;
+        port.zeroPoint = q.zero_point;
+        return true;
+    }
+
+    void makeTables() {
+        const int low = in.type == kLiteRtElementTypeInt8 ? -128 : 0;
+        for (int b = 0; b < 256; b++) {
+            inFloat[b] = b / 255.f;
+            if (in.quantized()) {
+                const long q = std::lround(b / 255.0 / in.scale + static_cast<double>(in.zeroPoint));
+                inByte[b] = static_cast<uint8_t>(std::clamp(q, static_cast<long>(low), static_cast<long>(low + 255)));
+            }
+            if (out.quantized()) {
+                // The stored byte, read as the output's type
+                const int q = out.type == kLiteRtElementTypeInt8 ? static_cast<int8_t>(b) : b;
+                const double v = (q - static_cast<double>(out.zeroPoint)) * out.scale * 255.0 + 0.5;
+                outByte[b] = v > 0 ? (v < 255 ? static_cast<uint8_t>(v) : 255) : 0;
+            }
+        }
     }
 
     bool load(const std::string& modelPath, const std::string& cacheDir, const std::string& libraryDir) {
@@ -164,9 +219,10 @@ struct Runtime {
         const int side = static_cast<int>(inputType.layout.dimensions[1]);
         // In: an RGB tile. Out: its 2x upscale as sub-pixels, channel (i * 2 + j) * 3 + c being colour c of output
         // pixel (2y + i, 2x + j); they're spread out here, while turning them into bytes
-        if (!tileOf(inputType, side, 3) || !tileOf(outputType, side, 12)) {
+        if (!tileOf(inputTensor, inputType, side, 3, in) || !tileOf(outputTensor, outputType, side, 12, out)) {
             return fail("The model must take a square RGB tile and return its 2x sub-pixels");
         }
+        makeTables();
 
         if (!okay(LiteRtCreateCompiledModel_(environment, model, options, &compiled), "Compiling for the NPU")) {
             return false;
@@ -178,16 +234,20 @@ struct Runtime {
         LiteRtTensorBufferRequirements inputNeeds = nullptr;
         LiteRtTensorBufferRequirements outputNeeds = nullptr;
         if (!okay(LiteRtGetCompiledModelInputBufferRequirements_(compiled, 0, 0, &inputNeeds), "Input buffer") ||
-            !okay(LiteRtGetCompiledModelOutputBufferRequirements_(compiled, 0, 0, &outputNeeds), "Output buffer") ||
-            !okay(LiteRtCreateManagedTensorBufferFromRequirements_(environment, &inputType, inputNeeds, &input),
-                  "Making the input buffer") ||
-            !okay(LiteRtCreateManagedTensorBufferFromRequirements_(environment, &outputType, outputNeeds, &output),
-                  "Making the output buffer")) {
+            !okay(LiteRtGetCompiledModelOutputBufferRequirements_(compiled, 0, 0, &outputNeeds), "Output buffer")) {
             return false;
+        }
+        for (auto& slot : slots) {
+            if (!okay(LiteRtCreateManagedTensorBufferFromRequirements_(environment, &inputType, inputNeeds,
+                                                                      &slot.input), "Making an input buffer") ||
+                !okay(LiteRtCreateManagedTensorBufferFromRequirements_(environment, &outputType, outputNeeds,
+                                                                      &slot.output), "Making an output buffer")) {
+                return false;
+            }
         }
         tile = side;
         path = modelPath;
-        LOGI("Ready on the NPU: %s (%d px tiles)", modelPath.c_str(), tile);
+        LOGI("Ready on the NPU: %s (%d px tiles, %s)", modelPath.c_str(), tile, in.quantized() ? "8-bit" : "float");
         return true;
     }
 };
@@ -213,6 +273,94 @@ inline int reflect(int v, int size) {
     v = std::abs(v) % period;
     return v < size ? v : period - v;
 }
+
+// One call's tiles over a page: where each tile sits, and filling and reading a slot's buffers
+struct Tiler {
+    Runtime& rt;
+    const uint8_t* src;
+    size_t srcStride;
+    uint8_t* dst;
+    size_t dstStride;
+    int w;
+    int h;
+    int padding;
+    int core;
+    int columns;
+    std::vector<int> sourceColumns;
+
+    bool fill(Slot& slot, int t) {
+        const int tile = rt.tile;
+        const int tx = (t % columns) * core;
+        const int ty = (t / columns) * core;
+        void* memory = nullptr;
+        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.input, &memory, kLiteRtTensorBufferLockModeWrite), "Input")) {
+            return false;
+        }
+        for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
+        for (int y = 0; y < tile; y++) {
+            const uint8_t* row = src + static_cast<size_t>(reflect(ty - padding + y, h)) * srcStride;
+            const size_t at = static_cast<size_t>(y) * tile * 3;
+            if (rt.in.quantized()) {
+                uint8_t* o = static_cast<uint8_t*>(memory) + at;
+                for (int x = 0; x < tile; x++, o += 3) {
+                    const uint8_t* px = row + sourceColumns[x];
+                    o[0] = rt.inByte[px[0]];
+                    o[1] = rt.inByte[px[1]];
+                    o[2] = rt.inByte[px[2]];
+                }
+            } else {
+                float* o = static_cast<float*>(memory) + at;
+                for (int x = 0; x < tile; x++, o += 3) {
+                    const uint8_t* px = row + sourceColumns[x];
+                    o[0] = rt.inFloat[px[0]];
+                    o[1] = rt.inFloat[px[1]];
+                    o[2] = rt.inFloat[px[2]];
+                }
+            }
+        }
+        return rt.okay(rt.LiteRtUnlockTensorBuffer_(slot.input), "Input");
+    }
+
+    // Output pixel (2y + i, 2x + j) is at sub-pixel tile (y, x), channels (i * 2 + j) * 3 to + 2
+    bool read(Slot& slot, int t) {
+        const int tile = rt.tile;
+        const int tx = (t % columns) * core;
+        const int ty = (t / columns) * core;
+        void* memory = nullptr;
+        if (!rt.okay(rt.LiteRtLockTensorBuffer_(slot.output, &memory, kLiteRtTensorBufferLockModeRead), "Output")) {
+            return false;
+        }
+        const int cw = std::min(core, w - tx) * 2;
+        const int ch = std::min(core, h - ty) * 2;
+        for (int y = 0; y < ch; y++) {
+            uint8_t* px = dst + static_cast<size_t>(ty * 2 + y) * dstStride + tx * 2 * 4;
+            const size_t line = static_cast<size_t>(padding + (y >> 1)) * tile * 12 + (y & 1) * 6;
+            if (rt.out.quantized()) {
+                const uint8_t* values = static_cast<const uint8_t*>(memory) + line;
+                for (int x = 0; x < cw; x++, px += 4) {
+                    const uint8_t* o = values + static_cast<size_t>(padding + (x >> 1)) * 12 + (x & 1) * 3;
+                    px[0] = rt.outByte[o[0]];
+                    px[1] = rt.outByte[o[1]];
+                    px[2] = rt.outByte[o[2]];
+                    px[3] = 255;
+                }
+            } else {
+                const float* values = static_cast<const float*>(memory) + line;
+                for (int x = 0; x < cw; x++, px += 4) {
+                    const float* o = values + static_cast<size_t>(padding + (x >> 1)) * 12 + (x & 1) * 3;
+                    for (int c = 0; c < 3; c++) {
+                        const float v = o[c] * 255.f + 0.5f;
+                        // (written so NaN gives 0)
+                        px[c] = v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
+                    }
+                    px[3] = 255;
+                }
+            }
+        }
+        rt.LiteRtUnlockTensorBuffer_(slot.output);
+        return true;
+    }
+};
 
 }  // namespace
 
@@ -240,7 +388,8 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject)
 
 // Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size). Each tile
 // covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
-// 0 on success.
+// While the NPU runs a tile (on its own thread), the next one is filled in and the one before read out. 0 on
+// success.
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     JNIEnv* env, jobject, jobject src, jobject dst, jint firstTile, jint count, jint padding) {
@@ -256,8 +405,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     }
     const int w = static_cast<int>(srcInfo.width);
     const int h = static_cast<int>(srcInfo.height);
-    const int tile = rt.tile;
-    const int core = tile - 2 * padding;
+    const int core = rt.tile - 2 * padding;
     if (srcInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || dstInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         static_cast<int>(dstInfo.width) != w * 2 || static_cast<int>(dstInfo.height) != h * 2 || core <= 0) {
         return -3;
@@ -273,64 +421,48 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
 
     const int columns = (w + core - 1) / core;
     const int rows = (h + core - 1) / core;
+    const int first = std::max(0, static_cast<int>(firstTile));
     const int last = std::min(columns * rows, static_cast<int>(firstTile + count));
-    std::vector<int> sourceColumns(tile);
+    Tiler tiler{rt, static_cast<const uint8_t*>(srcPixels), srcInfo.stride, static_cast<uint8_t*>(dstPixels),
+                dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile)};
     int result = 0;
-    for (int t = std::max(0, static_cast<int>(firstTile)); t < last && result == 0; t++) {
-        const int tx = (t % columns) * core;
-        const int ty = (t / columns) * core;
-        const int64_t started = now();
-
-        void* memory = nullptr;
-        if (!rt.okay(rt.LiteRtLockTensorBuffer_(rt.input, &memory, kLiteRtTensorBufferLockModeWrite), "Input")) {
-            result = -5;
-            break;
-        }
-        for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
-        auto* in = static_cast<float*>(memory);
-        constexpr float kToUnit = 1.f / 255.f;
-        for (int y = 0; y < tile; y++) {
-            const int sy = reflect(ty - padding + y, h);
-            const auto* row = static_cast<const uint8_t*>(srcPixels) + static_cast<size_t>(sy) * srcInfo.stride;
-            float* o = in + static_cast<size_t>(y) * tile * 3;
-            for (int x = 0; x < tile; x++, o += 3) {
-                const uint8_t* px = row + sourceColumns[x];
-                o[0] = px[0] * kToUnit;
-                o[1] = px[1] * kToUnit;
-                o[2] = px[2] * kToUnit;
+    if (first < last) {
+        int64_t started = now();
+        if (!tiler.fill(rt.slots[0], first)) result = -5;
+        gFillNs += now() - started;
+        for (int t = first; t < last && result == 0; t++) {
+            Slot& running = rt.slots[(t - first) & 1];
+            Slot& other = rt.slots[(t - first + 1) & 1];
+            LiteRtStatus status = kLiteRtStatusOk;
+            int64_t runNs = 0;
+            std::thread npu([&] {
+                const int64_t start = now();
+                status = rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &running.input, 1, &running.output);
+                runNs = now() - start;
+            });
+            // Meanwhile: the next tile in, the one before out (both in the other slot)
+            bool ok = true;
+            started = now();
+            if (t + 1 < last) ok = tiler.fill(other, t + 1);
+            const int64_t filled = now();
+            if (ok && t > first) ok = tiler.read(other, t - 1);
+            gFillNs += filled - started;
+            gReadNs += now() - filled;
+            npu.join();
+            gRunNs += runNs;
+            if (!ok) {
+                result = -5;
+            } else if (!rt.okay(status, "Running on the NPU")) {
+                result = -6;
+            } else {
+                gTiles++;
             }
         }
-        const int64_t filled = now();
-        if (!rt.okay(rt.LiteRtUnlockTensorBuffer_(rt.input), "Input") ||
-            !rt.okay(rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &rt.input, 1, &rt.output), "Running on the NPU") ||
-            !rt.okay(rt.LiteRtLockTensorBuffer_(rt.output, &memory, kLiteRtTensorBufferLockModeRead), "Output")) {
-            result = -6;
-            break;
+        if (result == 0) {
+            started = now();
+            if (!tiler.read(rt.slots[(last - 1 - first) & 1], last - 1)) result = -5;
+            gReadNs += now() - started;
         }
-        const int64_t ran = now();
-        // Output pixel (2y + i, 2x + j) is at sub-pixel tile (y, x), channels (i * 2 + j) * 3 to + 2
-        const auto* out = static_cast<const float*>(memory);
-        const int cw = std::min(core, w - tx) * 2;
-        const int ch = std::min(core, h - ty) * 2;
-        for (int y = 0; y < ch; y++) {
-            auto* row = static_cast<uint8_t*>(dstPixels) + static_cast<size_t>(ty * 2 + y) * dstInfo.stride;
-            const float* line = out + static_cast<size_t>(padding + (y >> 1)) * tile * 12 + (y & 1) * 6;
-            uint8_t* px = row + tx * 2 * 4;
-            for (int x = 0; x < cw; x++, px += 4) {
-                const float* o = line + static_cast<size_t>(padding + (x >> 1)) * 12 + (x & 1) * 3;
-                for (int c = 0; c < 3; c++) {
-                    const float v = o[c] * 255.f + 0.5f;
-                    // (written so NaN gives 0)
-                    px[c] = v > 0.f ? (v < 255.f ? static_cast<uint8_t>(v) : 255) : 0;
-                }
-                px[3] = 255;
-            }
-        }
-        rt.LiteRtUnlockTensorBuffer_(rt.output);
-        gTiles++;
-        gFillNs += filled - started;
-        gRunNs += ran - filled;
-        gReadNs += now() - ran;
     }
 
     AndroidBitmap_unlockPixels(env, dst);

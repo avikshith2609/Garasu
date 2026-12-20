@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Build Garasu's NPU upscaling models (LiteRT, for MediaTek's NPU through LiteRT and NeuroPilot).
 
-Each model takes a square tile (256 px, and 512 for Real-ESRGAN too), FP32 NHWC RGB from 0 to 1, and returns
-its 2x upscale as sub-pixels: [1, tile, tile, 12], channel (i * 2 + j) * 3 + c being colour c of output pixel
-(2y + i, 2x + j). The app spreads them out while it turns them into bytes, so the NPU never moves pixels around.
+Each model takes a square tile (256 px, and 420 for Real-ESRGAN too), NHWC RGB from 0 to 1 (FP32, or bytes for
+the 8-bit model), and returns its 2x upscale as sub-pixels: [1, tile, tile, 12], channel (i * 2 + j) * 3 + c
+being colour c of output pixel (2y + i, 2x + j). The app spreads them out while it turns them into bytes, so the
+NPU never moves pixels around.
+
+Real-ESRGAN comes three ways: 256 px tiles, 420 px tiles (two cover an 800 px wide page exactly) and 256 px tiles
+in 8 bits (int8 weights and activations, calibrated on line-art-like tiles; bytes in and out).
 
 - realesrgan-x2: Real-ESRGAN's anime video model, from the same ncnn files the app's GPU path runs
   (realesr-animevideov3-x2: 18 convolutions with PReLU, pixel shuffle x4 plus the input upscaled x4 by
@@ -19,9 +23,8 @@ TRANSPOSE_CONV and a DEPTHWISE_CONV_2D, so:
 - Real-ESRGAN's end (its last convolution, the pixel shuffle x4 plus the input upscaled by nearest neighbour,
   and the bicubic halving) is all linear, so it's one 5x5 convolution straight to the 12 sub-pixel channels;
 - Anime4K's end (each colour's 4 sub-pixels plus the input's bilinear 2x) is one 3x3 convolution;
-- PReLU is relu(x) + a * (x - relu(x)) (the converter makes no PRELU op of any way of writing it tried), and a
-  second Real-ESRGAN model has each of those rewritten into one PRELU op in the .tflite itself; max(-x, 0) is
-  relu(x) - x.
+- PReLU is relu(x) + a * (x - relu(x)) (the converter makes no PRELU op of any way of writing it tried), then
+  each is rewritten into one PRELU op in the .tflite itself (fuse_prelu); max(-x, 0) is relu(x) - x.
 
 Weights are stored as FP32 constants: FP16 weights come with DEQUANTIZE ops, and the compiler wants constant
 weights and biases. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
@@ -41,7 +44,7 @@ TILE = 256
 SCALE = 2
 
 # What MediaTek's NPU takes, of the ops these models could use (LiteRT's op table)
-NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "MUL", "RELU", "SUB", "PRELU", "PAD"}
+NPU_OPS = {"ADD", "CONCATENATION", "CONV_2D", "MUL", "RELU", "SUB", "PRELU", "PAD", "QUANTIZE", "DEQUANTIZE"}
 
 
 # ------------------------------------------------------------------------------------------- Real-ESRGAN
@@ -547,6 +550,54 @@ def fuse_prelu(source: Path, target: Path) -> int:
     return len(replaced)
 
 
+def calibration_images(size: int, count: int = 16):
+    """Tiles like pages, for 8-bit calibration: line art, screentone, text-like strokes on white, soft shading."""
+    rng = np.random.default_rng(1234)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    for index in range(count):
+        kind = index % 4
+        if kind == 0:
+            image = test_image(100 + index, size)
+        elif kind == 1:
+            # Screentone dots under a few dark strokes
+            period = rng.uniform(4, 9)
+            tone = (np.sin(x * size * 2 * np.pi / period) * np.sin(y * size * 2 * np.pi / period) > rng.uniform(-.3, .5))
+            image = np.where(tone[..., None], 0.15, 0.95) * np.ones(3, np.float32)
+        elif kind == 2:
+            # Black strokes on white, like lettering
+            image = np.ones((size, size, 3), np.float32)
+            for _ in range(60):
+                x0, y0 = rng.integers(0, size, 2)
+                length, angle, width = rng.integers(6, 30), rng.uniform(0, np.pi), rng.integers(1, 4)
+                for t in range(length):
+                    px = int(x0 + t * np.cos(angle))
+                    py = int(y0 + t * np.sin(angle))
+                    image[max(py, 0):py + width, max(px, 0):px + width] = 0.0
+        else:
+            # Soft coloured shading with outlines
+            colour = rng.uniform(0.2, 0.9, 3)
+            image = (colour * (0.6 + 0.4 * np.cos(3 * x + 2 * y + rng.uniform(0, 6)))[..., None]).astype(np.float32)
+            for _ in range(6):
+                cx, cy, r = rng.uniform(0, 1, 3)
+                image[np.abs(np.hypot(x - cx, y - cy) - r * 0.4) < 0.008] = 0.02
+        image = np.clip(image + rng.normal(0, 0.01, image.shape), 0, 1)
+        yield (np.round(image * 255) / 255).astype(np.float32)
+
+
+def quantize(source: Path, target: Path, tile: int) -> None:
+    """[source] (float) in 8 bits: int8 weights and activations, calibrated on line-art-like tiles; the input and
+    output become bytes."""
+    from tensorflow.lite.python.optimize import calibrator
+    from tensorflow.python.framework import dtypes
+
+    def dataset():
+        for image in calibration_images(tile):
+            yield [image[None]]
+
+    model = calibrator.Calibrator(source.read_bytes())
+    target.write_bytes(model.calibrate_and_quantize(dataset, dtypes.uint8, dtypes.uint8, False, dtypes.int8))
+
+
 def model_ops(path: Path) -> set[str]:
     import tensorflow as tf
 
@@ -565,14 +616,25 @@ def run_tflite(path: Path, image: np.ndarray) -> np.ndarray:
     out = interpreter.get_output_details()[0]
     if list(inp["shape"]) != [1, tile, tile, 3] or list(out["shape"]) != [1, tile, tile, SCALE * SCALE * 3]:
         raise RuntimeError(f"Unexpected shapes {inp['shape']} -> {out['shape']}")
-    interpreter.set_tensor(inp["index"], image[None].astype(np.float32))
+    data = image[None].astype(np.float32)
+    if inp["dtype"] != np.float32:
+        scale, zero = inp["quantization"]
+        info = np.iinfo(inp["dtype"])
+        data = np.clip(np.round(data / scale + zero), info.min, info.max).astype(inp["dtype"])
+        print(f"  input: {inp['dtype'].__name__}, scale {scale:.6f} (1/255 is {1 / 255:.6f}), zero point {zero}")
+    interpreter.set_tensor(inp["index"], data)
     interpreter.invoke()
     ops = sorted(model_ops(path))
     print(f"  {path.name}: ops {', '.join(ops)}")
     unsupported = set(ops) - NPU_OPS
     if unsupported:
         raise RuntimeError(f"Ops MediaTek's NPU doesn't take: {', '.join(sorted(unsupported))}")
-    return depth_to_space_numpy(interpreter.get_tensor(out["index"])[0], SCALE)
+    result = interpreter.get_tensor(out["index"])[0]
+    if out["dtype"] != np.float32:
+        scale, zero = out["quantization"]
+        print(f"  output: {out['dtype'].__name__}, scale {scale:.6f}, zero point {zero}")
+        result = (result.astype(np.float32) - zero) * scale
+    return depth_to_space_numpy(result, SCALE)
 
 
 def test_image(seed: int, size: int = TILE) -> np.ndarray:
@@ -605,15 +667,18 @@ def bilinear_up2(image: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bottom * fy
 
 
-def compare(name: str, got: np.ndarray, want: np.ndarray, image: np.ndarray, border: int, limit: float) -> None:
+def compare(
+    name: str, got: np.ndarray, want: np.ndarray, image: np.ndarray, border: int, limit: float, mean_limit: float = 1.0,
+) -> None:
     inner = (slice(border * SCALE, -border * SCALE), slice(border * SCALE, -border * SCALE))
     plain = bilinear_up2(image)[inner]
     got, want = np.clip(got, 0, 1)[inner], np.clip(want, 0, 1)[inner]
     print(f"  result vs plain upscale: {np.abs(got - plain).mean():.5f}; reference vs plain upscale: "
           f"{np.abs(want - plain).mean():.5f}")
     diff = np.abs(got - want)
-    print(f"  {name}: mean difference {diff.mean():.5f}, largest {diff.max():.5f} (limit {limit})")
-    if diff.max() > limit:
+    psnr = 10 * np.log10(1 / max(float(np.mean(diff ** 2)), 1e-12))
+    print(f"  {name}: mean difference {diff.mean():.5f}, largest {diff.max():.5f} (limit {limit}), PSNR {psnr:.1f} dB")
+    if diff.max() > limit or diff.mean() > mean_limit:
         raise RuntimeError(f"{name} doesn't match its reference")
 
 
@@ -636,27 +701,34 @@ def main() -> None:
     print("Real-ESRGAN (animevideov3 x2)")
     param = args.ncnn_model.with_suffix(".param")
     weights = args.ncnn_model.with_suffix(".bin")
-    # 256 px tiles; the same with PReLU as one op; 512 px tiles
-    for tile, key in ((TILE, "realesrgan-x2"), (TILE, "realesrgan-x2-prelu"), (TILE * 2, "realesrgan-x2-512")):
+    references = {}
+    for tile, key, eight_bit in ((TILE, "realesrgan-x2", False), (420, "realesrgan-x2-420", False),
+                                 (TILE, "realesrgan-x2-int8", True)):
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"
             convert(esrgan_module(layers, tile), target)
-            if key.endswith("-prelu"):
-                prelus = sum(1 for layer in layers if layer[0] == "prelu")
-                fused = fuse_prelu(target, target)
-                print(f"  {fused} of {prelus} PReLUs made one op")
-                if fused != prelus:
-                    raise RuntimeError("Not every PReLU could be made one op")
+            prelus = sum(1 for layer in layers if layer[0] == "prelu")
+            fused = fuse_prelu(target, target)
+            if fused != prelus:
+                raise RuntimeError(f"Only {fused} of {prelus} PReLUs could be made one op")
+            if eight_bit:
+                quantize(target, target, tile)
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
-            numpy_result = esrgan_numpy(layers, test)
-            if tile == TILE:
-                try:
-                    compare("NumPy vs ncnn", numpy_result, esrgan_reference(param, weights, test), test, 20, 0.03)
-                except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
-                    print(f"  (ncnn check: {e})")
-            compare(f"LiteRT ({tile} px) vs NumPy", result, numpy_result, test, 20, 0.03)
+            if tile not in references:
+                references[tile] = esrgan_numpy(layers, test)
+                if tile == TILE:
+                    try:
+                        compare("NumPy vs ncnn", references[tile], esrgan_reference(param, weights, test), test, 20,
+                                0.03)
+                    except Exception as e:  # noqa: BLE001 - ncnn's Python package only as a second check
+                        print(f"  (ncnn check: {e})")
+            if eight_bit:
+                # 8 bits can't match exactly; it just mustn't be far off
+                compare(f"LiteRT ({tile} px, 8-bit) vs NumPy", result, references[tile], test, 20, 1.0, 0.02)
+            else:
+                compare(f"LiteRT ({tile} px) vs NumPy", result, references[tile], test, 20, 0.03)
             manifest[key] = {"file": target.name, "sha256": sha256(target), "tile": tile, "scale": SCALE,
                              "padding": 10}
         except Exception as e:  # noqa: BLE001 - each model on its own
