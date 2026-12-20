@@ -35,6 +35,7 @@ Usage: export_models.py --ncnn-model <dir>/realesr-animevideov3-x2 --anime4k <di
 import argparse
 import hashlib
 import json
+import os
 import re
 import struct
 from pathlib import Path
@@ -168,14 +169,20 @@ def esrgan_tail(weight: np.ndarray, bias: np.ndarray):
     return kernel.astype(np.float32), (b.astype(np.float64) @ halve.sum(axis=(0, 1))).astype(np.float32)
 
 
-def esrgan_module(layers, tile: int):
+def esrgan_module(layers, tile: int, tail=None):
+    """The network for [tile] px tiles. [tail] (features kernel, bias, input kernel) replaces the end made from the
+    last convolution (the 8-bit model's, fine-tuned by qat.py)."""
     import tensorflow as tf
 
     def const(value):
         return tf.constant(np.asarray(value, np.float32))
 
     last = max(i for i, layer in enumerate(layers) if layer[0] == "conv")
-    tail_kernel, tail_bias = esrgan_tail(layers[last][1], layers[last][2])
+    if tail is None:
+        tail_kernel, tail_bias = esrgan_tail(layers[last][1], layers[last][2])
+        feature_kernel, image_kernel = tail_kernel[:, :, :64], tail_kernel[:, :, 64:]
+    else:
+        feature_kernel, tail_bias, image_kernel = tail
 
     class Module(tf.Module):
         @tf.function(input_signature=[tf.TensorSpec([1, tile, tile, 3], tf.float32)])
@@ -185,8 +192,8 @@ def esrgan_module(layers, tile: int):
                 if index == last:
                     # The features and the input through the tail separately, then added: in 8 bits a concatenation
                     # would put the input on the features' much coarser scale
-                    x = tf.nn.bias_add(tf.nn.conv2d(x, const(tail_kernel[:, :, :64]), 1, "SAME"), const(tail_bias))
-                    x = x + tf.nn.conv2d(image, const(tail_kernel[:, :, 64:]), 1, "SAME")
+                    x = tf.nn.bias_add(tf.nn.conv2d(x, const(feature_kernel), 1, "SAME"), const(tail_bias))
+                    x = x + tf.nn.conv2d(image, const(image_kernel), 1, "SAME")
                 elif layer[0] == "conv":
                     w = const(layer[1].transpose(2, 3, 1, 0))
                     x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
@@ -866,11 +873,16 @@ def main() -> None:
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"
+            tail = None
             if bits == 8:
-                # Channels evened out for 8 bits (computes the same), and clipped ranges written in afterwards
+                # Channels evened out for 8 bits (computes the same), fine-tuned to give the full-precision result
+                # with 8-bit rounding, and clipped ranges written in afterwards
+                import qat
+
                 small = list(calibration_images(128, 12))
                 layers = equalize(layers, small)
-            convert(esrgan_module(layers, tile), target)
+                layers, tail = qat.train(layers, steps=int(os.environ.get("QAT_STEPS", "200")))
+            convert(esrgan_module(layers, tile, tail), target)
             prelus = sum(1 for layer in layers if layer[0] == "prelu")
             fused = fuse_prelu(target, target)
             if fused != prelus:
@@ -880,7 +892,7 @@ def main() -> None:
                     quantize(target, target, tile, bits)
                 except Exception as e:  # noqa: BLE001 - PRELU may have no kernel at this size; try it split
                     print(f"  ({bits}-bit with PRELU: {e}; trying PReLU as RELU, SUB, MUL, ADD)")
-                    convert(esrgan_module(layers, tile), target)
+                    convert(esrgan_module(layers, tile, tail), target)
                     quantize(target, target, tile, bits)
                 if bits == 8:
                     set_ranges(target, clipped_ranges(layers, small))

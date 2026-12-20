@@ -5,6 +5,10 @@
   values: as good as full precision to the eye, about 0.3 s for an 800×1040 part). Only the NPU: where it can't
   run, pages stay as they are. The first page takes a few seconds more while the NPU compiles the model.
   "Clean up compression" is gone (it was Anime4K's). The Upscale test opens on Real-ESRGAN · NPU.
+- **Upscale test: 8-bit Real-ESRGAN, fine-tuned:** the 8-bit version is now trained a little (on the build
+  machine) to give the full-precision result with its own 8-bit rounding, which removes most of the remaining
+  grain in flat colour: in a simulation its error in a speech bubble's fill is close to the 16-bit-values
+  version's, at 8-bit speed. Zoom into flat areas and tap between versions to compare.
 - **Where a page was upscaled:** the reader's badge now says **Upscaled · NPU** or **Upscaled · GPU** (just
   "Upscaled" for pages upscaled before this version), and Settings → Downloads → Upscaling has a **Runs on** line.
   Pages are only ever upscaled with Real-ESRGAN (Anime4K is left in the Upscale test, for comparison).
