@@ -95,19 +95,38 @@ object GarasuChapterUpscaler {
     /** A [MARKER] line listing the pages upscaled on an accelerator: "Upscaled on the npu: 0,1,2". */
     private fun onLine(accelerator: GarasuNpu.Accelerator) = "Upscaled on the ${accelerator.tag}: "
 
+    /** A [MARKER] line listing the pages upscaled with [bits] bits: "Upscaled in 16 bits: 0,1,2". */
+    private fun bitsLine(bits: Int) = "Upscaled in $bits bits: "
+
     /**
-     * What [MARKER] says: the pages (by their place in the chapter) that were upscaled, and where each was ([on]:
-     * the NPU or the GPU, for the reader's badge; pages it doesn't know aren't listed there).
+     * What [MARKER] says: the pages (by their place in the chapter) that were upscaled, where each was ([on]: the NPU
+     * or the GPU) and with how many bits ([bits]), for the reader's badge (pages it doesn't know aren't listed there).
      */
-    fun markerText(upscaledPages: List<Int>, on: Map<Int, GarasuNpu.Accelerator> = emptyMap()): String =
-        buildString {
-            append("Upscaled 2x by Garasu\n")
-            append(UPSCALED_PAGES).append(upscaledPages.sorted().joinToString(",")).append("\n")
-            GarasuNpu.Accelerator.entries.forEach { accelerator ->
-                val pages = on.filterValues { it == accelerator }.keys.sorted()
-                if (pages.isNotEmpty()) append(onLine(accelerator)).append(pages.joinToString(",")).append("\n")
-            }
+    fun markerText(
+        upscaledPages: List<Int>,
+        on: Map<Int, GarasuNpu.Accelerator> = emptyMap(),
+        bits: Map<Int, Int> = emptyMap(),
+    ): String = buildString {
+        append("Upscaled 2x by Garasu\n")
+        append(UPSCALED_PAGES).append(upscaledPages.sorted().joinToString(",")).append("\n")
+        GarasuNpu.Accelerator.entries.forEach { accelerator ->
+            val pages = on.filterValues { it == accelerator }.keys.sorted()
+            if (pages.isNotEmpty()) append(onLine(accelerator)).append(pages.joinToString(",")).append("\n")
         }
+        bits.values.toSortedSet().forEach { value ->
+            val pages = bits.filterValues { it == value }.keys.sorted()
+            append(bitsLine(value)).append(pages.joinToString(",")).append("\n")
+        }
+    }
+
+    /** With how many bits an upscaled chapter's [MARKER] says each page was upscaled (if it says). */
+    fun upscaledBits(marker: String): Map<Int, Int> = buildMap {
+        marker.lineSequence().forEach { line ->
+            if (!line.startsWith("Upscaled in ") || " bits: " !in line) return@forEach
+            val value = line.removePrefix("Upscaled in ").substringBefore(" bits: ").toIntOrNull() ?: return@forEach
+            line.substringAfter(" bits: ").split(',').mapNotNull { it.trim().toIntOrNull() }.forEach { put(it, value) }
+        }
+    }
 
     /** Where an upscaled chapter's [MARKER] says each page was upscaled (pages it doesn't say aren't there). */
     fun upscaledOn(marker: String): Map<Int, GarasuNpu.Accelerator> = buildMap {
@@ -315,6 +334,9 @@ object GarasuChapterUpscaler {
     }
 
     fun isScrolling(): Boolean = scrolling.value
+
+    /** The reader's scrolling, to follow. */
+    val scrollingState: StateFlow<Boolean> get() = scrolling
 
     /** The reader shows [page] of a downloaded [chapter]; [next] is the chapter after it. */
     fun reading(manga: Manga, chapter: Chapter, page: Int, next: Chapter?) {
@@ -568,19 +590,19 @@ object GarasuChapterUpscaler {
         File(dir, "$index.webp").delete()
         val bytes = pages.open(pages.names[index]).use { it.readBytes() }
         val temp = File(dir, "$index.jpg.tmp")
-        var on: GarasuNpu.Accelerator? = null
+        var how: GarasuPageUpscaler.How? = null
         val result = GarasuPageUpscaler.upscaleToJpeg(
             context = context,
             bytes = bytes,
             priority = GarasuPageUpscaler.Priority.Background,
             beforeBand = { waitUntilAllowed() },
-            onUpscaled = { on = it },
+            onUpscaled = { how = it },
         ) { temp.outputStream() }
         when (result) {
             GarasuPageUpscaler.Result.Upscaled -> {
                 val file = File(dir, "$index.jpg")
                 if (temp.renameTo(file)) {
-                    on?.let { GarasuPageUpscaler.noteAccelerator(file, it) }
+                    how?.let { GarasuPageUpscaler.noteUpscale(file, it) }
                 } else {
                     temp.delete()
                     File(dir, "$index.orig").createNewFile()
@@ -748,6 +770,7 @@ object GarasuChapterUpscaler {
             try {
                 val upscaledPages = mutableListOf<Int>()
                 val on = mutableMapOf<Int, GarasuNpu.Accelerator>()
+                val bits = mutableMapOf<Int, Int>()
                 ZipWriter(context, temp).use { zip ->
                     for (name in everything) {
                         val index = pages.names.indexOf(name)
@@ -756,6 +779,7 @@ object GarasuChapterUpscaler {
                         if (upscaled != null) {
                             upscaledPages += index
                             GarasuPageUpscaler.acceleratorOf(upscaled)?.let { on[index] = it }
+                            GarasuPageUpscaler.bitsOf(upscaled)?.let { bits[index] = it }
                             val newName = name.substringBeforeLast('.') + "." + upscaled.extension
                             val unique = newName == name || newName !in everything
                             zip.write(upscaled.readBytes(), if (unique) newName else name)
@@ -763,7 +787,7 @@ object GarasuChapterUpscaler {
                             zip.write(open(name).use { it.readBytes() }, name)
                         }
                     }
-                    zip.write(markerText(upscaledPages, on).toByteArray(), MARKER)
+                    zip.write(markerText(upscaledPages, on, bits).toByteArray(), MARKER)
                 }
                 complete = true
                 return temp

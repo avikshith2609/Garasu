@@ -105,6 +105,8 @@
     <string name="garasu_upscale_badge_upscaled">Upscaled</string>
     <string name="garasu_upscale_badge_upscaled_npu">Upscaled · NPU</string>
     <string name="garasu_upscale_badge_upscaled_gpu">Upscaled · GPU</string>
+    <string name="garasu_upscale_badge_upscaled_npu_bits">Upscaled · NPU · %1$d-bit</string>
+    <string name="garasu_upscale_badge_upscaled_gpu_bits">Upscaled · GPU · %1$d-bit</string>
     <string name="garasu_downloads_upscaled_some">%1$d of %2$d upscaled</string>
     <string name="garasu_chapter_upscaling">Upscaling %1$d/%2$d</string>
     <string name="garasu_upscale_badge_older">Upscaled · older version</string>
@@ -112,7 +114,6 @@
     <string name="garasu_upscale_badge_progress">Original · upscaling %1$d of %2$d</string>
     <string name="garasu_upscale_badge_paused">Original · upscaling paused</string>
     <string name="garasu_upscale_group">Upscaling</string>
-    <string name="garasu_download_progress_upscaled">%1$d/%2$d · %3$d upscaled</string>
     <string name="garasu_update_completed">Garasu updated</string>
     <string name="garasu_update_completed_release">Now on r%1$s. Open it to see what\'s new.</string>
     <string name="garasu_update_completed_text">Open it to see what\'s new.</string>

@@ -58,29 +58,91 @@
             app:layout_constraintTop_toBottomOf="@+id/manga_full_title"
             tools:text="Chapter Title" />
 
+        <!-- KMK: Garasu, while a chapter is upscaled as it downloads, each bar has an icon and its own count -->
+        <ImageView
+            android:id="@+id/garasu_download_icon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/download_progress"
+            app:layout_constraintStart_toEndOf="@+id/reorder"
+            app:layout_constraintTop_toTopOf="@+id/download_progress"
+            app:srcCompat="@drawable/ic_get_app_24dp"
+            tools:visibility="visible" />
+
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/download_progress"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_marginTop="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_marginBottom="4dp"
             app:layout_constraintBottom_toTopOf="@+id/garasu_upscale_progress"
-            app:layout_constraintEnd_toStartOf="@+id/menu"
-            app:layout_constraintStart_toEndOf="@+id/reorder"
-            app:layout_constraintTop_toBottomOf="@+id/chapter_title" />
+            app:layout_constraintEnd_toStartOf="@+id/garasu_download_count"
+            app:layout_constraintStart_toEndOf="@+id/garasu_download_icon"
+            app:layout_constraintTop_toBottomOf="@+id/chapter_title"
+            app:layout_goneMarginEnd="0dp"
+            app:layout_goneMarginStart="0dp"
+            app:trackThickness="4dp" />
 
-        <!-- KMK: Garasu, how far the upscaling of the pages that arrived has got (shown while it upscales) -->
+        <TextView
+            android:id="@+id/garasu_download_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?android:textColorSecondary"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/download_progress"
+            app:layout_constraintEnd_toStartOf="@+id/menu"
+            app:layout_constraintTop_toTopOf="@+id/download_progress"
+            tools:text="18/18"
+            tools:visibility="visible" />
+
+        <ImageView
+            android:id="@+id/garasu_upscale_icon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/garasu_upscale_progress"
+            app:layout_constraintStart_toEndOf="@+id/reorder"
+            app:layout_constraintTop_toTopOf="@+id/garasu_upscale_progress"
+            app:srcCompat="@drawable/ic_garasu_sparkle_24dp"
+            tools:visibility="visible" />
+
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/garasu_upscale_progress"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="4dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="6dp"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@+id/menu"
-            app:layout_constraintStart_toEndOf="@+id/reorder"
+            app:layout_constraintEnd_toStartOf="@+id/garasu_upscale_count"
+            app:layout_constraintStart_toEndOf="@+id/garasu_upscale_icon"
             app:layout_constraintTop_toBottomOf="@+id/download_progress"
-            app:trackThickness="3dp"
+            app:trackThickness="4dp"
+            tools:visibility="visible" />
+
+        <TextView
+            android:id="@+id/garasu_upscale_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?android:textColorSecondary"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/garasu_upscale_progress"
+            app:layout_constraintEnd_toStartOf="@+id/menu"
+            app:layout_constraintTop_toTopOf="@+id/garasu_upscale_progress"
+            tools:text="16/18"
             tools:visibility="visible" />
 
         <TextView

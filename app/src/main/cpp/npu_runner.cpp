@@ -75,6 +75,12 @@ struct Slot {
     LiteRtTensorBuffer output = nullptr;
 };
 
+// One LiteRT environment for every model loaded (its compiler cache holds them all), and the folders it was given
+// (kept for as long as it lives)
+LiteRtEnvironment gEnvironment = nullptr;
+std::string gEnvironmentLibraries;
+std::string gEnvironmentCache;
+
 struct Runtime {
     void* library = nullptr;
 #define DECLARE(name) decltype(&name) name##_ = nullptr;
@@ -117,7 +123,7 @@ struct Runtime {
         if (compiled) LiteRtDestroyCompiledModel_(compiled);
         if (model) LiteRtDestroyModel_(model);
         if (options) LiteRtDestroyOptions_(options);
-        if (environment) LiteRtDestroyEnvironment_(environment);
+        // (the environment is shared, and stays)
         compiled = nullptr;
         model = nullptr;
         options = nullptr;
@@ -180,23 +186,36 @@ struct Runtime {
 #undef LOAD
         }
 
-        // The compiler plugin and the dispatch library (MediaTek's) are in the app's native library folder
+        // The compiler plugin and the dispatch library (MediaTek's) are in the app's native library folder. The
+        // environment is made once, for every model (the cache folder is the same for all of them).
         libraries = libraryDir;
         cache = cacheDir;
-        LiteRtEnvOption environmentOptions[3]{};
-        const LiteRtEnvOptionTag tags[] = {
-            kLiteRtEnvOptionTagCompilerPluginLibraryDir,
-            kLiteRtEnvOptionTagDispatchLibraryDir,
-            kLiteRtEnvOptionTagCompilerCacheDir,
-        };
-        const char* values[] = {libraries.c_str(), libraries.c_str(), cache.c_str()};
-        for (int i = 0; i < 3; ++i) {
-            environmentOptions[i].tag = tags[i];
-            environmentOptions[i].value.type = kLiteRtAnyTypeString;
-            environmentOptions[i].value.str_value = values[i];
+        if (!gEnvironment) {
+            gEnvironmentLibraries = libraryDir;
+            gEnvironmentCache = cacheDir;
+            LiteRtEnvOption environmentOptions[3]{};
+            const LiteRtEnvOptionTag tags[] = {
+                kLiteRtEnvOptionTagCompilerPluginLibraryDir,
+                kLiteRtEnvOptionTagDispatchLibraryDir,
+                kLiteRtEnvOptionTagCompilerCacheDir,
+            };
+            const char* values[] = {
+                gEnvironmentLibraries.c_str(),
+                gEnvironmentLibraries.c_str(),
+                gEnvironmentCache.c_str(),
+            };
+            for (int i = 0; i < 3; ++i) {
+                environmentOptions[i].tag = tags[i];
+                environmentOptions[i].value.type = kLiteRtAnyTypeString;
+                environmentOptions[i].value.str_value = values[i];
+            }
+            if (!okay(LiteRtCreateEnvironment_(3, environmentOptions, &gEnvironment), "Setting up LiteRT")) {
+                gEnvironment = nullptr;
+                return false;
+            }
         }
-        if (!okay(LiteRtCreateEnvironment_(3, environmentOptions, &environment), "Setting up LiteRT") ||
-            !okay(LiteRtCreateOptions_(&options), "Creating options") ||
+        environment = gEnvironment;
+        if (!okay(LiteRtCreateOptions_(&options), "Creating options") ||
             !okay(LiteRtSetOptionsHardwareAccelerators_(options, useGpu ? kLiteRtHwAcceleratorGpu
                                                                         : kLiteRtHwAcceleratorNpu),
                   useGpu ? "Choosing the GPU" : "Choosing the NPU") ||
@@ -266,7 +285,12 @@ struct Runtime {
 };
 
 std::mutex gLock;
-Runtime gRuntime;
+// The two models used last stay loaded (the 16-bit one for pages, and the 8-bit one for a page wanted at once), so
+// going back and forth between them is instant; gCurrent is the one the calls below use
+Runtime gRuntimes[2];
+int gCurrent = 0;
+
+Runtime& current() { return gRuntimes[gCurrent]; }
 
 // One long-lived thread makes every call that sets up, runs or closes a model, so the accelerator always sees the
 // same thread (a GPU driver may tie its context to one). The JNI thread fills and reads buffers meanwhile.
@@ -536,17 +560,44 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeLoad(
     env->ReleaseStringUTFChars(cache, c);
     env->ReleaseStringUTFChars(libraries, l);
     bool ok = false;
+    std::string error;
+    const bool gpu = useGpu == JNI_TRUE;
     gWorker.run([&] {
-        ok = gRuntime.load(modelPath, cacheDir, libraryDir, useGpu == JNI_TRUE);
-        if (!ok) gRuntime.close();
+        // Loaded already: it becomes the current one
+        for (int i = 0; i < 2; i++) {
+            if (gRuntimes[i].compiled && gRuntimes[i].path == modelPath && gRuntimes[i].gpu == gpu) {
+                gCurrent = i;
+                ok = true;
+                return;
+            }
+        }
+        // Otherwise in place of the one not in use, keeping the current one loaded
+        const int slot = gRuntimes[gCurrent].compiled ? 1 - gCurrent : gCurrent;
+        ok = gRuntimes[slot].load(modelPath, cacheDir, libraryDir, gpu);
+        if (!ok && slot != gCurrent) {
+            // Maybe no room for two: the current one goes, and this one takes its place
+            gRuntimes[slot].close();
+            gRuntimes[gCurrent].close();
+            ok = gRuntimes[gCurrent].load(modelPath, cacheDir, libraryDir, gpu);
+            if (ok) return;
+            error = gRuntimes[gCurrent].error;
+            gRuntimes[gCurrent].close();
+            return;
+        }
+        if (ok) {
+            gCurrent = slot;
+        } else {
+            error = gRuntimes[slot].error;
+            gRuntimes[slot].close();
+        }
     });
-    return env->NewStringUTF(ok ? "" : gRuntime.error.c_str());
+    return env->NewStringUTF(ok ? "" : error.c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(gLock);
-    return gRuntime.compiled ? gRuntime.tile : 0;
+    return current().compiled ? current().tile : 0;
 }
 
 // Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size). Each tile
@@ -557,7 +608,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     JNIEnv* env, jobject, jobject src, jobject dst, jint firstTile, jint count, jint padding, jboolean smooth) {
     std::lock_guard<std::mutex> lock(gLock);
-    Runtime& rt = gRuntime;
+    Runtime& rt = current();
     if (!rt.compiled) return -1;
 
     AndroidBitmapInfo srcInfo;
@@ -649,7 +700,7 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobje
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileCount(JNIEnv*, jobject, jint w, jint h, jint padding) {
     std::lock_guard<std::mutex> lock(gLock);
-    const int core = gRuntime.tile - 2 * padding;
-    if (!gRuntime.compiled || core <= 0) return 0;
+    const int core = current().tile - 2 * padding;
+    if (!current().compiled || core <= 0) return 0;
     return ((w + core - 1) / core) * ((h + core - 1) / core);
 }

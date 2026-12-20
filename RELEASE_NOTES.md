@@ -3,16 +3,18 @@
 - **Upscaled badges:** the Downloads tab says which titles' chapters are upscaled ("Upscaled", or "3 of 6
   upscaled"), and a series' chapter list marks each upscaled chapter, or how far one being upscaled in the
   background has got.
-- **Upscaling in the download queue:** a chapter that's upscaled as it downloads gets a second, thinner bar, and
-  its count says how many pages are upscaled ("12/30 · 10 upscaled").
+- **A clearer download queue:** a chapter that's upscaled as it downloads has two bars of the same size, each with
+  its icon and its own count: the download (an arrow) and the upscaling (a sparkle, in the second colour).
 - **Older upscales, redone:** chapters an older version upscaled (with Anime4K, or before pages said where they were
   upscaled) say "Upscaled · older version". Their original pages were replaced, so Settings → Downloads →
   Upscaling → **Upscaled by an older version** downloads them again, to be upscaled with Real-ESRGAN on the NPU.
 - **What's new after an update:** the first time Garasu opens after an update, this sheet lists what changed since
   you last looked. The update notification says "Garasu updated" with the release number, as About does.
-- **Faster upscaling on the NPU:** pages are upscaled with Real-ESRGAN in 8 bits, fine-tuned for its own rounding
-  and smoothed as it's read: as good as the 16-bit version to the eye, and about three times as fast (a 9-page
-  chapter in about 15 s on the Tab S11 Ultra).
+- **16-bit pages, with a quick 8-bit stand-in:** pages are upscaled with the 16-bit Real-ESRGAN again. A page you
+  jump or scroll to before it's ready (reading online) is first upscaled with the 8-bit one, three times as fast,
+  and swapped for its 16-bit version once you stop scrolling; the pages after it are done in 16 bits. Both models
+  stay loaded on the NPU, so going between them costs nothing. The reader's badge says which you're looking at:
+  **Upscaled · NPU · 8-bit** or **16-bit**.
 - **Upscaled chapters:** every downloaded chapter is redrawn at twice the resolution: as it downloads, just ahead of
   where you're reading for chapters read online, and in the background for chapters downloaded before (pausing
   while you scroll, on low battery or when the device gets hot). Settings → Downloads → Upscaling.

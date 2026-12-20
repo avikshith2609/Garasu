@@ -718,9 +718,11 @@ class ReaderViewModel @JvmOverloads constructor(
         // Garasu: the badge follows whether this page is upscaled (known once the page has loaded)
         garasuUpscaledJob?.cancel()
         garasuUpscaledJob = viewModelScope.launch {
-            page.garasuUpscaled.combine(page.garasuUpscaledOn) { upscaled, on -> upscaled to on }
-                .collect { (upscaled, on) ->
-                    mutableState.update { it.copy(garasuPageUpscaled = upscaled, garasuPageUpscaledOn = on) }
+            combine(page.garasuUpscaled, page.garasuUpscaledOn, page.garasuUpscaledBits, ::Triple)
+                .collect { (upscaled, on, bits) ->
+                    mutableState.update {
+                        it.copy(garasuPageUpscaled = upscaled, garasuPageUpscaledOn = on, garasuPageUpscaledBits = bits)
+                    }
                 }
         }
 
@@ -1559,6 +1561,9 @@ class ReaderViewModel @JvmOverloads constructor(
 
         /** Garasu: where it was upscaled (the NPU or the GPU), if known. */
         val garasuPageUpscaledOn: GarasuNpu.Accelerator? = null,
+
+        /** Garasu: with how many bits it was upscaled (8, 16, or 32 for full precision), if known. */
+        val garasuPageUpscaledBits: Int? = null,
         // KMK <--
     ) {
         val currentChapter: ReaderChapter?

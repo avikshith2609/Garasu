@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -69,16 +71,29 @@ object GarasuPageUpscaler {
     @Volatile
     private var checked = 0
 
-    /** Downloaded files that were upscaled (and where), by chapter id, until the chapter is archived. */
-    private val downloaded = ConcurrentHashMap<Long, ConcurrentHashMap<String, GarasuNpu.Accelerator>>()
+    /** How a page was upscaled: where, and with how many bits (8, 16, or 32 for full precision). */
+    data class How(val on: GarasuNpu.Accelerator, val bits: Int)
+
+    private fun bitsOf(model: GarasuNpu.Model) = if (model.bits > 0) model.bits else 32
+
+    /** Downloaded files that were upscaled (and how), by chapter id, until the chapter is archived. */
+    private val downloaded = ConcurrentHashMap<Long, ConcurrentHashMap<String, How>>()
 
     /** Where pages would be upscaled now (the NPU, or the GPU as the fallback), or null if nowhere. */
     fun currentAccelerator(context: Context): GarasuNpu.Accelerator? = engine(context)?.second
 
-    /** Notes beside an upscaled page [file] where it was upscaled (an empty "<file>.npu" or "<file>.gpu"). */
-    fun noteAccelerator(file: File, accelerator: GarasuNpu.Accelerator) {
+    /**
+     * Notes beside an upscaled page [file] how it was upscaled: "<file>.npu" or "<file>.gpu", holding the bits
+     * (empty in builds before they were noted).
+     */
+    fun noteUpscale(file: File, how: How) {
         GarasuNpu.Accelerator.entries.forEach { File("${file.path}.${it.tag}").delete() }
-        File("${file.path}.${accelerator.tag}").createNewFile()
+        File("${file.path}.${how.on.tag}").writeText(how.bits.toString())
+    }
+
+    /** With how many bits the upscaled page [file] was upscaled, if that was noted. */
+    fun bitsOf(file: File): Int? = GarasuNpu.Accelerator.entries.firstNotNullOfOrNull { accelerator ->
+        File("${file.path}.${accelerator.tag}").takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
     }
 
     /** Where the upscaled page [file] was upscaled, if it was noted. */
@@ -88,12 +103,11 @@ object GarasuPageUpscaler {
     fun isEnabled(): Boolean = readerPreferences.garasuUpscaleDownloads.get()
 
     /**
-     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles in 8 bits, fine-tuned for its own rounding
-     * and smoothed as it's read (GarasuNpu.upscale2x), as good as 16-bit values to the eye at about three times the
-     * speed; or the next best this build has.
+     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles with 8-bit weights and 16-bit values (it
+     * edges out the 8-bit one to the eye), or the next best this build has. A page the reader needs at once is
+     * upscaled first with the 8-bit one, three times as fast ([quickEngine]), and then again with this one.
      */
     private val pageModels = listOf(
-        GarasuNpu.Model.RealEsrgan420Int8,
         GarasuNpu.Model.RealEsrgan420Int16,
         GarasuNpu.Model.RealEsrgan420,
         GarasuNpu.Model.RealEsrgan,
@@ -138,6 +152,21 @@ object GarasuPageUpscaler {
     fun engineName(context: Context): String? =
         engine(context)?.let { (model, accelerator) -> "${model.key}-${accelerator.tag}" }
 
+    /**
+     * The faster engine for a page the reader needs at once, which is then upscaled again with [engine]: the
+     * fine-tuned, smoothed 8-bit model, where pages use the 16-bit one on the NPU. Null where there's none.
+     */
+    private fun quickEngine(context: Context): Pair<GarasuNpu.Model, GarasuNpu.Accelerator>? {
+        val (model, accelerator) = engine(context) ?: return null
+        if (accelerator != GarasuNpu.Accelerator.Npu || model != GarasuNpu.Model.RealEsrgan420Int16) return null
+        val quick = GarasuNpu.Model.RealEsrgan420Int8
+        return if (GarasuNpu.hasModel(context, quick)) quick to accelerator else null
+    }
+
+    /** [quickEngine]'s name, as [engineName]; null if there's none. */
+    fun quickEngineName(context: Context): String? =
+        quickEngine(context)?.let { (model, accelerator) -> "${model.key}-${accelerator.tag}" }
+
     /** Whether this device and build can upscale pages at all (on the NPU, or the GPU with the fallback on). */
     fun isAvailable(context: Context): Boolean = engine(context) != null
 
@@ -170,7 +199,7 @@ object GarasuPageUpscaler {
     /**
      * Writes the upscaled JPEG of the image in [bytes] to [open]'s stream. [yieldToReader] says whether to pause
      * between groups of tiles while the reader scrolls (work nobody is waiting for); [onUpscaled] hears where it
-     * was upscaled, when it was.
+     * was upscaled, when it was. [quick]: with [quickEngine] where there's one (a page the reader needs at once).
      */
     suspend fun upscaleToJpeg(
         context: Context,
@@ -178,7 +207,8 @@ object GarasuPageUpscaler {
         priority: Priority,
         yieldToReader: () -> Boolean = { priority != Priority.Reader },
         beforeBand: suspend () -> Unit = {},
-        onUpscaled: (GarasuNpu.Accelerator) -> Unit = {},
+        onUpscaled: (How) -> Unit = {},
+        quick: Boolean = false,
         open: () -> OutputStream,
     ): Result {
         if (!canUpscale(context)) return Result.Kept
@@ -199,7 +229,7 @@ object GarasuPageUpscaler {
                     waiting = false
                 }
                 try {
-                    upscaleLocked(context, bytes, yieldToReader, beforeBand, onUpscaled, open)
+                    upscaleLocked(context, bytes, yieldToReader, beforeBand, onUpscaled, quick, open)
                 } catch (e: OutOfMemoryError) {
                     logcat(LogPriority.WARN) { "Garasu: not enough memory to upscale a page" }
                     Result.Kept
@@ -216,17 +246,28 @@ object GarasuPageUpscaler {
         bytes: ByteArray,
         yieldToReader: () -> Boolean,
         beforeBand: suspend () -> Unit,
-        onUpscaled: (GarasuNpu.Accelerator) -> Unit,
+        onUpscaled: (How) -> Unit,
+        quick: Boolean,
         open: () -> OutputStream,
     ): Result {
-        var (model, accelerator) = engine(context) ?: return Result.Kept
+        val (model, usual) = engine(context) ?: return Result.Kept
+        // A page wanted at once: the quick engine, if it loads (otherwise the usual one)
+        val fast = if (quick) {
+            quickEngine(context)?.takeIf { (fastModel, on) -> GarasuNpu.prepare(context, fastModel, on) == null }
+        } else {
+            null
+        }
+        var accelerator = fast?.second ?: usual
+        var used = fast?.first ?: model
         // (the first time, the model is compiled for the accelerator: a few seconds)
-        var error = GarasuNpu.prepare(context, model, accelerator)
+        var error = if (fast != null) null else GarasuNpu.prepare(context, model, accelerator)
         if (error != null && accelerator == GarasuNpu.Accelerator.Npu && gpuFallback() && canUseGpu(context)) {
             logcat(LogPriority.ERROR) { "Garasu: the NPU can't upscale pages ($error); using the GPU" }
             prefs(context).edit().putBoolean(PREF_NPU_FAILED, true).apply()
             accelerator = GarasuNpu.Accelerator.Gpu
-            error = gpuModel(context)?.let { GarasuNpu.prepare(context, it, accelerator) }
+            val gpu = gpuModel(context)
+            error = gpu?.let { GarasuNpu.prepare(context, it, accelerator) }
+            if (gpu != null) used = gpu
         }
         if (error != null) {
             logcat(LogPriority.ERROR) { "Garasu: pages can't be upscaled here ($error); upscaling is off" }
@@ -237,6 +278,8 @@ object GarasuPageUpscaler {
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return Result.Kept
         try {
             val upscaled = GarasuNpu.upscale2x(page) {
+                // Work that was stopped (the reader wants another page at once) gives the NPU up between tiles
+                currentCoroutineContext().ensureActive()
                 beforeBand()
                 // Leave the device to the reader for a moment while it scrolls
                 if (yieldToReader() && GarasuChapterUpscaler.isScrolling()) delay(12)
@@ -251,7 +294,7 @@ object GarasuPageUpscaler {
                     }
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                if (written) onUpscaled(accelerator)
+                if (written) onUpscaled(How(accelerator, bitsOf(used)))
                 return if (written) Result.Upscaled else Result.Kept
             } finally {
                 upscaled.recycle()
@@ -282,8 +325,8 @@ object GarasuPageUpscaler {
             dir.findFile(tempName)?.delete()
             val temp = dir.createFile(tempName) ?: continue
             val bytes = file.openInputStream().use { it.readBytes() }
-            var on: GarasuNpu.Accelerator? = null
-            val result = upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { on = it }) {
+            var how: How? = null
+            val result = upscaleToJpeg(context, bytes, Priority.Download, onUpscaled = { how = it }) {
                 temp.openOutputStream()
             }
             if (result != Result.Upscaled) {
@@ -302,7 +345,8 @@ object GarasuPageUpscaler {
                 continue
             }
             dir.findFile(asideName)?.delete()
-            downloaded.getOrPut(chapterId) { ConcurrentHashMap() }[finalName] = on ?: GarasuNpu.Accelerator.Npu
+            downloaded.getOrPut(chapterId) { ConcurrentHashMap() }[finalName] =
+                how ?: How(GarasuNpu.Accelerator.Npu, 16)
         }
     }
 
@@ -320,7 +364,8 @@ object GarasuPageUpscaler {
         val upscaled = images.withIndex().filter { names.containsKey(it.value) }
         val marker = GarasuChapterUpscaler.markerText(
             upscaled.map { it.index },
-            upscaled.associate { it.index to names.getValue(it.value) },
+            upscaled.associate { it.index to names.getValue(it.value).on },
+            upscaled.associate { it.index to names.getValue(it.value).bits },
         )
         dir.findFile(GarasuChapterUpscaler.MARKER)?.delete()
         val file = dir.createFile(GarasuChapterUpscaler.MARKER) ?: return false

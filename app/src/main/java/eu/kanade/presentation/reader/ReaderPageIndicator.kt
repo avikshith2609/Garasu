@@ -43,6 +43,8 @@ fun ReaderPageIndicator(
     upscaleProgress: String? = null,
     /** Garasu: where an upscaled page was upscaled (the NPU or the GPU), if known. */
     upscaledOn: GarasuNpu.Accelerator? = null,
+    /** Garasu: with how many bits it was upscaled (8, 16, or 32 for full precision), if known. */
+    upscaledBits: Int? = null,
     // KMK <--
 ) {
     // KMK -->
@@ -97,6 +99,11 @@ fun ReaderPageIndicator(
                     modifier = Modifier.size(14.dp),
                 )
                 val label = when {
+                    // With how many bits too, where it's known (a quick 8-bit page, then its 16-bit replacement)
+                    upscaled && upscaledOn == GarasuNpu.Accelerator.Npu && upscaledBits != null ->
+                        stringResource(KMR.strings.garasu_upscale_badge_upscaled_npu_bits, upscaledBits)
+                    upscaled && upscaledOn == GarasuNpu.Accelerator.Gpu && upscaledBits != null ->
+                        stringResource(KMR.strings.garasu_upscale_badge_upscaled_gpu_bits, upscaledBits)
                     upscaled && upscaledOn == GarasuNpu.Accelerator.Npu ->
                         stringResource(KMR.strings.garasu_upscale_badge_upscaled_npu)
                     upscaled && upscaledOn == GarasuNpu.Accelerator.Gpu ->

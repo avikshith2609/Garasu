@@ -77,6 +77,9 @@ object GarasuNpu {
     @Volatile
     private var padding = 0
 
+    /** Model files whose SHA-256 was checked in this run of the app. */
+    private val verified = mutableSetOf<String>()
+
     /** An arm64 MediaTek device on Android 12+ (what LiteRT's MediaTek NPU runtime needs). */
     fun isSupportedDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
@@ -119,7 +122,8 @@ object GarasuNpu {
                     val directory = File(context.noBackupFilesDir, "npu/${model.key}/${info.sha256.take(16)}")
                     if (!directory.isDirectory && !directory.mkdirs()) error("Can't make the model folder")
                     val file = File(directory, "model.tflite")
-                    if (!file.isFile || sha256(file) != info.sha256) {
+                    // (checked once a run of the app: the 16-bit and 8-bit models take turns, often)
+                    if (file.path !in verified && (!file.isFile || sha256(file) != info.sha256)) {
                         val partial = File(directory, "model.tflite.partial")
                         context.assets.open("$ASSETS/${info.file}").use { input ->
                             partial.outputStream().use { input.copyTo(it) }
@@ -128,12 +132,17 @@ object GarasuNpu {
                         file.delete()
                         check(partial.renameTo(file)) { "Can't save the NPU model" }
                     }
+                    verified += file.path
                     // Models from older builds, and ones this build doesn't have
                     directory.parentFile?.listFiles()?.filter { it != directory }?.forEach { it.deleteRecursively() }
                     val known = Model.entries.map { it.key }.toSet()
                     File(context.noBackupFilesDir, "npu").listFiles()?.filter { it.name !in known }
                         ?.forEach { it.deleteRecursively() }
-                    val cache = File(directory, if (gpu) "compiled-gpu" else "compiled")
+                    // Two models stay loaded at once (see nativeLoad), in one LiteRT environment with one compiler
+                    // cache for all of them; each model's own cache folder (older builds) isn't used any more
+                    File(directory, "compiled").deleteRecursively()
+                    File(directory, "compiled-gpu").deleteRecursively()
+                    val cache = File(context.noBackupFilesDir, "npu-compiled")
                     cache.mkdirs()
                     padding = info.padding
                     GarasuUpscaler.noted(context, if (gpu) "setting up the GPU" else "setting up the NPU") {

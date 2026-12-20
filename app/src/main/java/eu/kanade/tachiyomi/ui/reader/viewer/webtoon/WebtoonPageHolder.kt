@@ -19,10 +19,13 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuLiveUpscaler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
@@ -142,6 +145,16 @@ class WebtoonPageHolder(
             launchIO {
                 loader.loadPage(page)
             }
+            // KMK -->
+            // Garasu: a page showing its quick 8-bit upscale takes the 16-bit one when it's ready, once the reader
+            // isn't scrolling (the long strip swaps the picture in one step, so there's no flash)
+            launch {
+                page.garasuUpgrade.drop(1).collectLatest {
+                    GarasuChapterUpscaler.scrollingState.first { scrolling -> !scrolling }
+                    if (page.status == Page.State.Ready) setImage()
+                }
+            }
+            // KMK <--
             page.statusFlow.collectLatest { state ->
                 when (state) {
                     Page.State.Queue -> setQueued()
