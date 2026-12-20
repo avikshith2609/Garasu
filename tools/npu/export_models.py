@@ -241,33 +241,41 @@ def parse_anime4k(text: str):
             if len(shader_pass["depth_to_space"]) != 3 or "MAIN_tex(MAIN_pos)" not in body.replace(" ", ""):
                 raise RuntimeError(f"Unexpected depth-to-space pass: {shader_pass['desc']}")
             continue
+        # Inputs: macros reading a texture at an offset (go_0(x_off, y_off)) or at this pixel (g_0), as it is or
+        # through max(x, 0) / max(-x, 0)
         inputs = {}
-        for go, expression in re.findall(r"#define\s+(go_\d+)\(x_off,\s*y_off\)\s*(.*)", body):
-            texture = re.search(r"(\w+)_texOff", expression)
+        for name, _, expression in re.findall(r"#define\s+(\w+)(\(x_off,\s*y_off\))?\s+(.*)", body):
+            texture = re.search(r"(\w+?)_tex(?:Off)?\(", expression)
             if texture is None:
-                raise RuntimeError(f"Unexpected input {expression}")
+                continue
             compact = expression.replace(" ", "")
             if compact.startswith("(max(-("):
                 transform = "negative"
             elif compact.startswith("(max(("):
                 transform = "positive"
-            elif compact.startswith("(" + texture.group(1) + "_texOff("):
+            elif compact.startswith("(" + texture.group(1) + "_tex"):
                 transform = "none"
             else:
                 raise RuntimeError(f"Unexpected input {expression}")
-            inputs[go] = (texture.group(1), transform)
+            inputs[name] = (texture.group(1), transform)
         terms = []
-        for matrix, go, dx, dy in re.findall(
-            r"mat4\(([^)]*)\)\s*\*\s*(go_\d+)\(\s*(" + NUMBER + r")\s*,\s*(" + NUMBER + r")\s*\)", body,
+        for matrix, name, dx, dy in re.findall(
+            r"mat4\(([^)]*)\)\s*\*\s*(\w+)(?:\(\s*(" + NUMBER + r")\s*,\s*(" + NUMBER + r")\s*\))?", body,
         ):
+            if name not in inputs:
+                raise RuntimeError(f"Pass {shader_pass['desc']}: unknown input {name}")
             values = [float(v) for v in matrix.split(",")]
             if len(values) != 16:
                 raise RuntimeError("A mat4 without 16 numbers")
             # GLSL matrices are column-major: column j is input channel j, row i output channel i
             weight = np.array(values, np.float32).reshape(4, 4).T
-            terms.append((go, int(round(float(dx))), int(round(float(dy))), weight))
-        if len(terms) != body.count("mat4("):
-            raise RuntimeError(f"Pass {shader_pass['desc']}: read {len(terms)} of {body.count('mat4(')} terms")
+            terms.append((name, int(round(float(dx or 0))), int(round(float(dy or 0))), weight))
+        if len(terms) != body.count("mat4(") or not terms:
+            sample = "\n".join(body.splitlines()[:14])
+            raise RuntimeError(
+                f"Pass {shader_pass['desc']}: read {len(terms)} of {body.count('mat4(')} terms. It starts:\n{sample}",
+            )
+        inputs = {name: value for name, value in inputs.items() if any(t[0] == name for t in terms)}
         biases = re.findall(r"result\s*\+=\s*vec4\(([^)]*)\)", body)
         if len(biases) != 1:
             raise RuntimeError(f"Pass {shader_pass['desc']}: {len(biases)} biases")
@@ -325,7 +333,7 @@ def anime4k_module(passes):
 
 def conv_weights(shader_pass):
     """The pass as one convolution: kernel [k, k, inputs, 4], bias [4], and the inputs (go names) in order."""
-    gos = sorted(shader_pass["inputs"], key=lambda g: int(g.split("_")[1]))
+    gos = sorted(shader_pass["inputs"], key=lambda g: (g.rstrip("0123456789"), int(re.sub(r"\D", "", g) or 0)))
     channels = {}
     start = 0
     for go in gos:
