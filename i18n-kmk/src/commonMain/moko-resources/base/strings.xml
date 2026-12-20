@@ -102,6 +102,8 @@
     <string name="garasu_upscale_test_retrying">That came out wrong. Trying %1$s…</string>
     <string name="garasu_upscale_test_wrong">%1$s draws this page wrong on this device</string>
     <string name="garasu_upscale_test_fell_back">%1$s drew this page wrong on this device, so this used %2$s</string>
+    <string name="garasu_upscale_badge_upscaled">Upscaled</string>
+    <string name="garasu_upscale_badge_original">Original</string>
     <string name="garasu_upscale_group">Upscaling</string>
     <string name="garasu_upscale_downloads">Upscale downloaded chapters</string>
     <string name="garasu_upscale_downloads_summary">Redraws every downloaded chapter at twice the resolution with an AI model, then replaces its pages. The chapter you\'re reading goes first, from where you are.</string>

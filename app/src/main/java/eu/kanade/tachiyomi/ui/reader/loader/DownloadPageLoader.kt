@@ -49,20 +49,42 @@ internal class DownloadPageLoader(
             getPagesFromDirectory()
         }
         // KMK -->
-        return pages.withUpscaledPages()
+        return pages.withUpscaledPages(chapterPath)
         // KMK <--
     }
 
     // KMK -->
     /**
      * Garasu: while the chapter is being upscaled, a page that's done is read from the upscaler's files instead.
-     * The choice is made when the page loads, so a page on screen never changes.
+     * The choice is made when the page loads, so a page on screen never changes. Each page says whether it's
+     * upscaled (for the reader's badge): an upscaled CBZ lists its upscaled pages in its marker.
      */
-    private fun List<ReaderPage>.withUpscaledPages(): List<ReaderPage> {
+    private fun List<ReaderPage>.withUpscaledPages(chapterPath: UniFile?): List<ReaderPage> {
+        val marker = if (chapterPath?.isFile == true) {
+            try {
+                chapterPath.archiveReader(context).use { reader ->
+                    reader.getInputStream(GarasuChapterUpscaler.MARKER)?.use { it.readBytes().decodeToString() }
+                }
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        if (marker != null) {
+            val upscaled = GarasuChapterUpscaler.upscaledPages(marker, size)
+            forEach { it.garasuUpscaled.value = it.index in upscaled }
+            return this
+        }
+
         val chapterId = chapter.chapter.id ?: return this
         forEach { page ->
             val original = page.stream ?: return@forEach
-            page.stream = { GarasuChapterUpscaler.readyPage(chapterId, page.index)?.inputStream() ?: original() }
+            page.stream = {
+                val ready = GarasuChapterUpscaler.readyPage(chapterId, page.index)
+                page.garasuUpscaled.value = if (GarasuChapterUpscaler.isEnabled()) ready != null else null
+                ready?.inputStream() ?: original()
+            }
         }
         return this
     }

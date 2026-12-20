@@ -84,8 +84,17 @@ object GarasuChapterUpscaler {
     /** A chapter's pages in reading order, as the reader numbers them. */
     private class ChapterPages(val names: List<String>, val open: (String) -> InputStream, val close: () -> Unit)
 
-    /** Entry written into every upscaled CBZ. */
+    /** Entry written into every upscaled CBZ; it lists the pages that were upscaled ([upscaledPages]). */
     const val MARKER = "garasu-upscaled.txt"
+
+    private const val UPSCALED_PAGES = "Upscaled pages: "
+
+    /** The pages (indices) an upscaled CBZ's [MARKER] says were upscaled; every page if it doesn't say. */
+    fun upscaledPages(marker: String, pageCount: Int): Set<Int> {
+        val line = marker.lineSequence().firstOrNull { it.startsWith(UPSCALED_PAGES) }
+            ?: return (0 until pageCount).toSet()
+        return line.removePrefix(UPSCALED_PAGES).split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+    }
 
     private const val WORK_DIR = "garasu_upscale"
     private const val TOTAL_FILE = "pages"
@@ -621,12 +630,14 @@ object GarasuChapterUpscaler {
             val temp = parent.createFile(tempName) ?: return null
             var complete = false
             try {
+                val upscaledPages = mutableListOf<Int>()
                 ZipWriter(context, temp).use { zip ->
                     for (name in everything) {
                         val index = pages.names.indexOf(name)
                         val upscaled = if (index >= 0) upscaledFile(dir, index) else null
                         if (index >= 0 && upscaled == null && !File(dir, "$index.orig").exists()) return null
                         if (upscaled != null) {
+                            upscaledPages += index
                             val newName = name.substringBeforeLast('.') + "." + upscaled.extension
                             val unique = newName == name || newName !in everything
                             zip.write(upscaled.readBytes(), if (unique) newName else name)
@@ -634,7 +645,9 @@ object GarasuChapterUpscaler {
                             zip.write(open(name).use { it.readBytes() }, name)
                         }
                     }
-                    zip.write("Upscaled 2x by Garasu (Real-ESRGAN animevideov3)\n".toByteArray(), MARKER)
+                    val marker = "Upscaled 2x by Garasu (Real-ESRGAN animevideov3)\n" +
+                        UPSCALED_PAGES + upscaledPages.sorted().joinToString(",") + "\n"
+                    zip.write(marker.toByteArray(), MARKER)
                 }
                 complete = true
                 return temp

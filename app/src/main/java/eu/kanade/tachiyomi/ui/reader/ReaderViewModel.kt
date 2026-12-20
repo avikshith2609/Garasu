@@ -60,6 +60,7 @@ import exh.util.defaultReaderType
 import exh.util.mangaType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -387,6 +388,10 @@ class ReaderViewModel @JvmOverloads constructor(
         // SY <--
     }
 
+    // KMK -->
+    private var garasuUpscaledJob: Job? = null
+    // KMK <--
+
     override fun onCleared() {
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
@@ -707,6 +712,14 @@ class ReaderViewModel @JvmOverloads constructor(
         }
 
         // KMK -->
+        // Garasu: the badge follows whether this page is upscaled (known once the page has loaded)
+        garasuUpscaledJob?.cancel()
+        garasuUpscaledJob = viewModelScope.launch {
+            page.garasuUpscaled.collect { upscaled ->
+                mutableState.update { it.copy(garasuPageUpscaled = upscaled) }
+            }
+        }
+
         // Garasu: a downloaded chapter being read is upscaled first, from this page on, then the next one
         if (selectedChapter.pageLoader is DownloadPageLoader) {
             val mangas = state.value.mergedManga ?: manga?.let { mapOf(it.id to it) }.orEmpty()
@@ -1533,6 +1546,10 @@ class ReaderViewModel @JvmOverloads constructor(
         val isAutoScrollEnabled: Boolean = false,
         val ehAutoscrollFreq: String = "",
         // SY <--
+        // KMK -->
+        /** Garasu: whether the page being read is upscaled (null: not a downloaded chapter, or not known yet). */
+        val garasuPageUpscaled: Boolean? = null,
+        // KMK <--
     ) {
         val currentChapter: ReaderChapter?
             get() = viewerChapters?.currChapter

@@ -340,15 +340,22 @@ class ReaderActivity : BaseActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (!state.menuVisible && showPageNumber) {
+                // KMK -->
+                // Garasu: the capsule also shows whether the page is upscaled, even with page numbers off
+                val showBadge = state.garasuPageUpscaled != null
+                // KMK <--
+                if (!state.menuVisible && (showPageNumber /* KMK --> */ || showBadge /* KMK <-- */)) {
                     ReaderPageIndicator(
                         // SY -->
-                        currentPage = state.currentPageText,
+                        currentPage = /* KMK --> */ if (!showPageNumber) "" else /* KMK <-- */ state.currentPageText,
                         // SY <--
                         totalPages = state.totalPages,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding(),
+                        // KMK -->
+                        upscaled = state.garasuPageUpscaled,
+                        // KMK <--
                     )
                 }
 

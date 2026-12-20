@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.model
 
 import eu.kanade.tachiyomi.source.model.Page
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.InputStream
 
 open class ReaderPage(
@@ -25,4 +26,9 @@ open class ReaderPage(
             field = value
             if (value) shiftedPage = false
         }
+
+    // KMK -->
+    /** Garasu: whether the page shown is upscaled (null: not a downloaded chapter, or not known yet). */
+    val garasuUpscaled = MutableStateFlow<Boolean?>(null)
+    // KMK <--
 }
