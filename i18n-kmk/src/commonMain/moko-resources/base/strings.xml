@@ -123,10 +123,13 @@
     <string name="garasu_upscale_paused_scrolling">Paused while you scroll</string>
     <string name="garasu_upscale_paused_battery">Paused: battery low or saver on (carries on when charging)</string>
     <string name="garasu_upscale_paused_heat">Paused while the device cools down</string>
-    <string name="garasu_upscale_engine_anime4k">Anime4K</string>
-    <string name="garasu_upscale_engine_anime4k_denoise">Anime4K + clean-up</string>
-    <string name="garasu_upscale_engine_esrgan">Real-ESRGAN</string>
-    <string name="garasu_upscale_engine_on_gpu">%1$s on the GPU</string>
+    <string name="garasu_upscale_engine_anime4k_gpu">Anime4K · GPU</string>
+    <string name="garasu_upscale_engine_anime4k_npu">Anime4K · NPU</string>
+    <string name="garasu_upscale_engine_esrgan_npu">Real-ESRGAN · NPU</string>
+    <string name="garasu_upscale_engine_esrgan_gpu">Real-ESRGAN · GPU</string>
+    <string name="garasu_upscale_test_npu_preparing">Getting the NPU ready (the first time it compiles the model, which can take a while)…</string>
+    <string name="garasu_upscale_test_npu_error">The NPU couldn\'t run this: %1$s</string>
+    <string name="garasu_upscale_test_npu_matches">Differs from Anime4K on the GPU by %1$s on average (they should match)</string>
     <string name="garasu_upscale_mode_gpu">Fast GPU</string>
     <string name="garasu_upscale_mode_gpu_full">Full-precision GPU</string>
     <string name="garasu_upscale_mode_cpu">CPU</string>

@@ -1,5 +1,10 @@
 ### What's new
 
+- **NPU test (MediaTek):** the Upscale test can now run on the NPU as well as the GPU: **Anime4K · GPU** (what
+  the app uses now), **Anime4K · NPU**, **Real-ESRGAN · NPU** and **Real-ESRGAN · GPU**. The NPU runs only on the
+  NPU (no fallback); if it can't run a model, the test says why. The first NPU run compiles the model for this
+  chip, which can take a while. For Anime4K on the NPU it also shows how far the result is from the GPU's (the same
+  network, so they should match). Reading and downloads still use Anime4K on the GPU until the NPU proves itself.
 - **Upscaling that keeps up:** pages are now upscaled with Anime4K (a small network made for real-time video)
   instead of Real-ESRGAN: a fraction of a second per page on the GPU instead of about 16 seconds, with far less
   power and memory.

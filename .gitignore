@@ -26,3 +26,5 @@ app/standard/preview/*
 /third_party/ncnn-*/
 /app/src/main/assets/realesrgan/
 /app/src/main/assets/anime4k/
+/app/src/main/assets/npu/
+/build-npu/

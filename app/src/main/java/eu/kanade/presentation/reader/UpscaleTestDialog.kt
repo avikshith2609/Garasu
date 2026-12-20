@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
+import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
 import tachiyomi.core.common.util.lang.withIOContext
@@ -116,6 +117,8 @@ fun UpscaleTestDialog(
                 )
                 current == UpscaleTestState.LoadingModel ->
                     Progress(stringResource(KMR.strings.garasu_upscale_test_loading))
+                current == UpscaleTestState.Preparing ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_npu_preparing))
                 current is UpscaleTestState.Upscaling -> Progress(
                     if (current.retrying) {
                         stringResource(KMR.strings.garasu_upscale_test_retrying, modeName(current.mode))
@@ -127,6 +130,26 @@ fun UpscaleTestDialog(
                     Message(stringResource(KMR.strings.garasu_upscale_test_unavailable))
                 current == UpscaleTestState.Failed ->
                     Message(stringResource(KMR.strings.garasu_upscale_test_failed))
+                current is UpscaleTestState.Error -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_npu_error, current.message),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    EngineSwitcher(
+                        mode = current.mode,
+                        onMode = { request = it },
+                        modifier = Modifier.widthIn(max = 640.dp),
+                    )
+                }
                 current is UpscaleTestState.Done -> Comparison(
                     result = current,
                     chapterPages = page.chapter.pages?.size ?: 0,
@@ -159,22 +182,29 @@ fun UpscaleTestDialog(
 }
 
 /**
- * Run in [mode]: [ENGINE_ANIME4K] or [ENGINE_ANIME4K_DENOISE], or Real-ESRGAN in GarasuUpscaler.MODE_*; with
- * [fallback], Real-ESRGAN moves to safer set-ups while the result comes out wrong.
+ * Run in [mode]: [ENGINE_ANIME4K] (GPU), [ENGINE_NPU_ANIME4K], [ENGINE_NPU_ESRGAN], or Real-ESRGAN on the GPU in
+ * GarasuUpscaler.MODE_*; with [fallback], Real-ESRGAN on the GPU moves to safer set-ups while the result comes out
+ * wrong. Anime4K uses the shader the app uses (with or without Clean up compression).
  */
 private data class TestRequest(val mode: Int, val fallback: Boolean)
 
 private const val ENGINE_ANIME4K = 10
-private const val ENGINE_ANIME4K_DENOISE = 11
+private const val ENGINE_NPU_ANIME4K = 20
+private const val ENGINE_NPU_ESRGAN = 21
 
-private fun defaultEngine(): Int =
-    if (GarasuPageUpscaler.variant() == GarasuAnime4K.Variant.Denoise) ENGINE_ANIME4K_DENOISE else ENGINE_ANIME4K
+private fun defaultEngine(): Int = ENGINE_ANIME4K
 
 private sealed interface UpscaleTestState {
     data object LoadingModel : UpscaleTestState
+
+    /** Getting the NPU ready (compiling the model the first time). */
+    data object Preparing : UpscaleTestState
     data class Upscaling(val mode: Int, val retrying: Boolean) : UpscaleTestState
     data object Unavailable : UpscaleTestState
     data object Failed : UpscaleTestState
+
+    /** The NPU couldn't run it, and why. */
+    data class Error(val mode: Int, val message: String) : UpscaleTestState
     data class Done(
         val original: ImageBitmap,
         val upscaled: ImageBitmap,
@@ -186,6 +216,8 @@ private sealed interface UpscaleTestState {
         val broken: Boolean,
         /** The first set-up tried, when it came out wrong and a safer one was used. */
         val fellBackFrom: Int?,
+        /** Anything else worth saying (how close the NPU's Anime4K is to the GPU's). */
+        val note: String? = null,
     ) : UpscaleTestState
 }
 
@@ -195,8 +227,13 @@ private suspend fun runUpscaleTest(
     request: TestRequest,
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
-    val anime4k = request.mode >= ENGINE_ANIME4K
-    val available = if (anime4k) GarasuAnime4K.isAvailable(context) else GarasuUpscaler.isAvailable(context)
+    val npu = request.mode >= ENGINE_NPU_ANIME4K
+    val anime4k = request.mode == ENGINE_ANIME4K
+    val available = when {
+        npu -> GarasuUpscaler.hasLibrary(context)
+        anime4k -> GarasuAnime4K.isAvailable(context)
+        else -> GarasuUpscaler.isAvailable(context)
+    }
     if (!available) return UpscaleTestState.Unavailable
     val open = page.stream ?: return UpscaleTestState.Failed
     return try {
@@ -212,6 +249,7 @@ private suspend fun runUpscaleTest(
             decodeRegion(bytes, Rect(0, top, bounds.outWidth, top + bandHeight))?.let { it to bounds.outHeight }
         } ?: return UpscaleTestState.Failed
 
+        if (npu) return runNpu(context, request.mode, band, height, onProgress)
         if (anime4k) return runAnime4K(context, request.mode, band, height, onProgress)
 
         var mode = request.mode
@@ -264,7 +302,7 @@ private suspend fun runAnime4K(
     height: Int,
     onProgress: suspend (UpscaleTestState) -> Unit,
 ): UpscaleTestState {
-    val variant = if (engine == ENGINE_ANIME4K_DENOISE) GarasuAnime4K.Variant.Denoise else GarasuAnime4K.Variant.Upscale
+    val variant = GarasuPageUpscaler.variant()
     onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
     // Not while a page is being upscaled for the reader or a download
     return GarasuPageUpscaler.exclusive {
@@ -290,11 +328,87 @@ private suspend fun runAnime4K(
     }
 }
 
+/**
+ * [engine] on the NPU with [band] (of a page [height] tall). For Anime4K, also says how far it is from the GPU's
+ * Anime4K on the same band (they should match: it's the same network).
+ */
+private suspend fun runNpu(
+    context: Context,
+    engine: Int,
+    band: Bitmap,
+    height: Int,
+    onProgress: suspend (UpscaleTestState) -> Unit,
+): UpscaleTestState {
+    val denoise = GarasuPageUpscaler.variant() == GarasuAnime4K.Variant.Denoise
+    val model = when {
+        engine == ENGINE_NPU_ESRGAN -> GarasuNpu.Model.RealEsrgan
+        denoise -> GarasuNpu.Model.Anime4KDenoise
+        else -> GarasuNpu.Model.Anime4K
+    }
+    onProgress(UpscaleTestState.Preparing)
+    return GarasuPageUpscaler.exclusive {
+        GarasuNpu.prepare(context, model)?.let { return@exclusive UpscaleTestState.Error(engine, it) }
+        onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
+        // The first run sets the NPU up; a small one first, so the time below is the upscaling alone
+        Bitmap.createBitmap(band, 0, 0, min(64, band.width), min(64, band.height)).let { warmUp ->
+            GarasuNpu.upscale2x(warmUp)?.recycle()
+            if (warmUp !== band) warmUp.recycle()
+        }
+        val start = SystemClock.elapsedRealtime()
+        val upscaled = GarasuNpu.upscale2x(band)
+            ?: return@exclusive UpscaleTestState.Error(engine, GarasuNpu.lastError ?: "it stopped part way")
+        val millis = SystemClock.elapsedRealtime() - start
+
+        val anime4k = model != GarasuNpu.Model.RealEsrgan
+        val note = if (anime4k && GarasuAnime4K.prepare(context, GarasuPageUpscaler.variant())) {
+            GarasuAnime4K.upscale2x(band)?.let { gpu ->
+                val difference = meanDifference(upscaled, gpu)
+                gpu.recycle()
+                "%.1f%%".format(difference * 100)
+            }
+        } else {
+            null
+        }
+        UpscaleTestState.Done(
+            original = band.asImageBitmap(),
+            upscaled = upscaled.asImageBitmap(),
+            millis = millis,
+            pageMillis = millis * height / band.height,
+            device = "",
+            mode = engine,
+            broken = GarasuUpscaler.looksBroken(band, upscaled),
+            fellBackFrom = null,
+            note = note,
+        )
+    }
+}
+
+/** The mean difference between two images of the same size, from 0 to 1 (every 4th pixel of every 4th row). */
+private fun meanDifference(a: Bitmap, b: Bitmap): Double {
+    if (a.width != b.width || a.height != b.height) return 1.0
+    val rowA = IntArray(a.width)
+    val rowB = IntArray(b.width)
+    var total = 0L
+    var count = 0L
+    for (y in 0 until a.height step 4) {
+        a.getPixels(rowA, 0, a.width, 0, y, a.width, 1)
+        b.getPixels(rowB, 0, b.width, 0, y, b.width, 1)
+        for (x in 0 until a.width step 4) {
+            for (shift in intArrayOf(16, 8, 0)) {
+                total += kotlin.math.abs((rowA[x] shr shift and 0xFF) - (rowB[x] shr shift and 0xFF))
+            }
+            count += 3
+        }
+    }
+    return if (count == 0L) 1.0 else total.toDouble() / count / 255.0
+}
+
 @Composable
 private fun modeName(mode: Int): String = stringResource(
     when (mode) {
-        ENGINE_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k
-        ENGINE_ANIME4K_DENOISE -> KMR.strings.garasu_upscale_engine_anime4k_denoise
+        ENGINE_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k_gpu
+        ENGINE_NPU_ANIME4K -> KMR.strings.garasu_upscale_engine_anime4k_npu
+        ENGINE_NPU_ESRGAN -> KMR.strings.garasu_upscale_engine_esrgan_npu
         GarasuUpscaler.MODE_GPU -> KMR.strings.garasu_upscale_mode_gpu
         GarasuUpscaler.MODE_GPU_FULL -> KMR.strings.garasu_upscale_mode_gpu_full
         else -> KMR.strings.garasu_upscale_mode_cpu
@@ -314,6 +428,40 @@ private fun decodeRegion(bytes: ByteArray, rect: Rect): Bitmap? {
     } finally {
         decoder.recycle()
     }
+}
+
+/** Anime4K on the GPU (what the app uses now) or the NPU, and Real-ESRGAN on the NPU or the GPU. */
+@Composable
+private fun EngineSwitcher(mode: Int, onMode: (TestRequest) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val selected = when (mode) {
+        ENGINE_ANIME4K -> 0
+        ENGINE_NPU_ANIME4K -> 1
+        ENGINE_NPU_ESRGAN -> 2
+        else -> 3
+    }
+    GlassSegmentedControl(
+        options = listOf(
+            modeName(ENGINE_ANIME4K),
+            modeName(ENGINE_NPU_ANIME4K),
+            modeName(ENGINE_NPU_ESRGAN),
+            stringResource(KMR.strings.garasu_upscale_engine_esrgan_gpu),
+        ),
+        selectedIndex = selected,
+        onSelect = {
+            if (it != selected) {
+                onMode(
+                    when (it) {
+                        0 -> TestRequest(ENGINE_ANIME4K, false)
+                        1 -> TestRequest(ENGINE_NPU_ANIME4K, false)
+                        2 -> TestRequest(ENGINE_NPU_ESRGAN, false)
+                        else -> TestRequest(GarasuUpscaler.savedMode(context), true)
+                    },
+                )
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 /** The app closed during [step] last time: try the same way again, or on the CPU. */
@@ -451,32 +599,7 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                     )
                 }
                 Slider(value = split, onValueChange = { split = it })
-                // Anime4K (what the app uses), with clean-up, or Real-ESRGAN (the heavy model, to compare)
-                val selected = when (result.mode) {
-                    ENGINE_ANIME4K -> 0
-                    ENGINE_ANIME4K_DENOISE -> 1
-                    else -> 2
-                }
-                GlassSegmentedControl(
-                    options = listOf(
-                        modeName(ENGINE_ANIME4K),
-                        modeName(ENGINE_ANIME4K_DENOISE),
-                        stringResource(KMR.strings.garasu_upscale_engine_esrgan),
-                    ),
-                    selectedIndex = selected,
-                    onSelect = {
-                        if (it != selected) {
-                            onMode(
-                                when (it) {
-                                    0 -> TestRequest(ENGINE_ANIME4K, false)
-                                    1 -> TestRequest(ENGINE_ANIME4K_DENOISE, false)
-                                    else -> TestRequest(GarasuUpscaler.savedMode(context), true)
-                                },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                EngineSwitcher(mode = result.mode, onMode = onMode, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(8.dp))
                 if (result.broken) {
                     Text(
@@ -495,8 +618,15 @@ private fun Comparison(result: UpscaleTestState.Done, chapterPages: Int, onMode:
                         color = Color.White,
                     )
                 }
+                if (result.note != null) {
+                    Text(
+                        text = stringResource(KMR.strings.garasu_upscale_test_npu_matches, result.note),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                    )
+                }
                 val where = if (result.mode >= ENGINE_ANIME4K) {
-                    stringResource(KMR.strings.garasu_upscale_engine_on_gpu, modeName(result.mode))
+                    modeName(result.mode)
                 } else if (result.mode == GarasuUpscaler.MODE_CPU) {
                     result.device
                 } else {

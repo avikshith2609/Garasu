@@ -92,6 +92,44 @@ jobs:
           head -c 400 app/src/main/assets/realesrgan/realesr-animevideov3-x2.param; echo
           tail -c 300 app/src/main/assets/realesrgan/realesr-animevideov3-x2.param; echo
 
+      # The NPU upscaler's LiteRT models (Real-ESRGAN and Anime4K), made by tools/npu from the files above and
+      # checked on the CPU. Kept between builds, made again only when those files change.
+      - name: Restore NPU models
+        id: npu-models
+        uses: actions/cache@v4
+        with:
+          path: build-npu
+          key: garasu-npu-v1-${{ hashFiles('tools/npu/**', 'app/src/main/assets/realesrgan/*', 'app/src/main/assets/anime4k/*_UL.glsl') }}
+
+      - name: Set up Python
+        if: steps.npu-models.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Make NPU models
+        if: steps.npu-models.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -e
+          python -m venv "$RUNNER_TEMP/npu-venv"
+          "$RUNNER_TEMP/npu-venv/bin/pip" install -q -r tools/npu/requirements.txt
+          "$RUNNER_TEMP/npu-venv/bin/python" tools/npu/export_models.py \
+            --ncnn-model app/src/main/assets/realesrgan/realesr-animevideov3-x2 \
+            --anime4k app/src/main/assets/anime4k \
+            --output "$RUNNER_TEMP/npu-out"
+          mv "$RUNNER_TEMP/npu-out" build-npu
+
+      - name: Add NPU models
+        run: |
+          if [ -f build-npu/manifest.json ]; then
+            mkdir -p app/src/main/assets/npu
+            cp build-npu/*.tflite build-npu/manifest.json app/src/main/assets/npu/
+            ls -la app/src/main/assets/npu
+          else
+            echo "::warning::No NPU models: the NPU options will say this build doesn't include them"
+          fi
+
       - name: Format code
         run: ./gradlew spotlessApply
         continue-on-error: true

@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Build Garasu's NPU upscaling models (LiteRT, for MediaTek's NPU through LiteRT and NeuroPilot).
+
+Each model takes a 256x256 tile, FP32 NHWC RGB from 0 to 1, and returns it at twice the size, 512x512.
+
+- realesrgan-x2: Real-ESRGAN's anime video model, from the same ncnn files the app's GPU path runs
+  (realesr-animevideov3-x2: 18 convolutions with PReLU, pixel shuffle x4 plus the input upscaled x4 by
+  nearest neighbour, then a bicubic halving). Checked on the CPU against ncnn running those files.
+- anime4k-<kind>-ul: Anime4K's Upscale (and Upscale+Denoise) CNN x2 UL shader, with its weights read out of
+  the GLSL (every pass is a 3x3 or 1x1 convolution of earlier passes, through max(x, 0) or max(-x, 0), then a
+  depth-to-space and the input upscaled by bilinear filtering). Checked on the CPU against a NumPy reading of
+  the same passes with the shader's own sampling (clamped edges).
+
+Ops are kept to what NPUs take: CONV_2D, DEPTHWISE_CONV_2D, DEPTH_TO_SPACE, CONCATENATION, RELU, PRELU, ADD.
+Upscaling by nearest neighbour or bilinear filtering and the bicubic halving are fixed-weight convolutions.
+
+Weights are stored as FP16. A manifest (file, SHA-256, tile, scale, padding) is written for the app.
+
+Usage: export_models.py --ncnn-model <dir>/realesr-animevideov3-x2 --anime4k <dir> --output <dir>
+"""
+import argparse
+import hashlib
+import json
+import re
+import struct
+from pathlib import Path
+
+import numpy as np
+
+TILE = 256
+SCALE = 2
+
+
+# ------------------------------------------------------------------------------------------- Real-ESRGAN
+
+def read_ncnn(param_path: Path, bin_path: Path):
+    """The ncnn model's layers in order: ("conv", weight [out, in, k, k], bias) and ("prelu", slopes)."""
+    lines = param_path.read_text().splitlines()
+    if lines[0].strip() != "7767517":
+        raise RuntimeError("Not an ncnn param file")
+    data = bin_path.read_bytes()
+    offset = 0
+
+    def weights(count):
+        nonlocal offset
+        tag = struct.unpack_from("<I", data, offset)[0]
+        offset += 4
+        if tag == 0x01306B47:
+            values = np.frombuffer(data, "<f2", count, offset).astype(np.float32)
+            offset += (count * 2 + 3) & ~3
+        elif tag == 0:
+            values = np.frombuffer(data, "<f4", count, offset).copy()
+            offset += count * 4
+        else:
+            raise RuntimeError(f"Unknown ncnn weight tag {tag:#x}")
+        return values
+
+    def floats(count):
+        nonlocal offset
+        values = np.frombuffer(data, "<f4", count, offset).copy()
+        offset += count * 4
+        return values
+
+    layers = []
+    kinds = []
+    for line in lines[2:]:
+        fields = line.split()
+        if not fields:
+            continue
+        kind, inputs, outputs = fields[0], int(fields[2]), int(fields[3])
+        params = {}
+        for field in fields[4 + inputs + outputs:]:
+            key, _, value = field.partition("=")
+            params[int(key)] = value
+        kinds.append((kind, params))
+        if kind == "Convolution":
+            out_channels, kernel = int(params[0]), int(params.get(1, 1))
+            count = int(params[6])
+            in_channels = count // (out_channels * kernel * kernel)
+            if int(params.get(4, 0)) != kernel // 2 or int(params.get(3, 1)) != 1:
+                raise RuntimeError("Expected stride 1, same padding")
+            weight = weights(count).reshape(out_channels, in_channels, kernel, kernel)
+            bias = floats(out_channels) if int(params.get(5, 0)) else np.zeros(out_channels, np.float32)
+            layers.append(("conv", weight, bias))
+        elif kind == "PReLU":
+            layers.append(("prelu", floats(int(params[0]))))
+        elif kind == "PixelShuffle":
+            if int(params[0]) != 4:
+                raise RuntimeError("Expected a pixel shuffle by 4")
+        elif kind == "Interp":
+            pass
+        elif kind not in ("Input", "Split", "BinaryOp"):
+            raise RuntimeError(f"Unexpected ncnn layer {kind}")
+    if offset != len(data):
+        raise RuntimeError(f"Read {offset} of {len(data)} weight bytes")
+    interps = [p for k, p in kinds if k == "Interp"]
+    if [int(p[0]) for p in interps] != [1, 3]:
+        raise RuntimeError("Expected a nearest x4 upscale of the input and a bicubic halving")
+    return layers
+
+
+def esrgan_module(layers):
+    import tensorflow as tf
+
+    def const(value):
+        return tf.constant(value.astype(np.float32))
+
+    # The last convolution's channels in PyTorch's pixel shuffle order (c, i, j) -> TensorFlow's (i, j, c)
+    last = max(i for i, layer in enumerate(layers) if layer[0] == "conv")
+    weight, bias = layers[last][1], layers[last][2]
+    order = [c * 16 + i * 4 + j for i in range(4) for j in range(4) for c in range(3)]
+    layers = list(layers)
+    layers[last] = ("conv", weight[order], bias[order])
+
+    # Nearest x4 of the input: each channel copied to its 16 places, then depth-to-space
+    nearest = np.zeros((1, 1, 3, 48), np.float32)
+    for i in range(4):
+        for j in range(4):
+            for c in range(3):
+                nearest[0, 0, c, (i * 4 + j) * 3 + c] = 1.0
+    # ncnn's bicubic (A = -0.75) at a scale of 0.5 reads 4 pixels at distances 1.5, 0.5, 0.5, 1.5
+    taps = np.array([-0.09375, 0.59375, 0.59375, -0.09375], np.float32)
+    halve = np.zeros((4, 4, 3, 1), np.float32)
+    for c in range(3):
+        halve[:, :, c, 0] = np.outer(taps, taps)
+
+    class Module(tf.Module):
+        @tf.function(input_signature=[tf.TensorSpec([1, TILE, TILE, 3], tf.float32)])
+        def upscale(self, image):
+            x = image
+            for layer in layers:
+                if layer[0] == "conv":
+                    w = const(layer[1].transpose(2, 3, 1, 0))
+                    x = tf.nn.bias_add(tf.nn.conv2d(x, w, 1, "SAME"), const(layer[2]))
+                else:
+                    x = tf.nn.relu(x) - const(layer[1]) * tf.nn.relu(-x)
+            x = tf.nn.depth_to_space(x, 4)
+            base = tf.nn.depth_to_space(tf.nn.conv2d(image, const(nearest), 1, "VALID"), 4)
+            x = x + base
+            x = tf.pad(x, [[0, 0], [1, 1], [1, 1], [0, 0]], mode="SYMMETRIC")
+            x = tf.nn.depthwise_conv2d(x, const(halve), [1, 2, 2, 1], "VALID")
+            return {"output": x}
+
+    return Module()
+
+
+def esrgan_reference(param_path: Path, bin_path: Path, image: np.ndarray) -> np.ndarray:
+    import ncnn
+
+    net = ncnn.Net()
+    net.opt.use_vulkan_compute = False
+    net.opt.use_fp16_storage = False
+    net.opt.use_fp16_arithmetic = False
+    net.opt.use_fp16_packed = False
+    if net.load_param(str(param_path)) != 0 or net.load_model(str(bin_path)) != 0:
+        raise RuntimeError("ncnn couldn't load the model")
+    extractor = net.create_extractor()
+    extractor.input("data", ncnn.Mat(np.ascontiguousarray(image.transpose(2, 0, 1))))
+    result, output = extractor.extract("output")
+    if result != 0:
+        raise RuntimeError("ncnn failed")
+    return np.array(output).transpose(1, 2, 0)
+
+
+# ------------------------------------------------------------------------------------------------ Anime4K
+
+NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+
+
+def parse_anime4k(text: str):
+    """The shader's passes: {desc, binds, save, inputs: {go: (texture, transform)}, terms, bias, outputs}."""
+    passes = []
+    current = None
+    in_header = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("//!"):
+            if not in_header:
+                current = {"desc": "", "binds": [], "save": "MAIN", "body": []}
+                passes.append(current)
+                in_header = True
+            key, _, value = stripped[3:].partition(" ")
+            value = value.strip()
+            if key == "DESC":
+                current["desc"] = value
+            elif key == "BIND":
+                current["binds"].append(value)
+            elif key == "SAVE":
+                current["save"] = value
+            continue
+        in_header = False
+        if current is not None:
+            current["body"].append(line)
+
+    for shader_pass in passes:
+        body = "\n".join(shader_pass.pop("body"))
+        if "Depth-to-Space" in shader_pass["desc"]:
+            channels = re.findall(r"float\s+c(\d)\s*=\s*(\w+)_tex\(", body)
+            shader_pass["depth_to_space"] = [name for _, name in sorted(channels)]
+            if len(shader_pass["depth_to_space"]) != 3 or "MAIN_tex(MAIN_pos)" not in body.replace(" ", ""):
+                raise RuntimeError(f"Unexpected depth-to-space pass: {shader_pass['desc']}")
+            continue
+        inputs = {}
+        for go, expression in re.findall(r"#define\s+(go_\d+)\(x_off,\s*y_off\)\s*(.*)", body):
+            texture = re.search(r"(\w+)_texOff", expression)
+            if texture is None:
+                raise RuntimeError(f"Unexpected input {expression}")
+            compact = expression.replace(" ", "")
+            if compact.startswith("(max(-("):
+                transform = "negative"
+            elif compact.startswith("(max(("):
+                transform = "positive"
+            elif compact.startswith("(" + texture.group(1) + "_texOff("):
+                transform = "none"
+            else:
+                raise RuntimeError(f"Unexpected input {expression}")
+            inputs[go] = (texture.group(1), transform)
+        terms = []
+        for matrix, go, dx, dy in re.findall(
+            r"mat4\(([^)]*)\)\s*\*\s*(go_\d+)\(\s*(" + NUMBER + r")\s*,\s*(" + NUMBER + r")\s*\)", body,
+        ):
+            values = [float(v) for v in matrix.split(",")]
+            if len(values) != 16:
+                raise RuntimeError("A mat4 without 16 numbers")
+            # GLSL matrices are column-major: column j is input channel j, row i output channel i
+            weight = np.array(values, np.float32).reshape(4, 4).T
+            terms.append((go, int(round(float(dx))), int(round(float(dy))), weight))
+        if len(terms) != body.count("mat4("):
+            raise RuntimeError(f"Pass {shader_pass['desc']}: read {len(terms)} of {body.count('mat4(')} terms")
+        biases = re.findall(r"result\s*\+=\s*vec4\(([^)]*)\)", body)
+        if len(biases) != 1:
+            raise RuntimeError(f"Pass {shader_pass['desc']}: {len(biases)} biases")
+        shader_pass["inputs"] = inputs
+        shader_pass["terms"] = terms
+        shader_pass["bias"] = np.array([float(v) for v in biases[0].split(",")], np.float32)
+    if "depth_to_space" not in passes[-1]:
+        raise RuntimeError("The last pass isn't the depth-to-space")
+    return passes
+
+
+def bilinear_up2_kernel():
+    """A 3x3 convolution giving the 4 phases of a 2x bilinear upscale (pixel centres), for depth-to-space."""
+    phase = {0: np.array([0.25, 0.75, 0.0], np.float32), 1: np.array([0.0, 0.75, 0.25], np.float32)}
+    kernel = np.zeros((3, 3, 3, 12), np.float32)
+    for i in range(2):
+        for j in range(2):
+            for c in range(3):
+                kernel[:, :, c, (i * 2 + j) * 3 + c] = np.outer(phase[i], phase[j])
+    return kernel
+
+
+def anime4k_module(passes):
+    import tensorflow as tf
+
+    def const(value):
+        return tf.constant(np.asarray(value, np.float32))
+
+    class Module(tf.Module):
+        @tf.function(input_signature=[tf.TensorSpec([1, TILE, TILE, 3], tf.float32)])
+        def upscale(self, image):
+            textures = {"MAIN": image}
+            for shader_pass in passes:
+                if "depth_to_space" in shader_pass:
+                    colours = [tf.nn.depth_to_space(textures[name], 2) for name in shader_pass["depth_to_space"]]
+                    detail = tf.concat(colours, axis=3)
+                    base = tf.nn.depth_to_space(tf.nn.conv2d(image, const(bilinear_up2_kernel()), 1, "SAME"), 2)
+                    return {"output": detail + base}
+                kernel, bias, gos = conv_weights(shader_pass)
+                features = []
+                for go in gos:
+                    texture, transform = shader_pass["inputs"][go]
+                    t = textures[texture]
+                    if transform == "positive":
+                        t = tf.nn.relu(t)
+                    elif transform == "negative":
+                        t = tf.nn.relu(-t)
+                    features.append(t)
+                x = features[0] if len(features) == 1 else tf.concat(features, axis=3)
+                textures[shader_pass["save"]] = tf.nn.bias_add(tf.nn.conv2d(x, const(kernel), 1, "SAME"), const(bias))
+            raise RuntimeError("No depth-to-space pass")
+
+    return Module()
+
+
+def conv_weights(shader_pass):
+    """The pass as one convolution: kernel [k, k, inputs, 4], bias [4], and the inputs (go names) in order."""
+    gos = sorted(shader_pass["inputs"], key=lambda g: int(g.split("_")[1]))
+    channels = {}
+    start = 0
+    for go in gos:
+        texture, _ = shader_pass["inputs"][go]
+        # The input image has no alpha channel here; it's always 1, so its weights go into the bias
+        size = 3 if texture == "MAIN" else 4
+        channels[go] = (start, size)
+        start += size
+    radius = max(max(abs(dx), abs(dy)) for _, dx, dy, _ in shader_pass["terms"])
+    k = 2 * radius + 1
+    kernel = np.zeros((k, k, start, 4), np.float32)
+    bias = shader_pass["bias"].copy()
+    for go, dx, dy, weight in shader_pass["terms"]:
+        first, size = channels[go]
+        # Offsets: +x is the next column, +y the next row (rows run down the image, as the app uploads them)
+        kernel[dy + radius, dx + radius, first:first + size, :] += weight[:, :size].T
+        if size == 3:
+            bias += weight[:, 3]
+    return kernel, bias, gos
+
+
+def anime4k_reference(passes, image: np.ndarray) -> np.ndarray:
+    """The shader's passes in NumPy, sampling as the GPU does (edges clamped), on an H x W x 3 image."""
+    height, width, _ = image.shape
+    textures = {"MAIN": np.concatenate([image, np.ones((height, width, 1), np.float32)], axis=2)}
+
+    def shifted(t, dx, dy):
+        rows = np.clip(np.arange(height) + dy, 0, height - 1)
+        cols = np.clip(np.arange(width) + dx, 0, width - 1)
+        return t[rows][:, cols]
+
+    for shader_pass in passes:
+        if "depth_to_space" in shader_pass:
+            out = np.zeros((height * 2, width * 2, 3), np.float32)
+            for c, name in enumerate(shader_pass["depth_to_space"]):
+                t = textures[name]
+                for i in range(2):
+                    for j in range(2):
+                        out[i::2, j::2, c] = t[:, :, i * 2 + j]
+            # Bilinear 2x with clamped edges
+            ys = (np.arange(height * 2) + 0.5) / 2 - 0.5
+            xs = (np.arange(width * 2) + 0.5) / 2 - 0.5
+            y0 = np.floor(ys).astype(int)
+            x0 = np.floor(xs).astype(int)
+            fy = (ys - y0)[:, None, None]
+            fx = (xs - x0)[None, :, None]
+            yc0, yc1 = np.clip(y0, 0, height - 1), np.clip(y0 + 1, 0, height - 1)
+            xc0, xc1 = np.clip(x0, 0, width - 1), np.clip(x0 + 1, 0, width - 1)
+            top = image[yc0][:, xc0] * (1 - fx) + image[yc0][:, xc1] * fx
+            bottom = image[yc1][:, xc0] * (1 - fx) + image[yc1][:, xc1] * fx
+            return out + top * (1 - fy) + bottom * fy
+        result = np.zeros((height, width, 4), np.float32) + shader_pass["bias"]
+        for go, dx, dy, weight in shader_pass["terms"]:
+            texture, transform = shader_pass["inputs"][go]
+            t = shifted(textures[texture], dx, dy)
+            if transform == "positive":
+                t = np.maximum(t, 0)
+            elif transform == "negative":
+                t = np.maximum(-t, 0)
+            result += t @ weight.T
+        textures[shader_pass["save"]] = result
+    raise RuntimeError("No depth-to-space pass")
+
+
+# ------------------------------------------------------------------------------------------------ Common
+
+def convert(module, target: Path) -> None:
+    import tensorflow as tf
+
+    converter = tf.lite.TFLiteConverter.from_concrete_functions(
+        [module.upscale.get_concrete_function()], module,
+    )
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    converter.target_spec.supported_types = [tf.float16]
+    target.write_bytes(converter.convert())
+
+
+def run_tflite(path: Path, image: np.ndarray) -> np.ndarray:
+    import tensorflow as tf
+
+    interpreter = tf.lite.Interpreter(model_path=str(path))
+    interpreter.allocate_tensors()
+    inp = interpreter.get_input_details()[0]
+    out = interpreter.get_output_details()[0]
+    if list(inp["shape"]) != [1, TILE, TILE, 3] or list(out["shape"]) != [1, TILE * SCALE, TILE * SCALE, 3]:
+        raise RuntimeError(f"Unexpected shapes {inp['shape']} -> {out['shape']}")
+    interpreter.set_tensor(inp["index"], image[None].astype(np.float32))
+    interpreter.invoke()
+    ops = sorted({op["op_name"] for op in interpreter._get_ops_details()})
+    print(f"  {path.name}: ops {', '.join(ops)}")
+    return interpreter.get_tensor(out["index"])[0]
+
+
+def test_image(seed: int) -> np.ndarray:
+    """Something like line art: flat colours, hard dark lines, a gradient and some noise."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:TILE, 0:TILE].astype(np.float32) / TILE
+    image = np.stack([0.6 + 0.3 * x, 0.5 + 0.2 * y, 0.7 - 0.2 * x * y], axis=2)
+    for _ in range(12):
+        cx, cy, r = rng.uniform(0, 1, 3)
+        ring = np.abs(np.hypot(x - cx, y - cy) - r * 0.4) < 0.006
+        image[ring] = 0.05
+    image += rng.normal(0, 0.01, image.shape)
+    return np.clip(image, 0, 1).astype(np.float32)
+
+
+def compare(name: str, got: np.ndarray, want: np.ndarray, border: int, limit: float) -> None:
+    inner = (slice(border * SCALE, -border * SCALE), slice(border * SCALE, -border * SCALE))
+    diff = np.abs(np.clip(got, 0, 1)[inner] - np.clip(want, 0, 1)[inner])
+    print(f"  {name}: mean difference {diff.mean():.5f}, largest {diff.max():.5f} (limit {limit})")
+    if diff.max() > limit:
+        raise RuntimeError(f"{name} doesn't match its reference")
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ncnn-model", type=Path, required=True)
+    parser.add_argument("--anime4k", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    manifest = {}
+    image = test_image(7)
+
+    print("Real-ESRGAN (animevideov3 x2)")
+    param = args.ncnn_model.with_suffix(".param")
+    weights = args.ncnn_model.with_suffix(".bin")
+    target = args.output / "realesrgan-x2.tflite"
+    convert(esrgan_module(read_ncnn(param, weights)), target)
+    compare("LiteRT vs ncnn", run_tflite(target, image), esrgan_reference(param, weights, image), 20, 0.03)
+    manifest["realesrgan-x2"] = {"file": target.name, "sha256": sha256(target), "tile": TILE, "scale": SCALE,
+                                 "padding": 10}
+
+    for kind, shader in (("upscale", "Anime4K_Upscale_CNN_x2_UL.glsl"),
+                         ("denoise", "Anime4K_Upscale_Denoise_CNN_x2_UL.glsl")):
+        print(f"Anime4K {kind} UL")
+        passes = parse_anime4k((args.anime4k / shader).read_text())
+        print(f"  {len(passes)} passes")
+        target = args.output / f"anime4k-{kind}-ul.tflite"
+        convert(anime4k_module(passes), target)
+        compare("LiteRT vs the shader", run_tflite(target, image), anime4k_reference(passes, image), 16, 0.03)
+        manifest[f"anime4k-{kind}-ul"] = {"file": target.name, "sha256": sha256(target), "tile": TILE,
+                                          "scale": SCALE, "padding": 12}
+
+    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    print(json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    main()

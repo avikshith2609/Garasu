@@ -383,4 +383,19 @@ if (garasuNcnnSdk.exists()) {
         }
     }
 }
+
+// Garasu: the NPU upscaler runs on Google's LiteRT with MediaTek's NeuroPilot runtime (npu_runner.cpp loads it
+// at run time). LiteRT finds the NPU libraries in the app's native library folder, so they're extracted at
+// install.
+android {
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+dependencies {
+    implementation("com.google.ai.edge.litert:litert:2.3.0")
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-mediatek:2.3.0")
+}
 // KMK <--

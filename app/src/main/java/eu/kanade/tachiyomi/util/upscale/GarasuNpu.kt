@@ -1,0 +1,168 @@
+package eu.kanade.tachiyomi.util.upscale
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import logcat.LogPriority
+import org.json.JSONObject
+import tachiyomi.core.common.util.system.logcat
+import java.io.File
+import java.security.MessageDigest
+
+// KMK -->
+/**
+ * Garasu: upscales pages on the NPU (MediaTek's, through Google's LiteRT and NeuroPilot), with the LiteRT models the
+ * CI makes (tools/npu): Real-ESRGAN's anime video model and Anime4K's CNN x2 UL. The native side (npu_runner.cpp)
+ * runs only on the NPU: a model it can't take whole isn't run, and [lastError] says why.
+ *
+ * The first time a model is used it's compiled for this NPU (this can take a while); the result is cached.
+ */
+object GarasuNpu {
+
+    enum class Model(val key: String) {
+        RealEsrgan("realesrgan-x2"),
+        Anime4K("anime4k-upscale-ul"),
+        Anime4KDenoise("anime4k-denoise-ul"),
+    }
+
+    private data class Info(val file: String, val sha256: String, val padding: Int)
+
+    private const val ASSETS = "npu"
+
+    /** Why the NPU couldn't be used, or null. */
+    @Volatile
+    var lastError: String? = null
+        private set
+
+    @Volatile
+    private var loaded: Model? = null
+
+    @Volatile
+    private var padding = 0
+
+    /** An arm64 MediaTek device on Android 12+ (what LiteRT's MediaTek NPU runtime needs). */
+    fun isSupportedDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
+        (
+            Build.SOC_MANUFACTURER.contains("mediatek", ignoreCase = true) ||
+                Build.HARDWARE.startsWith("mt", ignoreCase = true)
+            )
+
+    private fun info(context: Context, model: Model): Info? = try {
+        val manifest = JSONObject(context.assets.open("$ASSETS/manifest.json").bufferedReader().use { it.readText() })
+        manifest.optJSONObject(model.key)?.let {
+            Info(it.getString("file"), it.getString("sha256"), it.getInt("padding"))
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Whether this build carries [model] for the NPU. */
+    fun hasModel(context: Context, model: Model): Boolean = info(context, model) != null
+
+    /**
+     * Gets [model] ready on the NPU: copies it out of the app the first time, compiles it for this NPU (cached)
+     * and loads it. Null when ready, otherwise why it can't run. Slow the first time: call off the main thread.
+     */
+    @Synchronized
+    fun prepare(context: Context, model: Model): String? {
+        if (loaded == model) return null
+        loaded = null
+        val error = try {
+            when {
+                !isSupportedDevice() -> "This device has no MediaTek NPU that LiteRT supports"
+                !GarasuUpscaler.hasLibrary(context) -> "This build doesn't have the upscaler for this device"
+                else -> {
+                    val info = info(context, model) ?: return "This build doesn't include the NPU model".also {
+                        lastError = it
+                    }
+                    val directory = File(context.noBackupFilesDir, "npu/${model.key}/${info.sha256.take(16)}")
+                    if (!directory.isDirectory && !directory.mkdirs()) error("Can't make the model folder")
+                    val file = File(directory, "model.tflite")
+                    if (!file.isFile || sha256(file) != info.sha256) {
+                        val partial = File(directory, "model.tflite.partial")
+                        context.assets.open("$ASSETS/${info.file}").use { input ->
+                            partial.outputStream().use { input.copyTo(it) }
+                        }
+                        check(sha256(partial) == info.sha256) { "The NPU model was damaged" }
+                        file.delete()
+                        check(partial.renameTo(file)) { "Can't save the NPU model" }
+                    }
+                    // Models from older builds
+                    directory.parentFile?.listFiles()?.filter { it != directory }?.forEach { it.deleteRecursively() }
+                    val cache = File(directory, "compiled")
+                    cache.mkdirs()
+                    padding = info.padding
+                    GarasuUpscaler.noted(context, "setting up the NPU") {
+                        nativeLoad(file.absolutePath, cache.absolutePath, context.applicationInfo.nativeLibraryDir)
+                    }.ifEmpty { null }
+                }
+            }
+        } catch (e: Throwable) {
+            logcat(LogPriority.WARN, e) { "Garasu: the NPU couldn't take ${model.key}" }
+            e.message ?: e.javaClass.simpleName
+        }
+        lastError = error
+        if (error == null) loaded = model
+        return error
+    }
+
+    fun loadedModel(): Model? = loaded
+
+    /**
+     * [source] at twice its size, a tile at a time, calling [beforeTile] before each one (it can wait, or throw to
+     * stop); null if it couldn't be done. Call [prepare] first, off the main thread.
+     */
+    suspend fun upscale2x(source: Bitmap, beforeTile: suspend () -> Unit = {}): Bitmap? {
+        if (loaded == null) return null
+        val input = if (source.config == Bitmap.Config.ARGB_8888) {
+            source
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        }
+        var output: Bitmap? = null
+        var done = false
+        try {
+            output = Bitmap.createBitmap(input.width * 2, input.height * 2, Bitmap.Config.ARGB_8888)
+            val tiles = nativeTileCount(input.width, input.height, padding)
+            if (tiles <= 0) return null
+            for (tile in 0 until tiles) {
+                beforeTile()
+                val result = nativeUpscaleTiles(input, output, tile, 1, padding)
+                if (result != 0) {
+                    logcat(LogPriority.ERROR) { "Garasu: the NPU failed ($result) on tile $tile" }
+                    return null
+                }
+            }
+            done = true
+            return output
+        } finally {
+            if (input !== source) input.recycle()
+            if (!done) output?.recycle()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private external fun nativeLoad(model: String, cache: String, libraries: String): String
+    private external fun nativeTileCount(width: Int, height: Int, padding: Int): Int
+    private external fun nativeUpscaleTiles(
+        source: Bitmap,
+        destination: Bitmap,
+        firstTile: Int,
+        count: Int,
+        padding: Int,
+    ): Int
+}
+// KMK <--
