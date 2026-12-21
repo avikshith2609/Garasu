@@ -4,11 +4,15 @@
   flat areas counted more: a little less grain in skies, glows and hair (44.7 dB against the full-precision model,
   where the last one was 44.5; 16-bit values were 47.0). Pages downloaded before keep the look they were upscaled
   with.
-- **8-bit only, cooler:** pages are upscaled with the 8-bit model only (the 16-bit one is gone): about three times
-  less work for the NPU per page, so chapters upscale about as fast as they download, and the device stays cooler.
-  Downloads and background upscaling also slow down as the device warms (one page at a time when warm, rests between
-  pages when hot, a wait when too hot), and the queue says so; pages you're reading are never slowed. The background
-  no longer upscales chapters you've already read.
+- **8-bit, with 16-bit where it shows:** pages are upscaled with the 8-bit model, and only the parts with soft
+  shading that changes across them (glows, skin, hair, coloured skies) with 16-bit values, where 8 bits show grain.
+  Line art, text, flat areas and calm gradients stay 8-bit, so a page costs between the two: on a page with 40% of
+  such parts, about 1.7 times faster than all 16-bit. Pages say **Upscaled · NPU · 8 + 16-bit** when they used both.
+  Settings → Downloads → Upscaling → **16-bit for soft shading** turns it off (all 8-bit, fastest); the Upscale test
+  shows how many of a page's parts went 16-bit.
+- **Cooler:** downloads and background upscaling slow down as the device warms (one page at a time when warm,
+  rests between pages when hot, a wait when too hot), and the queue says so; pages you're reading are never slowed.
+  The background no longer upscales chapters you've already read.
 - **Read and deleted downloads leave On device:** when a source changes a chapter (a new link or scanlator), its
   download stopped matching it: the chapter showed as not downloaded, Delete after reading couldn't find it, and the
   title stayed under Downloads → On device. Such downloads are now given back to their chapter, and deleted if

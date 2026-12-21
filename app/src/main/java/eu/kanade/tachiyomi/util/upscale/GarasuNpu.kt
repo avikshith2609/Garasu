@@ -35,6 +35,9 @@ object GarasuNpu {
 
         /** 420 px tiles in 8 bits (fine-tuned for it, and smoothed): several times faster on the NPU. */
         RealEsrgan420Int8("realesrgan-x2-420-int8", 420, bits = 8),
+
+        /** 420 px tiles with 8-bit weights and 16-bit values: for tiles of soft shading, where 8 bits show grain. */
+        RealEsrgan420Int16("realesrgan-x2-420-int16", 420, bits = 16),
         Anime4K("anime4k-upscale-ul", 256),
         Anime4KDenoise("anime4k-denoise-ul", 256),
     }
@@ -55,6 +58,8 @@ object GarasuNpu {
         val copyMillis: Double,
         /** Tiles of one flat colour, written without the accelerator. */
         val skipped: Long = 0,
+        /** Of [tiles], those of soft shading, run with 16-bit values (mixed). */
+        val precise: Long = 0,
     )
 
     private data class Info(val file: String, val sha256: String, val padding: Int)
@@ -74,6 +79,10 @@ object GarasuNpu {
 
         @Volatile
         var padding = 0
+
+        /** Tiles of the last page done mixed that went through the 16-bit model. */
+        @Volatile
+        var precise = 0
     }
 
     private val lanes = Array(LANES) { LaneState() }
@@ -198,6 +207,12 @@ object GarasuNpu {
 
     fun loadedModel(lane: Int = 0): Model? = lanes[lane].loaded
 
+    /** How many tiles of [lane]'s last page went through the 16-bit model (mixed, see [upscale2x]). */
+    fun lastPreciseTiles(lane: Int = 0): Int = lanes[lane].precise
+
+    /** [model]'s padding (each tile reads that much more of the page on each side), or null if it isn't built in. */
+    fun paddingOf(context: Context, model: Model): Int? = info(context, model)?.padding
+
     /** The model loaded in [lane]: its tile size in pixels, or 0. */
     fun tileSize(lane: Int = 0): Int = if (lanes[lane].loaded == null) 0 else nativeTileSize(lane)
 
@@ -206,24 +221,29 @@ object GarasuNpu {
         val values = nativeTimings(lane)
         val tiles = values.getOrElse(0) { 0L }
         val skipped = values.getOrElse(4) { 0L }
-        if (tiles <= 0L) return Timings(0, 0.0, 0.0, skipped)
+        val precise = values.getOrElse(5) { 0L }
+        if (tiles <= 0L) return Timings(0, 0.0, 0.0, skipped, precise)
         val perTile = { nanos: Long -> nanos / 1e6 / tiles }
-        return Timings(tiles, perTile(values[2]), perTile(values[1] + values[3]), skipped)
+        return Timings(tiles, perTile(values[2]), perTile(values[1] + values[3]), skipped, precise)
     }
 
     /**
      * [source] at twice its size in [lane], [batch] tiles at a time, calling [beforeTile] before each few (it can
      * wait, or throw to stop); null if it couldn't be done. Call [prepare] for the lane first, off the main thread.
+     * Mixed ([gentleShare] 0 or more): tiles with that share of soft shading that changes across them go through the
+     * lane's other loaded model (the 16-bit one: [prepare] it, then the 8-bit one); [lastPreciseTiles] says how many.
      */
     suspend fun upscale2x(
         source: Bitmap,
         lane: Int = 0,
         batch: Int = BATCH,
+        gentleShare: Float = -1f,
         beforeTile: suspend () -> Unit = {},
     ): Bitmap? {
         val state = lanes[lane]
         val loaded = state.loaded ?: return null
         val padding = state.padding
+        state.precise = 0
         val input = if (source.config == Bitmap.Config.ARGB_8888) {
             source
         } else {
@@ -240,11 +260,12 @@ object GarasuNpu {
             val step = batch.coerceAtLeast(1)
             for (first in 0 until tiles step step) {
                 beforeTile()
-                val result = nativeUpscaleTiles(lane, input, output, first, step, padding, smooth)
-                if (result != 0) {
+                val result = nativeUpscaleTiles(lane, input, output, first, step, padding, smooth, gentleShare)
+                if (result < 0) {
                     logcat(LogPriority.ERROR) { "Garasu: lane $lane failed ($result) on tiles from $first" }
                     return null
                 }
+                state.precise += result
             }
             done = true
             return output
@@ -279,6 +300,7 @@ object GarasuNpu {
         count: Int,
         padding: Int,
         smooth: Boolean,
+        gentleShare: Float,
     ): Int
 }
 // KMK <--

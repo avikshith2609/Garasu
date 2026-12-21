@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -345,6 +346,8 @@ struct Lane {
     // the accelerator)
     int64_t tiles = 0;
     int64_t skipped = 0;
+    // Of [tiles], those run with the other loaded model (16-bit values, where a tile has soft gradients)
+    int64_t precise = 0;
     int64_t fillNs = 0;
     int64_t runNs = 0;
     int64_t readNs = 0;
@@ -518,6 +521,73 @@ struct Tiler {
         return true;
     }
 
+    // Whether tile t (with its padding) is worth 16-bit values: at least [minGentle] of its 8 x 8 blocks change by a
+    // few levels (soft gradients and shading, not one flat colour and not lines or busy detail), and its smooth
+    // blocks span at least kPreciseRange levels of brightness. Measured with both models simulated (on soft-gradient
+    // crops of pages, glows, skin and hair shading, line art): 16-bit values help shading that changes across the
+    // tile, multi-coloured or not, and glows the most; a calm, nearly flat gradient (a clear sky), line art, text
+    // and busy detail look the same in 8 bits.
+    static constexpr int kGentleBlock = 8;
+    static constexpr int kGentleLow = 2;
+    static constexpr int kGentleHigh = 10;
+    static constexpr int kPreciseRange = 12;
+
+    bool wantsPrecise(int t, float minGentle) {
+        if (minGentle <= 0.f) return true;
+        const int tile = rt.tile;
+        const int tx = (t % columns) * core;
+        const int ty = (t / columns) * core;
+        for (int x = 0; x < tile; x++) sourceColumns[x] = reflect(tx - padding + x, w) * 4;
+        const int blocks = tile / kGentleBlock;
+        const int across = std::min(blocks, kMaxBlocks);
+        if (blocks <= 0) return false;
+        int gentle = 0;
+        // Brightness (the sum of the three channels' means, times 64) of the smooth blocks, darkest and brightest
+        int darkest = INT32_MAX;
+        int brightest = INT32_MIN;
+        for (int by = 0; by < blocks; by++) {
+            int lo[kMaxBlocks][3];
+            int hi[kMaxBlocks][3];
+            int sum[kMaxBlocks];
+            for (int bx = 0; bx < across; bx++) {
+                for (int c = 0; c < 3; c++) {
+                    lo[bx][c] = 255;
+                    hi[bx][c] = 0;
+                }
+                sum[bx] = 0;
+            }
+            for (int y = 0; y < kGentleBlock; y++) {
+                const uint8_t* row =
+                    src + static_cast<size_t>(reflect(ty - padding + by * kGentleBlock + y, h)) * srcStride;
+                for (int bx = 0; bx < across; bx++) {
+                    for (int x = 0; x < kGentleBlock; x++) {
+                        const uint8_t* px = row + sourceColumns[bx * kGentleBlock + x];
+                        for (int c = 0; c < 3; c++) {
+                            lo[bx][c] = std::min(lo[bx][c], static_cast<int>(px[c]));
+                            hi[bx][c] = std::max(hi[bx][c], static_cast<int>(px[c]));
+                            sum[bx] += px[c];
+                        }
+                    }
+                }
+            }
+            for (int bx = 0; bx < across; bx++) {
+                int spread = 0;
+                for (int c = 0; c < 3; c++) spread = std::max(spread, hi[bx][c] - lo[bx][c]);
+                if (spread > kGentleHigh) continue;
+                if (spread >= kGentleLow) gentle++;
+                darkest = std::min(darkest, sum[bx]);
+                brightest = std::max(brightest, sum[bx]);
+            }
+        }
+        const float share = static_cast<float>(gentle) / static_cast<float>(blocks * across);
+        // (sums of 64 pixels' 3 channels: a range of kPreciseRange levels of the mean brightness)
+        const int range = brightest > darkest ? brightest - darkest : 0;
+        return share >= minGentle && range >= kPreciseRange * 3 * kGentleBlock * kGentleBlock;
+    }
+
+    // (tiles up to 1024 px)
+    static constexpr int kMaxBlocks = 128;
+
     // Tile t's part of the page, in one colour
     void writeFlat(int t, const uint8_t colour[3]) {
         const int tx = (t % columns) * core;
@@ -674,16 +744,22 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTileSize(JNIEnv*, jobject,
 // Upscales tiles firstTile to firstTile + count - 1 of src (ARGB_8888) into dst (twice its size), in [lane]. Each
 // tile covers tile - 2 * padding pixels of the page, and reads padding more on each side (mirrored past the edges).
 // While the accelerator runs a tile (on the worker thread), the next one is filled in and the one before read out
-// ([smooth]: and smoothed, see Tiler::smoothInto). 0 on success.
+// ([smooth]: and smoothed, see Tiler::smoothInto). With [gentleShare] at 0 or more, tiles with at least that share
+// of soft shading that changes across them (Tiler::wantsPrecise; 0: every tile that isn't flat) go through the
+// lane's other loaded model instead (16-bit values, not smoothed), which must take tiles of the same size. How many
+// tiles went through it (0 or more), or an error (less than 0).
 extern "C" JNIEXPORT jint JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     JNIEnv* env, jobject, jint laneIndex, jobject src, jobject dst, jint firstTile, jint count, jint padding,
-    jboolean smooth) {
+    jboolean smooth, jfloat gentleShare) {
     Lane* lane = laneOf(laneIndex);
     if (!lane) return -1;
     std::lock_guard<std::mutex> lock(lane->lock);
     Runtime& rt = lane->now();
     if (!rt.compiled) return -1;
+    Runtime& other = lane->runtimes[1 - lane->current];
+    const bool mixed = gentleShare >= 0.f;
+    if (mixed && (!other.compiled || other.tile != rt.tile)) return -7;
 
     AndroidBitmapInfo srcInfo;
     AndroidBitmapInfo dstInfo;
@@ -714,9 +790,13 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
     Tiler tiler{rt, static_cast<const uint8_t*>(srcPixels), srcInfo.stride, static_cast<uint8_t*>(dstPixels),
                 dstInfo.stride, w, h, static_cast<int>(padding), core, columns, std::vector<int>(rt.tile), {}, {}};
     tiler.smooth = smooth == JNI_TRUE;
-    int result = 0;
-    // Tiles of one flat colour are written straight away; the others go through the accelerator
+    Tiler preciseTiler{other, static_cast<const uint8_t*>(srcPixels), srcInfo.stride,
+                       static_cast<uint8_t*>(dstPixels), dstInfo.stride, w, h, static_cast<int>(padding), core,
+                       columns, std::vector<int>(rt.tile), {}, {}};
+    // Tiles of one flat colour are written straight away; soft gradients go through the other model, where mixed;
+    // the rest through this one
     std::vector<int> work;
+    std::vector<int> preciseWork;
     work.reserve(std::max(0, last - first));
     int64_t started = now();
     for (int t = first; t < last; t++) {
@@ -724,39 +804,45 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
         if (tiler.flat(t, colour)) {
             tiler.writeFlat(t, colour);
             lane->skipped++;
+        } else if (mixed && tiler.wantsPrecise(t, gentleShare)) {
+            preciseWork.push_back(t);
         } else {
             work.push_back(t);
         }
     }
     lane->fillNs += now() - started;
-    const int busy = static_cast<int>(work.size());
-    if (busy > 0) {
+
+    // The tiles of [list] through [model], two slots at a time
+    auto runAll = [&](Runtime& model, Tiler& into, const std::vector<int>& list) -> int {
+        const int busy = static_cast<int>(list.size());
+        if (busy == 0) return 0;
+        int result = 0;
         started = now();
-        if (!tiler.fill(rt.slots[0], work[0])) result = -5;
+        if (!into.fill(model.slots[0], list[0])) result = -5;
         lane->fillNs += now() - started;
         for (int k = 0; k < busy && result == 0; k++) {
-            Slot& running = rt.slots[k & 1];
-            Slot& other = rt.slots[(k + 1) & 1];
+            Slot& running = model.slots[k & 1];
+            Slot& spare = model.slots[(k + 1) & 1];
             LiteRtStatus status = kLiteRtStatusOk;
             int64_t runNs = 0;
             lane->worker->start([&] {
                 const int64_t start = now();
-                status = rt.LiteRtRunCompiledModel_(rt.compiled, 0, 1, &running.input, 1, &running.output);
+                status = model.LiteRtRunCompiledModel_(model.compiled, 0, 1, &running.input, 1, &running.output);
                 runNs = now() - start;
             });
             // Meanwhile: the next tile in, the one before out (both in the other slot)
             bool ok = true;
             started = now();
-            if (k + 1 < busy) ok = tiler.fill(other, work[k + 1]);
+            if (k + 1 < busy) ok = into.fill(spare, list[k + 1]);
             const int64_t filled = now();
-            if (ok && k > 0) ok = tiler.read(other, work[k - 1]);
+            if (ok && k > 0) ok = into.read(spare, list[k - 1]);
             lane->fillNs += filled - started;
             lane->readNs += now() - filled;
             lane->worker->finish();
             lane->runNs += runNs;
             if (!ok) {
                 result = -5;
-            } else if (!rt.okay(status, "Running on the NPU")) {
+            } else if (!model.okay(status, "Running on the NPU")) {
                 result = -6;
             } else {
                 lane->tiles++;
@@ -764,8 +850,17 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
         }
         if (result == 0) {
             started = now();
-            if (!tiler.read(rt.slots[(busy - 1) & 1], work[busy - 1])) result = -5;
+            if (!into.read(model.slots[(busy - 1) & 1], list[busy - 1])) result = -5;
             lane->readNs += now() - started;
+        }
+        return result;
+    };
+    int result = runAll(rt, tiler, work);
+    if (result == 0 && !preciseWork.empty()) {
+        result = runAll(other, preciseTiler, preciseWork);
+        if (result == 0) {
+            lane->precise += static_cast<int64_t>(preciseWork.size());
+            result = static_cast<int>(preciseWork.size());
         }
     }
 
@@ -775,16 +870,16 @@ Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeUpscaleTiles(
 }
 
 // Where the time went in [lane] since the last call: [tiles, ns filling inputs, ns running, ns reading outputs,
-// tiles skipped (flat)]; resets.
+// tiles skipped (flat), tiles run with the other model (soft gradients, where mixed)]; resets.
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_eu_kanade_tachiyomi_util_upscale_GarasuNpu_nativeTimings(JNIEnv* env, jobject, jint laneIndex) {
     Lane* lane = laneOf(laneIndex);
     if (!lane) return env->NewLongArray(0);
     std::lock_guard<std::mutex> lock(lane->lock);
-    const jlong values[] = {lane->tiles, lane->fillNs, lane->runNs, lane->readNs, lane->skipped};
-    lane->tiles = lane->fillNs = lane->runNs = lane->readNs = lane->skipped = 0;
-    jlongArray array = env->NewLongArray(5);
-    if (array) env->SetLongArrayRegion(array, 0, 5, values);
+    const jlong values[] = {lane->tiles, lane->fillNs, lane->runNs, lane->readNs, lane->skipped, lane->precise};
+    lane->tiles = lane->fillNs = lane->runNs = lane->readNs = lane->skipped = lane->precise = 0;
+    jlongArray array = env->NewLongArray(6);
+    if (array) env->SetLongArrayRegion(array, 0, 6, values);
     return array;
 }
 

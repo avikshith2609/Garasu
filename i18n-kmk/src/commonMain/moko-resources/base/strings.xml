@@ -106,6 +106,7 @@
     <string name="garasu_upscale_badge_upscaled_npu">Upscaled · NPU</string>
     <string name="garasu_upscale_badge_upscaled_gpu">Upscaled · GPU</string>
     <string name="garasu_upscale_badge_upscaled_npu_bits">Upscaled · NPU · %1$d-bit</string>
+    <string name="garasu_upscale_badge_upscaled_npu_mixed">Upscaled · NPU · 8 + 16-bit</string>
     <string name="garasu_upscale_badge_upscaled_gpu_bits">Upscaled · GPU · %1$d-bit</string>
     <string name="garasu_downloads_upscaled_some">%1$d of %2$d upscaled</string>
     <string name="garasu_chapter_upscaling">Upscaling %1$d/%2$d</string>
@@ -134,6 +135,8 @@
     <string name="garasu_upscale_runs_on_gpu">The GPU (Real-ESRGAN), as the NPU can\'t here</string>
     <string name="garasu_upscale_runs_on_nothing">Nothing: there\'s no NPU it can use here. Turn on the GPU fallback to use the GPU.</string>
     <string name="garasu_upscale_gpu_fallback">Use the GPU when the NPU can\'t</string>
+    <string name="garasu_upscale_mixed">16-bit for soft shading</string>
+    <string name="garasu_upscale_mixed_summary">The parts of a page with soft shading that changes across them (glows, skin, hair, coloured skies) are upscaled with 16-bit values, where 8 bits show grain. Line art, text, flat areas and calm gradients stay 8-bit. Slower and warmer than 8-bit alone, faster than all 16-bit</string>
     <string name="garasu_upscale_gpu_too">Use the GPU too</string>
     <string name="garasu_upscale_gpu_too_summary">Downloads also upscale pages on the GPU, beside the NPU. The Upscale test switches this on only where it\'s faster: on some devices the GPU slows the NPU down. Warmer, and more battery</string>
     <string name="garasu_upscale_gpu_too_crashed">Turned off: the app closed while the GPU was upscaling. Switch it on to try again</string>
@@ -182,6 +185,8 @@
     <string name="garasu_upscale_test_npu_variant">%1$d px tiles</string>
     <string name="garasu_upscale_test_npu_variant_int8">%1$d px tiles, 8-bit, smoothed</string>
     <string name="garasu_upscale_test_npu_variant_int16">%1$d px tiles, 8-bit weights and 16-bit values</string>
+    <string name="garasu_upscale_test_npu_variant_mixed">%1$d px tiles, 8-bit with 16-bit for soft shading (as pages are done)</string>
+    <string name="garasu_upscale_test_npu_precise">%1$d of the %2$d in 16-bit</string>
     <string name="garasu_upscale_test_npu_skipped">%1$d flat tiles skipped</string>
     <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms running, with %5$s ms of copying alongside</string>
     <string name="garasu_upscale_test_npu_pick">Tap a line to show that version</string>

@@ -227,6 +227,12 @@ object SettingsDownloadScreen : SearchableSettings {
                         true
                     },
                 ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = readerPreferences.garasuUpscaleMixed,
+                    title = stringResource(KMR.strings.garasu_upscale_mixed),
+                    subtitle = stringResource(KMR.strings.garasu_upscale_mixed_summary),
+                    enabled = available,
+                ),
                 // Downloads: the GPU beside the NPU, and two pages at once on the NPU (as the Upscale test found)
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.garasuUpscaleGpuToo,

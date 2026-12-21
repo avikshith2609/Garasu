@@ -425,6 +425,27 @@ object GarasuPageUpscaler {
 
     private fun bitsOf(model: GarasuNpu.Model) = if (model.bits > 0) model.bits else 32
 
+    /** A page's bits when its tiles of soft shading went through the 16-bit model and the rest the 8-bit one. */
+    const val MIXED_BITS = 12
+
+    /**
+     * Mixed: a tile goes through the 16-bit model when at least this share of its 8 x 8 blocks are soft shading,
+     * and that shading changes across it (npu_runner.cpp's Tiler::wantsPrecise).
+     */
+    const val MIXED_GENTLE = 0.1f
+
+    /**
+     * The 16-bit model for pages' tiles of soft shading, beside the 8-bit one for the rest, where that's on
+     * (Settings → Downloads) and this build has it in the same tiles; null otherwise.
+     */
+    fun mixedModel(context: Context): GarasuNpu.Model? {
+        if (!readerPreferences.garasuUpscaleMixed.get()) return null
+        val page = pageModel(context) ?: return null
+        val precise = GarasuNpu.Model.RealEsrgan420Int16
+        if (page.bits != 8 || page.tile != precise.tile || !GarasuNpu.hasModel(context, precise)) return null
+        return precise.takeIf { GarasuNpu.paddingOf(context, it) == GarasuNpu.paddingOf(context, page) }
+    }
+
     /**
      * What happened to a downloading chapter's pages, by chapter id, until it's archived: the files upscaled (and how)
      * and the ones kept for good (and why). Also written to [PROGRESS] in its folder, so a download that goes on
@@ -505,7 +526,8 @@ object GarasuPageUpscaler {
 
     /**
      * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles in 8 bits (fine-tuned for them, and
-     * smoothed), three times as fast as with 16-bit values for about the same look, or the next best this build has.
+     * smoothed), three times as fast as with 16-bit values, or the next best this build has. Tiles of soft shading
+     * can go through the 16-bit model instead ([mixedModel]).
      */
     private val pageModels = listOf(
         GarasuNpu.Model.RealEsrgan420Int8,
@@ -548,9 +570,14 @@ object GarasuPageUpscaler {
         else -> null
     }
 
-    /** The engine pages are upscaled with now, as a name ("<model>-<npu or gpu>"); null if there's none. */
-    fun engineName(context: Context): String? =
-        engine(context)?.let { (model, accelerator) -> "${model.key}-${accelerator.tag}" }
+    /**
+     * The engine pages are upscaled with now, as a name ("<model>-<npu or gpu>", and "-mixed" with 16-bit tiles of
+     * soft shading); null if there's none.
+     */
+    fun engineName(context: Context): String? = engine(context)?.let { (model, accelerator) ->
+        val mixed = accelerator == GarasuNpu.Accelerator.Npu && model.bits == 8 && mixedModel(context) != null
+        "${model.key}-${accelerator.tag}" + if (mixed) "-mixed" else ""
+    }
 
     /**
      * The faster engine for a page the reader needs at once, which is then upscaled again with [engine]: the
@@ -735,6 +762,13 @@ object GarasuPageUpscaler {
         }
         var accelerator = fast?.second ?: usual
         var used = fast?.first ?: model
+        // Mixed: the 16-bit model is loaded first, for the tiles of soft shading, beside the 8-bit one
+        val mixed = fast == null && accelerator == GarasuNpu.Accelerator.Npu && model.bits == 8 &&
+            mixedModel(context)?.let { precise ->
+                val loaded = GarasuNpu.prepare(context, precise, accelerator, native)
+                if (loaded != null) logcat(LogPriority.WARN) { "Garasu: no 16-bit tiles in the $lane lane ($loaded)" }
+                loaded == null
+            } == true
         // (the first time, the model is compiled for the accelerator: a few seconds)
         var error = if (fast != null) null else GarasuNpu.prepare(context, model, accelerator, native)
         if (error != null && side) {
@@ -759,7 +793,7 @@ object GarasuPageUpscaler {
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return kept(Kept.Unreadable)
         try {
-            val upscaled = GarasuNpu.upscale2x(page, native, batchOf(lane)) {
+            val upscaled = GarasuNpu.upscale2x(page, native, batchOf(lane), if (mixed) MIXED_GENTLE else -1f) {
                 // Work that was stopped (the reader wants another page at once) gives the lane up between tiles
                 currentCoroutineContext().ensureActive()
                 // So does work below a page that's waiting; when it has the lane back, its model comes back too
@@ -788,7 +822,8 @@ object GarasuPageUpscaler {
                     return Result.Broken
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                if (written) onUpscaled(How(accelerator, bitsOf(used)))
+                val bits = if (mixed && GarasuNpu.lastPreciseTiles(native) > 0) MIXED_BITS else bitsOf(used)
+                if (written) onUpscaled(How(accelerator, bits))
                 // (only pages all with the app open, or all outside it)
                 if (written && timed && GarasuBackgroundStats.isAppOpen() == openAtStart) {
                     GarasuBackgroundStats.recordPage(SystemClock.elapsedRealtime() - started, openAtStart)

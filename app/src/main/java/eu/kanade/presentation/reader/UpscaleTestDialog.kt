@@ -287,6 +287,8 @@ private data class TileRun(
     val error: String?,
     val difference: Double? = null,
     val image: ImageBitmap? = null,
+    /** The 8-bit model with the 16-bit one for tiles of soft shading, as pages are done. */
+    val mixed: Boolean = false,
 )
 
 private suspend fun runUpscaleTest(
@@ -424,6 +426,7 @@ private suspend fun runNpu(
             GarasuNpu.Model.RealEsrgan,
             GarasuNpu.Model.RealEsrgan420,
             GarasuNpu.Model.RealEsrgan420Int8,
+            GarasuNpu.Model.RealEsrgan420Int16,
         )
         else -> listOf(model)
     }.filter { GarasuNpu.hasModel(context, it) }.ifEmpty { listOf(model) }
@@ -475,6 +478,32 @@ private suspend fun runNpu(
             }
         }
         val upscaled = best ?: return@exclusive UpscaleTestState.Error(engine, "it stopped part way")
+
+        // Mixed, as pages are done: the 8-bit model, and the 16-bit one for tiles of soft shading
+        val eight = GarasuNpu.Model.RealEsrgan420Int8
+        val sixteen = GarasuNpu.Model.RealEsrgan420Int16
+        if (
+            engine == ENGINE_NPU_ESRGAN && !gpu && runs.any { it.model == eight && it.image != null } &&
+            runs.any { it.model == sixteen && it.image != null }
+        ) {
+            onProgress(UpscaleTestState.Preparing)
+            if (GarasuNpu.prepare(context, sixteen, accelerator) == null &&
+                GarasuNpu.prepare(context, eight, accelerator) == null
+            ) {
+                onProgress(UpscaleTestState.Upscaling(engine, retrying = false))
+                GarasuNpu.takeTimings()
+                val start = SystemClock.elapsedRealtime()
+                val mixed = GarasuNpu.upscale2x(band, gentleShare = GarasuPageUpscaler.MIXED_GENTLE)
+                val millis = SystemClock.elapsedRealtime() - start
+                val timings = GarasuNpu.takeTimings()
+                runs += if (mixed != null) {
+                    val difference = reference?.let { meanDifference(it, mixed) }
+                    TileRun(eight, millis, timings, null, difference, mixed.asImageBitmap(), mixed = true)
+                } else {
+                    TileRun(eight, 0, null, GarasuNpu.lastError() ?: "it stopped part way", mixed = true)
+                }
+            }
+        }
 
         // Pages' model in more than one lane at once: is two pages at once faster on the NPU, and what does the
         // GPU add beside it
@@ -888,7 +917,11 @@ private fun Comparison(
                 }
                 for (run in result.tileRuns) {
                     val timings = run.timings
-                    val label = npuVariant(run.model)
+                    val label = if (run.mixed) {
+                        stringResource(KMR.strings.garasu_upscale_test_npu_variant_mixed, run.model.tile)
+                    } else {
+                        npuVariant(run.model)
+                    }
                     val selected = run === shown
                     val lineColor = if (selected) Color.White else Color.White.copy(alpha = 0.7f)
                     val lineWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
@@ -908,6 +941,15 @@ private fun Comparison(
                                 // Garasu: tiles of one flat colour don't go through the model
                                 " · " +
                                     stringResource(KMR.strings.garasu_upscale_test_npu_skipped, timings.skipped.toInt())
+                            } else {
+                                ""
+                            } + if (run.mixed) {
+                                // How many went through the 16-bit model
+                                " · " + stringResource(
+                                    KMR.strings.garasu_upscale_test_npu_precise,
+                                    timings.precise.toInt(),
+                                    timings.tiles.toInt(),
+                                )
                             } else {
                                 ""
                             }

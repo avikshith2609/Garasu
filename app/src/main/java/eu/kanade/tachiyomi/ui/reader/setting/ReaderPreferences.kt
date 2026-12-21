@@ -131,6 +131,10 @@ class ReaderPreferences(
     val garasuUpscaleGpuFallback: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_gpu_fallback", false)
 
+    // Garasu: pages' tiles of soft shading are upscaled with 16-bit values, the rest with 8-bit ones
+    val garasuUpscaleMixed: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_garasu_upscale_mixed", true)
+
     // Garasu: downloads also upscale pages on the GPU, beside the NPU (the Upscale test turns it on where that's
     // faster: on some devices it slows the NPU down)
     val garasuUpscaleGpuToo: Preference<Boolean> =
