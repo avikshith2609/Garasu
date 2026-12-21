@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Garasu: turns one page image into its upscaled JPEG with Real-ESRGAN on the NPU ([GarasuNpu]), for the reader
  * (pages just ahead of the one being read), the downloader (each page as it arrives) and the background upscaler
- * (older downloads, while charging). Where the NPU can't run, pages stay as they are, or, with the GPU fallback on,
+ * (older downloads). Where the NPU can't run, pages stay as they are, or, with the GPU fallback on,
  * are upscaled with the same network on the GPU (LiteRT's GPU accelerator).
  *
  * One page at a time in each [Lane]: the reader's pages go first, and downloads and the background wait while one

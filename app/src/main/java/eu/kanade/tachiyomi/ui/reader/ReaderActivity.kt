@@ -349,8 +349,7 @@ class ReaderActivity : BaseActivity() {
                 val upscaleProgress = when {
                     upscaleStatus.chapterId == null ||
                         upscaleStatus.chapterId != state.currentChapter?.chapter?.id -> null
-                    upscaleStatus.paused == GarasuChapterUpscaler.Pause.Battery ||
-                        upscaleStatus.paused == GarasuChapterUpscaler.Pause.Heat ->
+                    upscaleStatus.paused == GarasuChapterUpscaler.Pause.Heat ->
                         stringResource(KMR.strings.garasu_upscale_badge_paused)
                     else -> stringResource(
                         KMR.strings.garasu_upscale_badge_progress,

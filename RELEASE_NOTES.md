@@ -1,10 +1,11 @@
 ### What's new
 
+- **Upscaling doesn't wait for the battery:** chapters downloaded before are upscaled in the background whenever
+  there's something to do, plugged in or not, on low battery and with battery saver on. It still pauses while you
+  scroll, and when the device gets hot enough to throttle hard.
 - **Fixed: downloads that went on part-way finish upscaled:** a download that stopped (the app updated or closed, or
-  the queue was paused) and went on later left the pages it already had as they were, and only upscaled new ones;
-  those chapters then waited for a charger before they said Upscaled. Now it upscales those pages too as it goes on,
-  and a chapter a download left part-way is finished straight away, charger or not (older downloads that were
-  never upscaled still wait for one). Chapters already left that way are found and finished.
+  the queue was paused) and went on later left the pages it already had as they were, and only upscaled new ones.
+  Now it upscales those pages too as it goes on, and chapters already left that way are finished in the background.
 - **A tidier queue on tablets:** on wide screens each download keeps its titles on the left and its bars in a
   column on the right, the same width on every row, with their counts lined up, instead of bars across the screen.
 - **Downloads finish in order:** the NPU takes the first chapter in the queue's pages first, so chapters finish one
@@ -47,7 +48,7 @@
   **Upscaled · NPU · 8-bit** or **16-bit**.
 - **Upscaled chapters:** every downloaded chapter is redrawn at twice the resolution: as it downloads, just ahead of
   where you're reading for chapters read online, and in the background for chapters downloaded before (pausing
-  while you scroll, on low battery or when the device gets hot). Settings → Downloads → Upscaling.
+  while you scroll or when the device gets hot). Settings → Downloads → Upscaling.
 - **Upscaled badge in the reader:** the page number capsule says whether the page you're on is upscaled, and where:
   **Upscaled · NPU** or **Upscaled · GPU**.
 - **GPU fallback (optional):** Settings → Downloads → Upscaling → **Use the GPU when the NPU can't** upscales with

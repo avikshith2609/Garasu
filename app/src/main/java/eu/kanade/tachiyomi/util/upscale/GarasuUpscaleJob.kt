@@ -5,7 +5,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -28,10 +27,10 @@ import tachiyomi.i18n.kmk.KMR
 
 // KMK -->
 /**
- * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress): for chapters that
- * were downloaded before upscaling, only while the device charges (WorkManager stops it when the charger goes);
- * for the few pages a download left (a page failed, or it stopped and went on), straight away. New downloads are
- * upscaled as they download, and the reader upscales pages just ahead of the one being read.
+ * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress), whenever there's
+ * something to do (no charger or battery level needed): chapters downloaded before upscaling, and the pages a
+ * download left. New downloads are upscaled as they download, and the reader upscales pages just ahead of the one
+ * being read.
  */
 class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -44,8 +43,6 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
 
     override suspend fun doWork(): Result {
         if (!GarasuChapterUpscaler.isEnabled() || GarasuChapterUpscaler.isUnsupported()) return Result.success()
-        // The other job (the one that waits for a charger, or the one that doesn't) is at it: it does the work
-        if (GarasuChapterUpscaler.isBusy) return Result.success()
         setForegroundSafely()
         coroutineScope {
             val updates = launch {
@@ -71,7 +68,6 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
             setColor(ContextCompat.getColor(applicationContext, R.color.ic_launcher))
             setContentTitle(applicationContext.stringResource(KMR.strings.garasu_upscale_notification_title))
             val paused = when (status.paused) {
-                GarasuChapterUpscaler.Pause.Battery -> KMR.strings.garasu_upscale_paused_battery
                 GarasuChapterUpscaler.Pause.Heat -> KMR.strings.garasu_upscale_paused_heat
                 else -> null
             }
@@ -94,23 +90,20 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
     companion object {
         private const val TAG = "GarasuUpscale"
 
-        /** The run that doesn't wait for a charger (its own name, so a run waiting for one doesn't hold it up). */
-        private const val TAG_NOW = "GarasuUpscaleNow"
+        /** The work's name (a new one: work queued under the older names waited for a charger). */
+        private const val NAME = "GarasuUpscaleRun"
 
-        /**
-         * Runs the upscaler right after the run in progress: once the device charges, or ([anyPower]) straight away
-         * (it then does only what a download left).
-         */
-        fun start(context: Context, anyPower: Boolean = false) {
-            val name = if (anyPower) TAG_NOW else TAG
+        /** Names older builds queued the work under. */
+        private val OLD_NAMES = listOf("GarasuUpscale", "GarasuUpscaleNow")
+
+        /** Runs the upscaler now, or right after the run in progress. */
+        fun start(context: Context) {
+            val workManager = WorkManager.getInstance(context)
+            OLD_NAMES.forEach { workManager.cancelUniqueWork(it) }
             val request = OneTimeWorkRequestBuilder<GarasuUpscaleJob>()
                 .addTag(TAG)
-                .apply {
-                    if (!anyPower) setConstraints(Constraints.Builder().setRequiresCharging(true).build())
-                }
                 .build()
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            workManager.enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }

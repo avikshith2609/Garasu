@@ -127,7 +127,7 @@
     <string name="garasu_download_concurrent_chapters">Chapters at once per source</string>
     <string name="garasu_download_concurrent_chapters_summary">How many chapters of one source download at the same time. Their pages share the NPU, and a page you\'re reading goes first.</string>
     <string name="garasu_upscale_downloads">Upscale pages</string>
-    <string name="garasu_upscale_downloads_summary">Redraws pages at twice the resolution with Real-ESRGAN on the NPU: as chapters download, and just ahead of where you\'re reading. Chapters downloaded before are done in the background, pausing while you scroll, on low battery or when the device gets hot.</string>
+    <string name="garasu_upscale_downloads_summary">Redraws pages at twice the resolution with Real-ESRGAN on the NPU: as chapters download, and just ahead of where you\'re reading. Chapters downloaded before are done in the background, whether or not the device charges, pausing only while you scroll or when the device gets hot.</string>
     <string name="garasu_upscale_status">Status</string>
     <string name="garasu_upscale_runs_on">Runs on</string>
     <string name="garasu_upscale_runs_on_npu">The NPU (Real-ESRGAN)</string>
@@ -159,7 +159,6 @@
     <string name="garasu_upscale_notification_looking">Looking for downloaded chapters to upscale</string>
     <string name="garasu_upscale_notification_waiting">Upscaled chapters of the series you\'re reading get their new pages once you leave it</string>
     <string name="garasu_upscale_paused_scrolling">Paused while you scroll</string>
-    <string name="garasu_upscale_paused_battery">Paused: battery low or saver on (carries on when charging)</string>
     <string name="garasu_upscale_paused_heat">Paused while the device cools down</string>
     <string name="garasu_upscale_engine_anime4k_gpu">Anime4K · GPU</string>
     <string name="garasu_upscale_engine_anime4k_npu">Anime4K · NPU</string>

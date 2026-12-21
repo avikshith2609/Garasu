@@ -172,7 +172,6 @@ object SettingsDownloadScreen : SearchableSettings {
 
         val paused = when (status.paused) {
             GarasuChapterUpscaler.Pause.Scrolling -> stringResource(KMR.strings.garasu_upscale_paused_scrolling)
-            GarasuChapterUpscaler.Pause.Battery -> stringResource(KMR.strings.garasu_upscale_paused_battery)
             GarasuChapterUpscaler.Pause.Heat -> stringResource(KMR.strings.garasu_upscale_paused_heat)
             null -> null
         }

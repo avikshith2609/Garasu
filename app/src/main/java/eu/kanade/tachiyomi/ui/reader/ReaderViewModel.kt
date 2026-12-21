@@ -739,7 +739,7 @@ class ReaderViewModel @JvmOverloads constructor(
         // Garasu: the next few pages are upscaled ahead of reading, so they're ready before they're shown
         GarasuLiveUpscaler.prefetch(pages, page.index)
 
-        // Garasu: the background upscaler (older downloads, while charging) leaves this series' files alone
+        // Garasu: the background upscaler (older downloads) leaves this series' files alone
         if (selectedChapter.pageLoader is DownloadPageLoader) {
             val mangas = state.value.mergedManga ?: manga?.let { mapOf(it.id to it) }.orEmpty()
             val readingManga = mangas[selectedChapter.chapter.manga_id]

@@ -2,10 +2,7 @@ package eu.kanade.tachiyomi.util.upscale
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.BitmapFactory
-import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import com.hippo.unifile.UniFile
@@ -52,16 +49,17 @@ import java.util.concurrent.ConcurrentLinkedDeque
  *
  * - [GarasuUpscaleJob] runs [run]: the chapter open in the reader first (from the page being read, then the next
  *   chapter), then chapters that just downloaded, then every other downloaded chapter (unread ones first).
- * - Each page is upscaled a tile at a time, pausing while the reader scrolls, when the battery is low or saver is
- *   on (unless charging), and when the device runs hot. Every result is checked against the page; if the fast GPU
- *   set-up draws it wrong it moves to the full-precision one, and if that does too it stops for good on this device.
+ * - Each page is upscaled a tile at a time, pausing while the reader scrolls and when the device runs hot (not for
+ *   the battery or a charger: it runs whenever there's something to do). Every result is checked against the
+ *   page; if the fast GPU set-up draws it wrong it moves to the full-precision one, and if that does too it stops
+ *   for good on this device.
  * - Pages are kept in the app's own files until the whole chapter is done; the reader shows them in place of the
  *   originals meanwhile ([readyPage]). Then the chapter's CBZ is rewritten with them, replacing the originals (a
  *   folder chapter becomes a CBZ), and marked with [MARKER]. That waits while the reader has the series open.
  */
 object GarasuChapterUpscaler {
 
-    enum class Pause { Scrolling, Battery, Heat }
+    enum class Pause { Scrolling, Heat }
 
     /** What the settings show. */
     data class Status(
@@ -189,15 +187,6 @@ object GarasuChapterUpscaler {
     private const val PREF_OLDER = "older"
     private const val PREF_UNSUPPORTED = "unsupported"
     private const val PREF_LARGE_PAGES = "large_pages"
-
-    /**
-     * Downloaded chapters a download left part-way upscaled (a page failed, or the download stopped and went on):
-     * they're finished without waiting for a charger, as only a few pages are left.
-     */
-    private const val PREF_SOON = "soon"
-
-    /** The downloaded chapters upscaled part-way before [PREF_SOON] were looked for. */
-    private const val PREF_SOON_FOUND = "soon_found"
     private const val BACKUP_SUFFIX = ".garasu" + Downloader.TMP_DIR_SUFFIX
 
     private val context: Application by lazy { Injekt.get<Application>() }
@@ -226,9 +215,6 @@ object GarasuChapterUpscaler {
 
     @Volatile
     private var isRunning = false
-
-    /** Whether a run is going (a second job that starts meanwhile leaves it the work). */
-    val isBusy: Boolean get() = isRunning
 
 
     private var checkedAt = 0L
@@ -347,10 +333,7 @@ object GarasuChapterUpscaler {
                 val file = findChapterFile(Item(manga, chapter)) ?: continue
                 val (marker, pages) = readMarkerAndPages(file) ?: continue
                 if (isOlderMarker(marker)) older.add(chapter.id)
-                if (!accountsForAll(marker, pages)) {
-                    markFinished(chapter.id, false)
-                    setSoon(chapter.id, true)
-                }
+                if (!accountsForAll(marker, pages)) markFinished(chapter.id, false)
             }
         }
         setOlder(older)
@@ -383,27 +366,8 @@ object GarasuChapterUpscaler {
         queued
     }
 
-    private fun soonIds(): Set<Long> =
-        prefs().getStringSet(PREF_SOON, emptySet())!!.mapNotNullTo(HashSet()) { it.toLongOrNull() }
-
-    @Synchronized
-    private fun setSoon(chapterId: Long, soon: Boolean) {
-        val ids = prefs().getStringSet(PREF_SOON, emptySet())!!.toMutableSet()
-        val changed = if (soon) ids.add(chapterId.toString()) else ids.remove(chapterId.toString())
-        if (changed) prefs().edit().putStringSet(PREF_SOON, ids).apply()
-    }
-
-    /** Whether there are chapters to finish without a charger ([PREF_SOON]), or to look for. */
-    private fun hasSoonWork(): Boolean = soonIds().isNotEmpty() || !prefs().getBoolean(PREF_SOON_FOUND, false)
-
-    private fun isCharging(): Boolean {
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        return (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-    }
-
     @Synchronized
     private fun markFinished(chapterId: Long, finished: Boolean) {
-        if (finished) setSoon(chapterId, false)
         val done = prefs().getStringSet(PREF_DONE, emptySet())!!.toMutableSet()
         if (finished) done.add(chapterId.toString()) else done.remove(chapterId.toString())
         prefs().edit().putStringSet(PREF_DONE, done).apply()
@@ -451,14 +415,10 @@ object GarasuChapterUpscaler {
         markFinished(chapter.id, true)
     }
 
-    /**
-     * A chapter finished downloading (again) with pages left to upscale: they're upscaled after the one being
-     * read, without waiting for a charger.
-     */
+    /** A chapter finished downloading (again) with pages left to upscale: they're upscaled after the one being read. */
     fun enqueueDownloaded(manga: Manga, chapter: Chapter) {
         removeOlder(chapter.id)
         markFinished(chapter.id, false)
-        setSoon(chapter.id, true)
         skipped.remove(chapter.id)
         workDir(chapter.id).deleteRecursively()
         justDownloaded.addLast(Item(manga, chapter))
@@ -468,16 +428,13 @@ object GarasuChapterUpscaler {
 
     private var lastStart = 0L
 
-    /**
-     * Starts the job unless it's running (or, unless [force], was started in the last 10 seconds): now, if there
-     * are chapters a download left part-way, otherwise once the device charges.
-     */
+    /** Starts the job unless it's running (or, unless [force], was started in the last 10 seconds). */
     fun requestStart(force: Boolean) {
         if (!isEnabled() || isUnsupported() || isRunning) return
         val now = System.currentTimeMillis()
         if (!force && now - lastStart < 10_000) return
         lastStart = now
-        GarasuUpscaleJob.start(context, anyPower = hasSoonWork())
+        GarasuUpscaleJob.start(context)
     }
 
     /** How many chapters have been upscaled on this device. */
@@ -486,13 +443,11 @@ object GarasuChapterUpscaler {
     /** Works until there's nothing left (or it's turned off, or stopped); [status] follows the progress. */
     suspend fun run() {
         if (!isEnabled() || isUnsupported() || !GarasuPageUpscaler.canUpscale(context)) return
-        // (one run at a time: the job that waits for a charger and the one that doesn't can both start)
+        // (one run at a time)
         synchronized(this) {
             if (isRunning) return
             isRunning = true
         }
-        // Without a charger only chapters a download left part-way are done; the rest wait for one
-        var leftForCharger = false
         mutableStatus.update { Status(running = true, chaptersDone = it.chaptersDone) }
         try {
             if (!prefs().getBoolean(PREF_LARGE_PAGES, false)) {
@@ -505,13 +460,10 @@ object GarasuChapterUpscaler {
             // (first: it can give the scan chapters to finish)
             checkOlder()
             if (scanned == null) scanned = ArrayDeque(scanDownloaded())
-            findPartWay()
 
             while (currentCoroutineContext().isActive && isEnabled() && !isUnsupported()) {
                 finishWaiting()
-                val charging = isCharging()
-                val item = next(soonOnly = !charging)
-                leftForCharger = !charging && hasDeferred()
+                val item = next()
                 if (item == null) {
                     // Done ones wait for the reader to leave their series; anything new wakes this up
                     if (toFinish.isEmpty() || reading.value == null) break
@@ -533,9 +485,6 @@ object GarasuChapterUpscaler {
                     upscaleChapter(item)
                 } catch (e: TurnedOff) {
                     break
-                } catch (e: NotNow) {
-                    leftForCharger = true
-                    break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -547,58 +496,25 @@ object GarasuChapterUpscaler {
         } finally {
             isRunning = false
             mutableStatus.update { Status(chaptersDone = it.chaptersDone, unsupported = isUnsupported()) }
-            // A download that finished as this run ended gets a run of its own; what was left for a charger waits
-            // for one
-            if (justDownloaded.isNotEmpty()) {
-                requestStart(force = true)
-            } else if (leftForCharger && isEnabled() && !isUnsupported()) {
-                GarasuUpscaleJob.start(context, anyPower = false)
-            }
+            // A download that finished as this run ended gets a run of its own
+            if (justDownloaded.isNotEmpty()) requestStart(force = true)
         }
     }
-
-    /** Thrown from inside the work when the battery is low without a charger: the rest waits for one. */
-    private class NotNow : CancellationException("Waiting for a charger")
 
     private fun available(chapter: Chapter) = !isFinished(chapter.id) && chapter.id !in skipped
 
-    /**
-     * The next chapter to upscale: one that just downloaded, then the others in the scan's order; [soonOnly]
-     * (without a charger), only those a download left part-way ([PREF_SOON]), the others staying in the queue.
-     */
-    private fun next(soonOnly: Boolean): Item? {
-        val soon = if (soonOnly) soonIds() else emptySet()
-        val wanted = { item: Item ->
-            available(item.chapter) && item.chapter.id !in toFinish && (!soonOnly || item.chapter.id in soon)
-        }
+    private fun next(): Item? {
         // The chapter being read is upscaled by the reader itself (GarasuLiveUpscaler), from where it is
         while (true) {
             val item = justDownloaded.pollFirst() ?: break
-            if (wanted(item)) return item
+            if (available(item.chapter) && item.chapter.id !in toFinish) return item
         }
         val queue = scanned ?: return null
-        val index = queue.indexOfFirst(wanted)
-        if (index >= 0) return queue.removeAt(index)
-        // (without a charger: what's left isn't for now)
-        if (!soonOnly) queue.clear()
-        return null
-    }
-
-    /** Whether chapters are left in the queue for a charger. */
-    private fun hasDeferred(): Boolean =
-        scanned?.any { available(it.chapter) && it.chapter.id !in toFinish } == true
-
-    /**
-     * Once: the downloaded chapters a download left part-way before they were noted as such ([PREF_SOON]): those
-     * with a marker that isn't done.
-     */
-    private fun findPartWay() {
-        if (prefs().getBoolean(PREF_SOON_FOUND, false)) return
-        scanned?.forEach { item ->
-            val file = findChapterFile(item) ?: return@forEach
-            if (readMarker(file) != null) setSoon(item.chapter.id, true)
+        while (queue.isNotEmpty()) {
+            val item = queue.removeFirst()
+            if (available(item.chapter) && item.chapter.id !in toFinish) return item
         }
-        prefs().edit().putBoolean(PREF_SOON_FOUND, true).apply()
+        return null
     }
 
     /** Every downloaded chapter of the library that isn't done: unread ones first, in reading order. */
@@ -720,13 +636,11 @@ object GarasuChapterUpscaler {
         if (file == null) {
             workDir(item.chapter.id).deleteRecursively()
             skipped.add(item.chapter.id)
-            setSoon(item.chapter.id, false)
             return
         }
         val pages = openPages(file)
         if (pages == null) {
             skipped.add(item.chapter.id)
-            setSoon(item.chapter.id, false)
             return
         }
         try {
@@ -819,7 +733,7 @@ object GarasuChapterUpscaler {
         return true
     }
 
-    /** Waits while the reader scrolls, the battery is low (or saver is on) without a charger, or it's hot. */
+    /** Waits while the reader scrolls, or while the device is hot (the battery and a charger don't matter). */
     private suspend fun waitUntilAllowed() {
         while (true) {
             if (!isEnabled()) throw TurnedOff()
@@ -835,31 +749,20 @@ object GarasuChapterUpscaler {
                     // Not between two flicks
                     delay(400)
                 }
-                // (low without a charger: the rest waits for one)
-                Pause.Battery -> throw NotNow()
-                else -> delay(30_000)
+                Pause.Heat -> delay(30_000)
             }
         }
     }
 
-    /** Battery and heat, checked at most every 30 seconds. */
+    /** Heat, checked at most every 30 seconds (only while the device is hot enough to throttle hard). */
     private fun devicePause(): Pause? {
         val now = System.currentTimeMillis()
         if (now - checkedAt < 30_000) return lastPause
         checkedAt = now
-        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        val percent = if (level >= 0 && scale > 0) level * 100 / scale else 100
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val hot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
-        lastPause = when {
-            hot -> Pause.Heat
-            !charging && (percent < 20 || power.isPowerSaveMode) -> Pause.Battery
-            else -> null
-        }
+        lastPause = if (hot) Pause.Heat else null
         return lastPause
     }
 
