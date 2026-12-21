@@ -601,6 +601,20 @@ object GarasuPageUpscaler {
     fun quickEngineName(context: Context): String? =
         quickEngine(context)?.let { (model, accelerator) -> "${model.key}-${accelerator.tag}" }
 
+    /**
+     * What pages upscaled now come out of, as a name: the engine ([engineName], or [quickEngineName] for [quick]),
+     * the versions of the models it uses (a new build can train them again) and the JPEG quality ([quality]); null
+     * if there's no engine. Pages upscaled while reading are kept under it, so a page an older model made, or one
+     * saved at another quality, is made again.
+     */
+    fun outputName(context: Context, quick: Boolean = false): String? {
+        val name = (if (quick) quickEngineName(context) else engineName(context)) ?: return null
+        val (model, _) = (if (quick) quickEngine(context) else engine(context)) ?: return null
+        val precise = mixedModel(context).takeIf { !quick && name.endsWith("-mixed") }
+        val versions = listOfNotNull(model, precise).map { GarasuNpu.version(context, it) ?: "none" }
+        return "$name-${versions.joinToString("-")}-q${quality()}"
+    }
+
     /** Whether this device and build can upscale pages at all (on the NPU, or the GPU with the fallback on). */
     fun isAvailable(context: Context): Boolean = engine(context) != null
 

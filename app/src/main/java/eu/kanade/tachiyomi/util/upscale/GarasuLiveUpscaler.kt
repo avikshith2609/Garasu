@@ -66,12 +66,12 @@ object GarasuLiveUpscaler {
 
     /**
      * The pages each engine (model and accelerator) upscaled are kept apart, so a page another one upscaled
-     * (Anime4K in builds before Real-ESRGAN, or another model) is never shown as this one's.
+     * (Anime4K in builds before Real-ESRGAN, or another model) is never shown as this one's. So are the pages of
+     * each version of a model, and each saved quality: after an update that trained the model again, or a change of
+     * Settings → Downloads → Saved quality, pages read before are upscaled again, not shown as they were.
      */
-    private fun engineDir(quick: Boolean = false): File {
-        val name = if (quick) GarasuPageUpscaler.quickEngineName(context) else GarasuPageUpscaler.engineName(context)
-        return File(root(), name ?: if (quick) "none-quick" else "none")
-    }
+    private fun engineDir(quick: Boolean = false): File =
+        File(root(), GarasuPageUpscaler.outputName(context, quick) ?: if (quick) "none-quick" else "none")
 
     private fun dir(chapterId: Long, quick: Boolean = false) = File(engineDir(quick), chapterId.toString())
 

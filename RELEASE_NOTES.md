@@ -1,5 +1,9 @@
 ### What's new
 
+- **Fixed: pages read online kept their old look after an update:** pages upscaled while reading are kept for the
+  chapter you're reading and the one before, and they stayed as they were after an update that trained the model
+  again, or after changing Saved quality, so a chapter read online before r141 still showed the old model's pages,
+  saved at 92. Now they're upscaled again with the current model and quality, the same as downloads.
 - **Fewer blotches in dark areas:** the 8-bit model is trained a second time, on dark, near-flat areas (dark coats,
   boots, night skies) and against blotches rather than fine grain. On dark scenes the blotches are about a quarter
   weaker, which is half of the way to 16-bit (0.45 levels, where they were 0.61; 16-bit 0.29), and pages overall come

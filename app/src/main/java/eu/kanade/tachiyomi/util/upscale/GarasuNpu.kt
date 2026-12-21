@@ -115,9 +115,15 @@ object GarasuNpu {
                 Build.HARDWARE.startsWith("mt", ignoreCase = true)
             )
 
+    /** The models this build carries (read once: it doesn't change while the app runs). */
+    @Volatile
+    private var manifest: JSONObject? = null
+
     private fun info(context: Context, model: Model): Info? = try {
-        val manifest = JSONObject(context.assets.open("$ASSETS/manifest.json").bufferedReader().use { it.readText() })
-        manifest.optJSONObject(model.key)?.let {
+        val models = manifest
+            ?: JSONObject(context.assets.open("$ASSETS/manifest.json").bufferedReader().use { it.readText() })
+                .also { manifest = it }
+        models.optJSONObject(model.key)?.let {
             Info(it.getString("file"), it.getString("sha256"), it.getInt("padding"))
         }
     } catch (e: Exception) {
@@ -126,6 +132,9 @@ object GarasuNpu {
 
     /** Whether this build carries [model] for the NPU. */
     fun hasModel(context: Context, model: Model): Boolean = info(context, model) != null
+
+    /** Which version of [model] this build carries (a build can train it again); null if it has none. */
+    fun version(context: Context, model: Model): String? = info(context, model)?.sha256?.take(12)
 
     /**
      * Gets [model] ready on [accelerator] in [lane]: copies it out of the app the first time, compiles it for it
