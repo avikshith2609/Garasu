@@ -2,9 +2,14 @@
 
 The 8-bit model's grain comes from rounding spread through the whole network, which choosing ranges can't remove.
 Here a copy of the (channel-equalized) network, the student, runs with 8-bit rounding simulated (straight-through
-gradients) and learns to give what the full-precision network, the teacher, gives on line-art-like tiles, plain and
-JPEG-compressed. Only the weights move a little; the result is then converted and calibrated like any 8-bit model.
-A running average of the weights is kept, which is steadier than the last step's.
+gradients) and learns to give what the full-precision network, the teacher, gives on line-art-like tiles and on soft
+gradients and shading (skies, glows, skin, hair), plain and JPEG-compressed, with the difference counted more where
+the result is flat, which is where the grain shows. Only the weights move a little; the result is then converted and
+calibrated like any 8-bit model. A running average of the weights is kept, which is steadier than the last step's.
+
+Measured with 8-bit rounding simulated against the full-precision result, on soft-gradient crops of manhwa pages and
+on line art: 44.5 dB with line-art tiles alone (200 steps), 45.1 dB with these (400 steps) and the 8-bit model's
+ranges clipped at 99.9% (export_models), both after the app's smoothing. 16-bit values give 47.0 dB.
 """
 import copy
 import io
@@ -100,7 +105,40 @@ def ranges_of(P, images, pct=99.99):
     return [(float(np.percentile(np.concatenate(v), 100 - pct)), float(np.percentile(np.concatenate(v), pct))) for v in vals]
 
 
-def train(layers, steps: int = 200, lr: float = 1e-5, batch: int = 8, patch: int = 48, seed: int = 0):
+def smoothness(sub):
+    """[B,H,W,12] sub-pixels: 1 where the 3x3 neighbourhood is flat (spread under ~2 levels), towards 0 on detail."""
+    g = sub.mean(-1)
+    pad = np.pad(g, ((0, 0), (1, 1), (1, 1)), mode="edge")
+    H, W = g.shape[1:]
+    stack = np.stack([pad[:, a:a + H, c:c + W] for a in range(3) for c in range(3)])
+    spread = stack.max(0) - stack.min(0)
+    return np.clip(1.0 - spread / (4 / 255), 0, 1)[..., None].astype(np.float32)
+
+
+def organic(rng, size):
+    """Soft gradients, shading and blurred shapes with a few anti-aliased strokes (skies, glows, skin, hair)."""
+    import cv2
+
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    angle = rng.uniform(0, 2 * np.pi)
+    ramp = np.cos(angle) * xx + np.sin(angle) * yy
+    lo, hi = rng.uniform(0, 1, 3), rng.uniform(0, 1, 3)
+    base = lo + (hi - lo) * ramp[..., None]
+    for _ in range(int(rng.integers(2, 7))):
+        cy, cx = rng.uniform(0, 1, 2); r = rng.uniform(0.05, 0.4)
+        blob = np.exp(-((yy - cy) ** 2 + (xx - cx) ** 2) / (2 * r * r))[..., None]
+        base = base * (1 - rng.uniform(0.2, 0.8) * blob) + blob * rng.uniform(0, 1, 3) * rng.uniform(0.2, 0.8)
+    img = (np.clip(base, 0, 1) * 255).astype(np.uint8).copy()
+    for _ in range(int(rng.integers(0, 10))):
+        pts = np.cumsum(rng.normal(0, size / 25, (12, 2)), 0) + rng.uniform(0.15, 0.85, 2) * size
+        colour = tuple(int(c) for c in rng.integers(0, 255, 3))
+        cv2.polylines(img, [pts.astype(np.int32).reshape(-1, 1, 2)], False, colour, int(rng.integers(1, 3)),
+                      cv2.LINE_AA)
+    return img.astype(np.float32) / 255
+
+
+def train(layers, steps: int = 400, lr: float = 1e-5, batch: int = 8, patch: int = 48, seed: int = 0,
+          organic_images: int = 32, smooth_weight: float = 3.0):
     """Fine-tunes [layers] (PyTorch layout, as read_ncnn gives) for 8 bits. Returns the body as layers again (the
     last convolution left as it was) and the tail: (features kernel [5, 5, 64, 12], bias [12], input kernel
     [5, 5, 3, 12])."""
@@ -115,6 +153,7 @@ def train(layers, steps: int = 200, lr: float = 1e-5, batch: int = 8, patch: int
 
     calibration = list(m.calibration_images(128, 12))
     raw = list(m.calibration_images(160, 48)) + [m.test_image(500 + i, 160) for i in range(16)]
+    raw += [organic(rng, 160) for _ in range(organic_images)]
     pool = raw + [jpeg(image, int(rng.integers(60, 95))) for image in raw]
 
     teacher = params_from(layers)
@@ -142,7 +181,10 @@ def train(layers, steps: int = 200, lr: float = 1e-5, batch: int = 8, patch: int
         target = forward(teacher, inputs)[0]
         output, cache = forward(student, inputs, ranges, quant=True, keep=True)
         difference = output - target
-        grads, tail_weight, tail_bias = backward(student, cache, (np.sign(difference) / difference.size).astype(np.float32))
+        # (counted more where the result is flat: the grain shows there)
+        weight = 1.0 + smooth_weight * smoothness(target)
+        grads, tail_weight, tail_bias = backward(
+            student, cache, (weight * np.sign(difference) / difference.size).astype(np.float32))
         for n, grad in enumerate(grads):
             if grad is not None:
                 layer = student["body"][n]

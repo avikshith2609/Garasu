@@ -1,5 +1,9 @@
 ### What's new
 
+- **A cleaner 8-bit model:** fine-tuned again on soft gradients and shading as well as line art, with the grain in
+  flat areas counted more, and its value ranges set more finely. Measured against the full-precision model, it's
+  45.1 dB where the last one was 44.5 (16-bit values were 47.0), with less grain in skies, glows and hair. Pages
+  downloaded before keep the look they were upscaled with.
 - **8-bit only, cooler:** pages are upscaled with the 8-bit model only (the 16-bit one is gone): about three times
   less work for the NPU per page, so chapters upscale about as fast as they download, and the device stays cooler.
   Downloads and background upscaling also slow down as the device warms (one page at a time when warm, rests between

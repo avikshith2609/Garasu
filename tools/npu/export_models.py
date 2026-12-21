@@ -882,7 +882,7 @@ def main() -> None:
 
                 small = list(calibration_images(128, 12))
                 layers = equalize(layers, small)
-                layers, tail = qat.train(layers, steps=int(os.environ.get("QAT_STEPS", "200")))
+                layers, tail = qat.train(layers, steps=int(os.environ.get("QAT_STEPS", "400")))
             convert(esrgan_module(layers, tile, tail), target)
             prelus = sum(1 for layer in layers if layer[0] == "prelu")
             fused = fuse_prelu(target, target)
@@ -896,7 +896,9 @@ def main() -> None:
                     convert(esrgan_module(layers, tile, tail), target)
                     quantize(target, target, tile, bits)
                 if bits == 8:
-                    set_ranges(target, clipped_ranges(layers, small))
+                    # (99.9%: finer steps for nearly every value, for a little clipping of the rarest; measured
+                    # best between 99.5 and 99.999 on soft gradients and line art)
+                    set_ranges(target, clipped_ranges(layers, small, percentile=99.9))
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:
