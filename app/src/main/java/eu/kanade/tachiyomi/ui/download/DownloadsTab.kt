@@ -71,6 +71,7 @@ import eu.kanade.presentation.theme.colorscheme.AndroidViewColorScheme
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import tachiyomi.core.common.util.lang.launchUI
@@ -321,43 +322,58 @@ data object DownloadsTab : Tab {
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current
+        // Garasu: a line above the list while upscaling is slowed for the device's heat
+        val cooling by GarasuPageUpscaler.cooling.collectAsState()
+        val coolingSpace = if (cooling) 32.dp else 0.dp
         val left = with(density) { contentPadding.calculateLeftPadding(layoutDirection).toPx().roundToInt() }
-        val top = with(density) { contentPadding.calculateTopPadding().toPx().roundToInt() }
+        val top = with(density) { (contentPadding.calculateTopPadding() + coolingSpace).toPx().roundToInt() }
         val right = with(density) { contentPadding.calculateRightPadding(layoutDirection).toPx().roundToInt() }
         val bottom = with(density) { contentPadding.calculateBottomPadding().toPx().roundToInt() }
         val colorScheme = AndroidViewColorScheme(MaterialTheme.colorScheme)
 
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                screenModel.controllerBinding = DownloadListBinding.inflate(LayoutInflater.from(context))
-                screenModel.adapter = DownloadAdapter(screenModel.listener, colorScheme)
-                screenModel.controllerBinding.root.adapter = screenModel.adapter
-                screenModel.adapter?.isHandleDragEnabled = true
-                screenModel.controllerBinding.root.layoutManager = LinearLayoutManager(context)
-                screenModel.controllerBinding.root.clipToPadding = false
+        Box(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    screenModel.controllerBinding = DownloadListBinding.inflate(LayoutInflater.from(context))
+                    screenModel.adapter = DownloadAdapter(screenModel.listener, colorScheme)
+                    screenModel.controllerBinding.root.adapter = screenModel.adapter
+                    screenModel.adapter?.isHandleDragEnabled = true
+                    screenModel.controllerBinding.root.layoutManager = LinearLayoutManager(context)
+                    screenModel.controllerBinding.root.clipToPadding = false
 
-                ViewCompat.setNestedScrollingEnabled(screenModel.controllerBinding.root, true)
+                    ViewCompat.setNestedScrollingEnabled(screenModel.controllerBinding.root, true)
 
-                scope.launchUI {
-                    screenModel.getDownloadStatusFlow().collect(screenModel::onStatusChange)
-                }
-                scope.launchUI {
-                    screenModel.getDownloadProgressFlow().collect(screenModel::onUpdateDownloadedPages)
-                }
+                    scope.launchUI {
+                        screenModel.getDownloadStatusFlow().collect(screenModel::onStatusChange)
+                    }
+                    scope.launchUI {
+                        screenModel.getDownloadProgressFlow().collect(screenModel::onUpdateDownloadedPages)
+                    }
 
-                screenModel.controllerBinding.root
-            },
-            update = {
-                screenModel.controllerBinding.root.updatePadding(
-                    left = left,
-                    top = top,
-                    right = right,
-                    bottom = bottom,
+                    screenModel.controllerBinding.root
+                },
+                update = {
+                    screenModel.controllerBinding.root.updatePadding(
+                        left = left,
+                        top = top,
+                        right = right,
+                        bottom = bottom,
+                    )
+                    screenModel.adapter?.updateDataSet(downloadList)
+                },
+            )
+            if (cooling) {
+                Text(
+                    text = stringResource(KMR.strings.garasu_downloads_cooling),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = contentPadding.calculateTopPadding() + 6.dp),
                 )
-                screenModel.adapter?.updateDataSet(downloadList)
-            },
-        )
+            }
+        }
     }
 
     @Composable

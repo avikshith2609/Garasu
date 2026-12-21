@@ -27,11 +27,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * before upscaling was on). When a page becomes the current one, the next [AHEAD] pages are upscaled into the
  * app's cache, so they're usually ready before they come into view.
  *
- * A page that isn't ready when it loads (skipped to, or scrolled to faster than pages are upscaled) is upscaled
- * first with the quick engine (the 8-bit model, three times as fast as the 16-bit one pages use), shown, and then
- * upscaled again with the 16-bit one, which takes its place once the reader stops scrolling
- * ([ReaderPage.garasuUpgrade]); the pages after it are done in 16 bits. Both models stay loaded on the NPU, so taking
- * turns costs nothing.
+ * A page that isn't ready when it loads (skipped to, or scrolled to faster than pages are upscaled) goes first. Where
+ * pages use a slower model than the 8-bit one, it's upscaled first with the quick engine (the 8-bit model), shown,
+ * and then upscaled again with the page model, which takes its place once the reader stops scrolling
+ * ([ReaderPage.garasuUpgrade]); now that pages use the 8-bit model, there's no quick engine and pages are done once.
  *
  * Lessons from the earlier live sharpening, whose scrolling was choppy: a page is never swapped while the reader
  * scrolls, and work nobody is waiting for steps aside between bands while it does. Pages are JPEGs, which the

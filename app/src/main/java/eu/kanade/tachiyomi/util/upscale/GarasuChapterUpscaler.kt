@@ -48,11 +48,11 @@ import java.util.concurrent.ConcurrentLinkedDeque
  * Garasu: upscales every downloaded chapter ahead of reading, so the reader never upscales while it scrolls.
  *
  * - [GarasuUpscaleJob] runs [run]: the chapter open in the reader first (from the page being read, then the next
- *   chapter), then chapters that just downloaded, then every other downloaded chapter (unread ones first).
- * - Each page is upscaled a tile at a time, pausing while the reader scrolls and when the device runs hot (not for
- *   the battery or a charger: it runs whenever there's something to do). Every result is checked against the
- *   page; if the fast GPU set-up draws it wrong it moves to the full-precision one, and if that does too it stops
- *   for good on this device.
+ *   chapter), then chapters that just downloaded, then every other unread downloaded chapter.
+ * - Each page is upscaled a tile at a time, pausing while the reader scrolls and when the device runs hot, and
+ *   slowed down as it warms (GarasuPageUpscaler's heat pacing); not for the battery or a charger. Every result is
+ *   checked against the page; if the fast GPU set-up draws it wrong it moves to the full-precision one, and if that
+ *   does too it stops for good on this device.
  * - Pages are kept in the app's own files until the whole chapter is done; the reader shows them in place of the
  *   originals meanwhile ([readyPage]). Then the chapter's CBZ is rewritten with them, replacing the originals (a
  *   folder chapter becomes a CBZ), and marked with [MARKER]. That waits while the reader has the series open.
@@ -517,12 +517,11 @@ object GarasuChapterUpscaler {
         return null
     }
 
-    /** Every downloaded chapter of the library that isn't done: unread ones first, in reading order. */
+    /** Every unread downloaded chapter of the library that isn't done, in reading order. */
     private suspend fun scanDownloaded(): List<Item> {
         val downloadManager = Injekt.get<DownloadManager>()
         val getChapters = Injekt.get<GetChaptersByMangaId>()
         val unread = mutableListOf<Item>()
-        val read = mutableListOf<Item>()
         for (manga in Injekt.get<GetFavorites>().await()) {
             if (downloadManager.getDownloadCount(manga) == 0) continue
             for (chapter in getChapters.await(manga.id).sortedBy { it.chapterNumber }) {
@@ -535,10 +534,12 @@ object GarasuChapterUpscaler {
                     manga.source,
                 )
                 if (!downloaded) continue
-                if (chapter.read) read.add(Item(manga, chapter)) else unread.add(Item(manga, chapter))
+                // (read ones are left: it would heat the device for pages that may not be read again; the reader
+                // upscales them as they're read, if they are)
+                if (!chapter.read) unread.add(Item(manga, chapter))
             }
         }
-        return unread + read
+        return unread
     }
 
     private fun findChapterFile(item: Item): UniFile? {

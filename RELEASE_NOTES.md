@@ -1,5 +1,10 @@
 ### What's new
 
+- **8-bit only, cooler:** pages are upscaled with the 8-bit model only (the 16-bit one is gone): about three times
+  less work for the NPU per page, so chapters upscale about as fast as they download, and the device stays cooler.
+  Downloads and background upscaling also slow down as the device warms (one page at a time when warm, rests between
+  pages when hot, a wait when too hot), and the queue says so; pages you're reading are never slowed. The background
+  no longer upscales chapters you've already read.
 - **Read and deleted downloads leave On device:** when a source changes a chapter (a new link or scanlator), its
   download stopped matching it: the chapter showed as not downloaded, Delete after reading couldn't find it, and the
   title stayed under Downloads → On device. Such downloads are now given back to their chapter, and deleted if

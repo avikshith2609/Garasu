@@ -868,8 +868,9 @@ def main() -> None:
     weights = args.ncnn_model.with_suffix(".bin")
     references = {}
     # (tile, key, bits: 0 for floats, or the activations' integer size)
+    # (the 16-bit one went: pages use the 8-bit one, three times as fast for about the same look)
     for tile, key, bits in ((TILE, "realesrgan-x2", 0), (420, "realesrgan-x2-420", 0),
-                            (420, "realesrgan-x2-420-int8", 8), (420, "realesrgan-x2-420-int16", 16)):
+                            (420, "realesrgan-x2-420-int8", 8)):
         try:
             layers = read_ncnn(param, weights)
             target = args.output / f"{key}.tflite"

@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -15,6 +16,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import logcat.LogPriority
 import okio.Buffer
@@ -221,11 +225,79 @@ object GarasuPageUpscaler {
         val (_, on) = engine(context) ?: return setOf(Lane.Main)
         if (on != GarasuNpu.Accelerator.Npu) return setOf(Lane.Main)
         checkSideLanes(context)
+        // (warm: one page at a time, as two at once heat the device more for less than twice the pages)
+        val cool = heat(context) < WARM
         return buildSet {
             add(Lane.Main)
-            if (twoAtOnce(context) && Lane.Second !in failedLanes) add(Lane.Second)
-            if (gpuToo(context) && Lane.Gpu !in failedLanes) add(Lane.Gpu)
+            if (cool && twoAtOnce(context) && Lane.Second !in failedLanes) add(Lane.Second)
+            if (cool && gpuToo(context) && Lane.Gpu !in failedLanes) add(Lane.Gpu)
         }
+    }
+
+    /*
+     * Heat: work nobody waits for (downloads and the background, not the reader's pages) goes at a pace the device
+     * can keep up without getting hot, from Android's forecast of how close it is to throttling (thermal headroom:
+     * 1 is where it throttles hard). Warm ([WARM]): one page at a time. Hot ([HOT]): a rest after each page as long
+     * as the page took. Too hot ([TOO_HOT]): no new page until it's back down to warm.
+     */
+    private const val WARM = 0.7f
+    private const val HOT = 0.85f
+    private const val TOO_HOT = 0.95f
+
+    private var heatAt = 0L
+    private var heatValue = 0f
+
+    /** No page of work nobody waits for starts before this (SystemClock.elapsedRealtime). */
+    @Volatile
+    private var restUntil = 0L
+
+    private val mutableCooling = MutableStateFlow(false)
+
+    /** Whether work nobody waits for is slowed down or waiting for the device to cool. */
+    val cooling: StateFlow<Boolean> = mutableCooling.asStateFlow()
+
+    /** The forecast of the device's heat (see [WARM]), read at most every 5 seconds (Android asks for 1 at most). */
+    @Synchronized
+    fun heat(context: Context): Float {
+        val now = SystemClock.elapsedRealtime()
+        if (heatAt != 0L && now - heatAt < 5_000) return heatValue
+        heatAt = now
+        val power = context.getSystemService(PowerManager::class.java) ?: return 0f
+        val headroom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            power.getThermalHeadroom(10).takeUnless { it.isNaN() }
+        } else {
+            null
+        }
+        heatValue = headroom ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when (power.currentThermalStatus) {
+                PowerManager.THERMAL_STATUS_NONE -> 0f
+                PowerManager.THERMAL_STATUS_LIGHT -> WARM
+                PowerManager.THERMAL_STATUS_MODERATE -> HOT
+                else -> 1f
+            }
+        } else {
+            0f
+        }
+        mutableCooling.value = heatValue >= HOT || restUntil > now
+        return heatValue
+    }
+
+    /** Before a page of work nobody waits for: waits out a rest, and while the device is too hot. */
+    private suspend fun paceForHeat(context: Context) {
+        if (heat(context) >= TOO_HOT) {
+            mutableCooling.value = true
+            while (heat(context) >= WARM) delay(5_000)
+        }
+        val rest = restUntil - SystemClock.elapsedRealtime()
+        if (rest > 0) delay(rest)
+        mutableCooling.value = heat(context) >= HOT
+    }
+
+    /** After a page of work nobody waits for that took [millis]: a rest as long, if the device is hot. */
+    private fun restAfter(context: Context, millis: Long) {
+        if (heat(context) < HOT) return
+        restUntil = maxOf(restUntil, SystemClock.elapsedRealtime() + millis)
+        mutableCooling.value = true
     }
 
     /** Whether downloads upscale two pages at once on the NPU (the Upscale test found it faster). */
@@ -432,12 +504,11 @@ object GarasuPageUpscaler {
     fun isEnabled(): Boolean = readerPreferences.garasuUpscaleDownloads.get()
 
     /**
-     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles with 8-bit weights and 16-bit values (it
-     * edges out the 8-bit one to the eye), or the next best this build has. A page the reader needs at once is
-     * upscaled first with the 8-bit one, three times as fast ([quickEngine]), and then again with this one.
+     * The NPU model pages are upscaled with: Real-ESRGAN in 420 px tiles in 8 bits (fine-tuned for them, and
+     * smoothed), three times as fast as with 16-bit values for about the same look, or the next best this build has.
      */
     private val pageModels = listOf(
-        GarasuNpu.Model.RealEsrgan420Int16,
+        GarasuNpu.Model.RealEsrgan420Int8,
         GarasuNpu.Model.RealEsrgan420,
         GarasuNpu.Model.RealEsrgan,
     )
@@ -483,11 +554,11 @@ object GarasuPageUpscaler {
 
     /**
      * The faster engine for a page the reader needs at once, which is then upscaled again with [engine]: the
-     * fine-tuned, smoothed 8-bit model, where pages use the 16-bit one on the NPU. Null where there's none.
+     * 8-bit model, where pages use one in more bits on the NPU (none now, as pages use the 8-bit one).
      */
     private fun quickEngine(context: Context): Pair<GarasuNpu.Model, GarasuNpu.Accelerator>? {
         val (model, accelerator) = engine(context) ?: return null
-        if (accelerator != GarasuNpu.Accelerator.Npu || model != GarasuNpu.Model.RealEsrgan420Int16) return null
+        if (accelerator != GarasuNpu.Accelerator.Npu || model.bits == 8) return null
         val quick = GarasuNpu.Model.RealEsrgan420Int8
         return if (GarasuNpu.hasModel(context, quick)) quick to accelerator else null
     }
@@ -574,6 +645,11 @@ object GarasuPageUpscaler {
         if (bounds.outWidth < 16 || bounds.outHeight < 16) return kept(Kept.Size)
         if (bounds.outWidth * 2L > MAX_SIDE || bounds.outHeight * 2L > MAX_SIDE) return kept(Kept.Size)
 
+        // (the reader's pages are never slowed for heat)
+        val paced = priority >= Priority.Download
+        if (paced) paceForHeat(context)
+        val started = SystemClock.elapsedRealtime()
+
         // (a lane beside the NPU that fails gives the page back, to go to another lane)
         while (true) {
             var lane = acquire(priority, lanesFor(context, priority), rank)
@@ -622,6 +698,7 @@ object GarasuPageUpscaler {
             } finally {
                 noteSideLane(context, lane, false)
                 if (held) release(lane)
+                if (paced) restAfter(context, SystemClock.elapsedRealtime() - started)
             }
         }
     }

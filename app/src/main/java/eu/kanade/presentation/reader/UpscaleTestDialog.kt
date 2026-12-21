@@ -424,7 +424,6 @@ private suspend fun runNpu(
             GarasuNpu.Model.RealEsrgan,
             GarasuNpu.Model.RealEsrgan420,
             GarasuNpu.Model.RealEsrgan420Int8,
-            GarasuNpu.Model.RealEsrgan420Int16,
         )
         else -> listOf(model)
     }.filter { GarasuNpu.hasModel(context, it) }.ifEmpty { listOf(model) }
