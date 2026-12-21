@@ -1,5 +1,10 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -7,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -14,11 +20,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastMap
+import androidx.core.net.toUri
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.util.system.powerManager
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.upscale.GarasuBackgroundStats
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
@@ -38,6 +47,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.Date
+import java.util.Locale
 
 object SettingsDownloadScreen : SearchableSettings {
     @Suppress("unused")
@@ -125,6 +136,13 @@ object SettingsDownloadScreen : SearchableSettings {
         val gpuTooPossible = remember(gpuFallback) { GarasuPageUpscaler.canUseGpuToo(context) }
         val gpuTooCrashed = remember(gpuToo) { GarasuPageUpscaler.gpuTooCrashed(context) }
         val twoAtOnce = remember(status) { GarasuPageUpscaler.twoAtOnceState(context) }
+        // Outside the app: how fast, whether Android stopped the work, and battery optimisation
+        val backgroundChanges by GarasuBackgroundStats.changes.collectAsState()
+        var batteryChecks by remember { mutableIntStateOf(0) }
+        val optimized = remember(batteryChecks, status) {
+            !context.powerManager.isIgnoringBatteryOptimizations(context.packageName)
+        }
+        val outside = garasuOutsideTheApp(backgroundChanges, optimized)
         val runsOn = remember(gpuFallback, status) { GarasuPageUpscaler.currentAccelerator(context) }
         val finished = remember(status) { GarasuChapterUpscaler.finishedCount() }
         val olderUpscales by GarasuChapterUpscaler.olderUpscales.collectAsState()
@@ -236,6 +254,27 @@ object SettingsDownloadScreen : SearchableSettings {
                         },
                     ),
                     enabled = available,
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.garasu_background_title),
+                    subtitle = outside,
+                    enabled = available,
+                    onClick = {
+                        // Where battery optimisation is on, it can be turned off from here
+                        if (optimized) {
+                            try {
+                                @SuppressLint("BatteryLife")
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                    data = "package:${context.packageName}".toUri()
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                context.toast(MR.strings.battery_optimization_setting_activity_not_found)
+                            }
+                        }
+                        batteryChecks++
+                    },
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.garasuUpscaleGpuFallback,
@@ -433,3 +472,53 @@ object SettingsDownloadScreen : SearchableSettings {
     }
     // KMK <--
 }
+
+// KMK -->
+/**
+ * Garasu: how downloads fare outside the app: how long a download's page takes to upscale with the app open and
+ * outside it, the last time Android stopped the work outside the app (in the last day), and a hint to turn battery
+ * optimisation off where it's on. [changes] only makes this read again.
+ */
+@Composable
+private fun garasuOutsideTheApp(changes: Long, optimized: Boolean): String {
+    val context = LocalContext.current
+    val open = remember(changes) { GarasuBackgroundStats.averageMillis(appOpen = true) }
+    val away = remember(changes) { GarasuBackgroundStats.averageMillis(appOpen = false) }
+    val stop = remember(changes) { GarasuBackgroundStats.lastStop() }
+    val seconds = { millis: Long -> String.format(Locale.getDefault(), "%.1f s", millis / 1000.0) }
+    val lines = buildList {
+        add(
+            when {
+                open != null && away != null ->
+                    stringResource(KMR.strings.garasu_background_speed, seconds(open), seconds(away))
+                open != null -> stringResource(KMR.strings.garasu_background_speed_open, seconds(open))
+                away != null -> stringResource(KMR.strings.garasu_background_speed_away, seconds(away))
+                else -> stringResource(KMR.strings.garasu_background_speed_none)
+            },
+        )
+        if (stop != null) {
+            val what = stringResource(
+                when (stop.what) {
+                    GarasuBackgroundStats.What.Downloads -> KMR.strings.garasu_background_what_downloads
+                    GarasuBackgroundStats.What.Upscaling -> KMR.strings.garasu_background_what_upscaling
+                },
+            )
+            val at = DateFormat.getTimeFormat(context).format(Date(stop.at))
+            add(
+                stringResource(
+                    when (stop.why) {
+                        GarasuBackgroundStats.Why.TimeLimit -> KMR.strings.garasu_background_stopped_limit
+                        GarasuBackgroundStats.Why.Battery -> KMR.strings.garasu_background_stopped_battery
+                        GarasuBackgroundStats.Why.NotAllowed -> KMR.strings.garasu_background_stopped_not_allowed
+                        GarasuBackgroundStats.Why.Other -> KMR.strings.garasu_background_stopped_other
+                    },
+                    what,
+                    at,
+                ),
+            )
+        }
+        if (optimized) add(stringResource(KMR.strings.garasu_background_optimized))
+    }
+    return lines.joinToString("\n")
+}
+// KMK <--

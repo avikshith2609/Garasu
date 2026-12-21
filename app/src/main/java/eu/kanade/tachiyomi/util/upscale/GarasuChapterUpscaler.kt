@@ -779,6 +779,8 @@ object GarasuChapterUpscaler {
                     mutableStatus.update { it.copy(chaptersDone = it.chaptersDone + 1) }
                 } else {
                     skipped.add(item.chapter.id)
+                    // (deleted meanwhile: its upscaled pages go too)
+                    if (findChapterFile(item) == null) workDir(item.chapter.id).deleteRecursively()
                 }
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e) { "Garasu upscaler: couldn't replace chapter ${item.chapter.id}" }
@@ -798,7 +800,8 @@ object GarasuChapterUpscaler {
         val fileName = file.name ?: return false
         val dir = workDir(item.chapter.id)
         val total = File(dir, TOTAL_FILE).readTextOrNull()?.toIntOrNull() ?: return false
-        val archiveName = if (file.isFile) fileName else "$fileName.cbz"
+        val wasFile = file.isFile
+        val archiveName = if (wasFile) fileName else "$fileName.cbz"
 
         val pages = openPages(file) ?: return false
         val temp = try {
@@ -818,8 +821,13 @@ object GarasuChapterUpscaler {
             temp.delete()
             return false
         }
+        // Deleted meanwhile (Delete after reading, say): it isn't brought back
+        if (parent.findFile(fileName) == null) {
+            temp.delete()
+            return false
+        }
 
-        if (file.isFile) {
+        if (wasFile) {
             val backupName = archiveName + BACKUP_SUFFIX
             parent.findFile(backupName)?.delete()
             if (!file.renameTo(backupName)) {

@@ -319,6 +319,32 @@ class DownloadCache(
         notifyChanges()
     }
 
+    // KMK -->
+    /**
+     * Garasu: [manga]'s downloaded chapters as the cache has them (folder names, and CBZs' without ".cbz"), once
+     * the cache is read.
+     */
+    suspend fun garasuChapterDirNames(manga: Manga): Set<String> {
+        renewCache()
+        return rootDownloadsDirMutex.withLock {
+            val sourceDir = rootDownloadsDir.sourceDirs[manga.source] ?: return@withLock emptySet()
+            val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(manga.ogTitle)] ?: return@withLock emptySet()
+            mangaDir.chapterDirs.mapTo(HashSet()) { it.removeSuffix(".cbz") }
+        }
+    }
+
+    /** Garasu: forgets [manga]'s downloaded chapter named [name] (a folder's name, or a CBZ's without ".cbz"). */
+    suspend fun garasuRemoveChapterDirName(manga: Manga, name: String) {
+        rootDownloadsDirMutex.withLock {
+            val sourceDir = rootDownloadsDir.sourceDirs[manga.source] ?: return@withLock
+            val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(manga.ogTitle)] ?: return@withLock
+            mangaDir.chapterDirs -= name
+            mangaDir.chapterDirs -= "$name.cbz"
+        }
+        notifyChanges()
+    }
+    // KMK <--
+
     /**
      * Removes a manga that has been deleted from this cache.
      *

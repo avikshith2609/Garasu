@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.SystemClock
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
@@ -582,6 +583,7 @@ object GarasuPageUpscaler {
                 return upscaleLocked(
                     context = context,
                     lane = lane,
+                    timed = priority == Priority.Download,
                     bytes = bytes,
                     yieldToReader = yieldToReader,
                     beforeBand = beforeBand,
@@ -633,6 +635,8 @@ object GarasuPageUpscaler {
     private suspend fun upscaleLocked(
         context: Context,
         lane: Lane,
+        // A download's page: how long it takes, with the app open or outside it, is noted (GarasuBackgroundStats)
+        timed: Boolean,
         bytes: ByteArray,
         yieldToReader: () -> Boolean,
         beforeBand: suspend () -> Unit,
@@ -673,6 +677,8 @@ object GarasuPageUpscaler {
             markBroken(context)
             return Result.Broken
         }
+        val started = SystemClock.elapsedRealtime()
+        val openAtStart = timed && GarasuBackgroundStats.isAppOpen()
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return kept(Kept.Unreadable)
         try {
@@ -706,6 +712,10 @@ object GarasuPageUpscaler {
                 }
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
                 if (written) onUpscaled(How(accelerator, bitsOf(used)))
+                // (only pages all with the app open, or all outside it)
+                if (written && timed && GarasuBackgroundStats.isAppOpen() == openAtStart) {
+                    GarasuBackgroundStats.recordPage(SystemClock.elapsedRealtime() - started, openAtStart)
+                }
                 return if (written) Result.Upscaled else kept(Kept.Failed)
             } finally {
                 upscaled.recycle()

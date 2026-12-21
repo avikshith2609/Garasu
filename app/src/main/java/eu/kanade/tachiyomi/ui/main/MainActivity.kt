@@ -83,6 +83,7 @@ import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverMetadata
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.data.download.GarasuDownloadRelinker
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
@@ -110,6 +111,7 @@ import exh.log.DebugModeOverlay
 import exh.source.ExhPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -501,8 +503,15 @@ class MainActivity : BaseActivity() {
         }
 
         // KMK -->
-        // Garasu: carry on upscaling the downloaded chapters that aren't done
-        if (isLaunch) GarasuChapterUpscaler.requestStart(force = true)
+        // Garasu: carry on upscaling the downloaded chapters that aren't done, and (once the app has settled) give
+        // downloads whose chapter the source changed back to it
+        if (isLaunch) {
+            GarasuChapterUpscaler.requestStart(force = true)
+            lifecycleScope.launchIO {
+                delay(15_000)
+                GarasuDownloadRelinker.relinkAll()
+            }
+        }
         // KMK <--
     }
 

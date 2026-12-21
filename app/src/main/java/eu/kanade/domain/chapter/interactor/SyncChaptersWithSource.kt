@@ -7,10 +7,13 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.GarasuDownloadRelinker
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import exh.source.isEhBasedManga
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
@@ -244,6 +247,17 @@ class SyncChaptersWithSource(
             updateChapter.awaitAll(chapterUpdates)
         }
         updateManga.awaitUpdateFetchInterval(manga, now, fetchWindow)
+
+        // KMK -->
+        // Garasu: a download whose chapter the source replaced (a new URL or scanlator) goes back to it
+        if (removedChapters.isNotEmpty() && downloadManager.getDownloadCount(manga) > 0) {
+            try {
+                GarasuDownloadRelinker.relink(manga, getChaptersByMangaId.await(manga.id), source)
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Garasu: couldn't look over ${manga.title}'s downloads" }
+            }
+        }
+        // KMK <--
 
         // Set this manga as updated since chapters were changed
         // Note that last_update actually represents last time the chapter list changed at all

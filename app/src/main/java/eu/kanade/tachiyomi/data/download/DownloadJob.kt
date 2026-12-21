@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.util.system.activeNetworkState
 import eu.kanade.tachiyomi.util.system.networkStateFlow
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
+import eu.kanade.tachiyomi.util.upscale.GarasuBackgroundStats
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combineTransform
@@ -70,17 +71,27 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
             return Result.failure()
         }
 
-        setForegroundSafely()
-
-        coroutineScope {
-            combineTransform(
-                applicationContext.networkStateFlow(),
-                downloadPreferences.downloadOnlyOverWifi.changes(),
-                transform = { a, b -> emit(checkNetworkState(a, b)) },
-            )
-                .onEach { networkCheck = it }
-                .launchIn(this)
+        // KMK -->
+        // Garasu: noted when Android doesn't let it run in the foreground, or stops it, outside the app
+        if (!setForegroundSafely()) GarasuBackgroundStats.recordNotAllowed(GarasuBackgroundStats.What.Downloads)
+        try {
+            // KMK <--
+            coroutineScope {
+                combineTransform(
+                    applicationContext.networkStateFlow(),
+                    downloadPreferences.downloadOnlyOverWifi.changes(),
+                    transform = { a, b -> emit(checkNetworkState(a, b)) },
+                )
+                    .onEach { networkCheck = it }
+                    .launchIn(this)
+            }
+            // KMK -->
+        } finally {
+            if (isStopped && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                GarasuBackgroundStats.recordStop(GarasuBackgroundStats.What.Downloads, stopReason)
+            }
         }
+        // KMK <--
 
         // Keep the worker running when needed
         while (active) {

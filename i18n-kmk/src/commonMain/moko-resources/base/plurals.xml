@@ -8,6 +8,14 @@
         <item quantity="one">Updating %d title</item>
         <item quantity="other">Updating %d titles</item>
     </plurals>
+    <plurals name="garasu_downloads_other_files">
+        <item quantity="one">%d other file</item>
+        <item quantity="other">%d other files</item>
+    </plurals>
+    <plurals name="garasu_downloads_unmatched_files">
+        <item quantity="one">%d file that isn\'t one of its chapters</item>
+        <item quantity="other">%d files that aren\'t its chapters</item>
+    </plurals>
     <plurals name="garasu_upscale_older_count">
         <item quantity="one">%d chapter</item>
         <item quantity="other">%d chapters</item>

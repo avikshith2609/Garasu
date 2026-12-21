@@ -1,5 +1,14 @@
 ### What's new
 
+- **Read and deleted downloads leave On device:** when a source changes a chapter (a new link or scanlator), its
+  download stopped matching it: the chapter showed as not downloaded, Delete after reading couldn't find it, and the
+  title stayed under Downloads → On device. Such downloads are now given back to their chapter, and deleted if
+  they're read and Delete after reading says so. On device counts only a title's chapters, and anything else in its
+  folder apart. The background upscaler no longer brings back a chapter deleted while it was rewriting it.
+- **Upscaling outside the app:** upscaling now runs with Android's media processing allowance (Android 15 and up),
+  so a long run of it no longer uses up the time Android gives downloads outside the app each day. Settings →
+  Downloads → Upscaling → **Outside the app** shows how long a page takes with Garasu open and outside it, whether
+  Android stopped the work (and why), and turns battery optimization off for Garasu if it's on.
 - **Upscaling doesn't wait for the battery:** chapters downloaded before are upscaled in the background whenever
   there's something to do, plugged in or not, on low battery and with battery saver on. It still pauses while you
   scroll, and when the device gets hot enough to throttle hard.

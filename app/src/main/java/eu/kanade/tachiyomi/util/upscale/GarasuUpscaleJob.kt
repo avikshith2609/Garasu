@@ -38,12 +38,19 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
         ForegroundInfo(
             Notifications.ID_GARASU_UPSCALE,
             notification(GarasuChapterUpscaler.status.value),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
+            // Media processing where there's such a kind (Android 15 and up): it has its own daily limit outside
+            // the app, so a long run of upscaling doesn't use up the downloads' (data sync)
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ->
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                else -> 0
+            },
         )
 
     override suspend fun doWork(): Result {
         if (!GarasuChapterUpscaler.isEnabled() || GarasuChapterUpscaler.isUnsupported()) return Result.success()
-        setForegroundSafely()
+        if (!setForegroundSafely()) GarasuBackgroundStats.recordNotAllowed(GarasuBackgroundStats.What.Upscaling)
         coroutineScope {
             val updates = launch {
                 GarasuChapterUpscaler.status.collectLatest { status ->
@@ -55,6 +62,9 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
             try {
                 withContext(Dispatchers.IO) { GarasuChapterUpscaler.run() }
             } finally {
+                if (isStopped && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    GarasuBackgroundStats.recordStop(GarasuBackgroundStats.What.Upscaling, stopReason)
+                }
                 updates.cancel()
                 NotificationManagerCompat.from(applicationContext).cancel(Notifications.ID_GARASU_UPSCALE)
             }

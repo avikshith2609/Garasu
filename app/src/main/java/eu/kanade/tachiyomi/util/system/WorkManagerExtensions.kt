@@ -25,11 +25,17 @@ fun WorkManager.isRunning(tag: String): Boolean {
  * Moving to foreground service context requires the worker to run a bit longer,
  * allowing Service.startForeground() to be called and avoiding system crash.
  */
-suspend fun CoroutineWorker.setForegroundSafely() {
+suspend fun CoroutineWorker.setForegroundSafely(): /* KMK --> */ Boolean /* KMK <-- */ {
     try {
         setForeground(getForegroundInfo())
         delay(500)
+        // KMK -->
+        return true
+        // KMK <--
     } catch (e: IllegalStateException) {
         logcat(LogPriority.ERROR, e) { "Not allowed to set foreground job" }
+        // KMK -->
+        return false
+        // KMK <--
     }
 }

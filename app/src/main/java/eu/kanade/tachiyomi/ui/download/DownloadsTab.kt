@@ -440,11 +440,24 @@ data object DownloadsTab : Tab {
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val chapters = pluralStringResource(
-                            MR.plurals.manga_num_chapters,
-                            count = item.chapterCount,
-                            item.chapterCount,
-                        )
+                        // Garasu: files that aren't one of its chapters are counted apart
+                        val others = item.otherCount.takeIf { it > 0 }?.let {
+                            pluralStringResource(
+                                if (item.chapterCount > 0) {
+                                    KMR.plurals.garasu_downloads_other_files
+                                } else {
+                                    KMR.plurals.garasu_downloads_unmatched_files
+                                },
+                                count = it,
+                                it,
+                            )
+                        }
+                        val chapters = listOfNotNull(
+                            item.chapterCount.takeIf { it > 0 || others == null }?.let {
+                                pluralStringResource(MR.plurals.manga_num_chapters, count = it, it)
+                            },
+                            others,
+                        ).joinToString(" · ")
                         Row(
                             modifier = Modifier.padding(top = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
