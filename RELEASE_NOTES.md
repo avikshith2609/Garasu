@@ -1,5 +1,10 @@
 ### What's new
 
+- **Fixed: downloads that went on part-way finish upscaled:** a download that stopped (the app updated or closed, or
+  the queue was paused) and went on later left the pages it already had as they were, and only upscaled new ones;
+  those chapters then waited for a charger before they said Upscaled. Now it upscales those pages too as it goes on,
+  and a chapter a download left part-way is finished straight away, charger or not (older downloads that were
+  never upscaled still wait for one). Chapters already left that way are found and finished.
 - **A tidier queue on tablets:** on wide screens each download keeps its titles on the left and its bars in a
   column on the right, the same width on every row, with their counts lined up, instead of bars across the screen.
 - **Downloads finish in order:** the NPU takes the first chapter in the queue's pages first, so chapters finish one

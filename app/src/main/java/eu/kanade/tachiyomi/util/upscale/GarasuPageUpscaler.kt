@@ -360,6 +360,10 @@ object GarasuPageUpscaler {
     private class Progress {
         val upscaled = ConcurrentHashMap<String, How>()
         val kept = ConcurrentHashMap<String, Kept>()
+
+        /** The width of a page noted as upscaled (see upscaleDownloadedPage), once looked at. */
+        @Volatile
+        var upscaledWidth: Int? = null
     }
 
     private val downloads = ConcurrentHashMap<Long, Progress>()
@@ -714,13 +718,15 @@ object GarasuPageUpscaler {
     /**
      * Downloader: upscales the page saved as "[name].*" in [dir] (and its parts, if a tall page was split) into
      * "[name].jpg", replacing it. The original is set aside until the new file has its name. [rank]: the page's
-     * place among the downloads' (lower goes first).
+     * place among the downloads' (lower goes first). [resumed]: the page was there already (the download stopped,
+     * and goes on now): it's left as it is if it was upscaled or kept for good before.
      */
     suspend fun upscaleDownloadedPage(
         context: Context,
         chapterId: Long,
         dir: UniFile,
         name: String,
+        resumed: Boolean = false,
         rank: () -> Long = { 0L },
     ) {
         if (!canUpscale(context)) return
@@ -733,6 +739,7 @@ object GarasuPageUpscaler {
         }
         for (file in files) {
             val fileName = file.name ?: continue
+            if (resumed && doneBefore(progress, dir, file, fileName)) continue
             val base = fileName.substringBeforeLast('.')
             val finalName = "$base.jpg"
             val tempName = "$base.garasu.tmp"
@@ -783,6 +790,34 @@ object GarasuPageUpscaler {
             progress.upscaled[finalName] = how ?: How(GarasuNpu.Accelerator.Npu, 16)
             saveProgress(progress, dir)
         }
+    }
+
+    /**
+     * Whether a page that was there when its download went on ([file], named [fileName]) was done before: noted as
+     * upscaled or kept for good, or (the app closed between upscaling it and noting it) already as wide as a page
+     * noted as upscaled, which is noted now.
+     */
+    private fun doneBefore(progress: Progress, dir: UniFile, file: UniFile, fileName: String): Boolean {
+        if (progress.upscaled.containsKey(fileName) || progress.kept.containsKey(fileName)) return true
+        val (noted, how) = progress.upscaled.entries.firstOrNull() ?: return false
+        val upscaledWidth = progress.upscaledWidth
+            ?: dir.findFile(noted)?.let(::widthOf)?.also { progress.upscaledWidth = it }
+            ?: return false
+        val width = widthOf(file) ?: return false
+        if (width * 10 < upscaledWidth * 9) return false
+        progress.upscaled[fileName] = how
+        saveProgress(progress, dir)
+        return true
+    }
+
+    private fun widthOf(file: UniFile): Int? = try {
+        file.openInputStream().use { stream ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeStream(stream, null, bounds)
+            bounds.outWidth.takeIf { it > 0 }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /**

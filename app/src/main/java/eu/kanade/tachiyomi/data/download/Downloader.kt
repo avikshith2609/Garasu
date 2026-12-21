@@ -525,13 +525,18 @@ class Downloader(
             // KMK -->
             // Garasu: a page that just arrived is upscaled right away, while the next ones download. It counts as
             // downloaded first: the upscaling has its own bar. Pages go in the queue's order (the first chapter's
-            // first), so chapters finish one after another.
-            if (imageFile == null) {
-                page.progress = 100
-                GarasuPageUpscaler.upscaleDownloadedPage(context, download.chapter.id, tmpDir, filename) {
-                    val place = queueState.value.indexOf(download).let { if (it < 0) Int.MAX_VALUE else it }
-                    place * 100_000L + page.number
-                }
+            // first), so chapters finish one after another. A page that was there already (the download stopped,
+            // say the app closed, and goes on) is upscaled now too, unless it was before.
+            if (imageFile == null) page.progress = 100
+            GarasuPageUpscaler.upscaleDownloadedPage(
+                context = context,
+                chapterId = download.chapter.id,
+                dir = tmpDir,
+                name = filename,
+                resumed = imageFile != null,
+            ) {
+                val place = queueState.value.indexOf(download).let { if (it < 0) Int.MAX_VALUE else it }
+                place * 100_000L + page.number
             }
             if (download.garasuUpscales) download.garasuUpscaledPages.update { it + 1 }
             // KMK <--

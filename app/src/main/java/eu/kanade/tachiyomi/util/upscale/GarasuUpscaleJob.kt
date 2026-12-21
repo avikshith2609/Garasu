@@ -28,9 +28,10 @@ import tachiyomi.i18n.kmk.KMR
 
 // KMK -->
 /**
- * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress) for chapters that
- * were downloaded before upscaling, only while the device charges (new downloads are upscaled as they download,
- * and the reader upscales pages just ahead of the one being read). WorkManager stops it when the charger goes.
+ * Garasu: runs [GarasuChapterUpscaler] in the foreground (a notification with its progress): for chapters that
+ * were downloaded before upscaling, only while the device charges (WorkManager stops it when the charger goes);
+ * for the few pages a download left (a page failed, or it stopped and went on), straight away. New downloads are
+ * upscaled as they download, and the reader upscales pages just ahead of the one being read.
  */
 class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -43,6 +44,8 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
 
     override suspend fun doWork(): Result {
         if (!GarasuChapterUpscaler.isEnabled() || GarasuChapterUpscaler.isUnsupported()) return Result.success()
+        // The other job (the one that waits for a charger, or the one that doesn't) is at it: it does the work
+        if (GarasuChapterUpscaler.isBusy) return Result.success()
         setForegroundSafely()
         coroutineScope {
             val updates = launch {
@@ -91,14 +94,23 @@ class GarasuUpscaleJob(context: Context, params: WorkerParameters) : CoroutineWo
     companion object {
         private const val TAG = "GarasuUpscale"
 
-        /** Runs the upscaler now, or right after the run in progress. */
-        fun start(context: Context) {
+        /** The run that doesn't wait for a charger (its own name, so a run waiting for one doesn't hold it up). */
+        private const val TAG_NOW = "GarasuUpscaleNow"
+
+        /**
+         * Runs the upscaler right after the run in progress: once the device charges, or ([anyPower]) straight away
+         * (it then does only what a download left).
+         */
+        fun start(context: Context, anyPower: Boolean = false) {
+            val name = if (anyPower) TAG_NOW else TAG
             val request = OneTimeWorkRequestBuilder<GarasuUpscaleJob>()
                 .addTag(TAG)
-                .setConstraints(Constraints.Builder().setRequiresCharging(true).build())
+                .apply {
+                    if (!anyPower) setConstraints(Constraints.Builder().setRequiresCharging(true).build())
+                }
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(TAG, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+                .enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }
