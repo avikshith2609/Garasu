@@ -881,8 +881,10 @@ def main() -> None:
                 import qat
 
                 small = list(calibration_images(128, 12))
-                layers = equalize(layers, small)
-                layers, tail = qat.train(layers, steps=int(os.environ.get("QAT_STEPS", "400")))
+                equalized = equalize(layers, small)
+                layers, tail = qat.train(equalized, steps=int(os.environ.get("QAT_STEPS", "400")))
+                # (then against the blotches 8 bits leave in dark, near-flat areas)
+                layers, tail = qat.refine(equalized, layers, tail, steps=int(os.environ.get("QAT_DARK_STEPS", "400")))
             convert(esrgan_module(layers, tile, tail), target)
             prelus = sum(1 for layer in layers if layer[0] == "prelu")
             fused = fuse_prelu(target, target)

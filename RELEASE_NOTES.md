@@ -1,5 +1,15 @@
 ### What's new
 
+- **Fewer blotches in dark areas:** the 8-bit model is trained a second time, on dark, near-flat areas (dark coats,
+  boots, night skies) and against blotches rather than fine grain. On dark scenes the blotches are about a quarter
+  weaker, which is half of the way to 16-bit (0.45 levels, where they were 0.61; 16-bit 0.29), and pages overall come
+  out closer to the full-precision model (46.2 dB, where it was 45.1; line art 40.1, where it was 38.5). It's as fast
+  as before. Pages downloaded before keep the look they were upscaled with.
+- **Saved quality:** the stair steps in dark, near-flat areas came from saving upscaled pages as JPEG at quality 92,
+  not from the model. Upscaled pages are now saved at 97, where the steps are about half as strong, in bigger files.
+  Settings → Downloads → Upscaling → **Saved quality** picks 92, 95, 97 or 99, and the Upscale test measures each on
+  your device: the size of a page, how long saving and opening it take with the reader's own decoder, and how far it
+  is from the result before saving. Tap a line to see your page saved at that quality.
 - **A cleaner 8-bit model:** fine-tuned again on soft gradients and shading as well as line art, with the grain in
   flat areas counted more: a little less grain in skies, glows and hair (44.7 dB against the full-precision model,
   where the last one was 44.5; 16-bit values were 47.0). Pages downloaded before keep the look they were upscaled
