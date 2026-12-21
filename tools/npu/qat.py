@@ -8,8 +8,8 @@ the result is flat, which is where the grain shows. Only the weights move a litt
 calibrated like any 8-bit model. A running average of the weights is kept, which is steadier than the last step's.
 
 Measured with 8-bit rounding simulated against the full-precision result, on soft-gradient crops of manhwa pages and
-on line art: 44.5 dB with line-art tiles alone (200 steps), 45.1 dB with these (400 steps) and the 8-bit model's
-ranges clipped at 99.9% (export_models), both after the app's smoothing. 16-bit values give 47.0 dB.
+on line art, after the app's smoothing: 44.5 dB with line-art tiles alone (200 steps), 44.7 dB with these (400 steps),
+as good or a little better on saturated high-contrast tiles. 16-bit values give 47.0 dB.
 """
 import copy
 import io

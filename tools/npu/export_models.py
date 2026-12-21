@@ -896,9 +896,9 @@ def main() -> None:
                     convert(esrgan_module(layers, tile, tail), target)
                     quantize(target, target, tile, bits)
                 if bits == 8:
-                    # (99.9%: finer steps for nearly every value, for a little clipping of the rarest; measured
-                    # best between 99.5 and 99.999 on soft gradients and line art)
-                    set_ranges(target, clipped_ranges(layers, small, percentile=99.9))
+                    # (99.99%: clipping more, 99.9% say, gives finer steps and a cleaner look on soft gradients, but
+                    # visible errors on saturated, high-contrast tiles: 38.0 dB against 41.7 on this test tile)
+                    set_ranges(target, clipped_ranges(layers, small))
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:
