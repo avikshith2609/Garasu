@@ -258,6 +258,12 @@ object GarasuPageUpscaler {
     /** Whether the GPU beside the NPU was turned off because the app closed while it was upscaling. */
     fun gpuTooCrashed(context: Context): Boolean = prefs(context).getBoolean(PREF_GPU_CRASHED, false)
 
+    /** The Upscale test's finding: the NPU and the GPU at once give enough more pages ([faster]) or not. */
+    fun setGpuToo(context: Context, faster: Boolean) {
+        if (faster) retryGpuToo(context)
+        readerPreferences.garasuUpscaleGpuToo.set(faster)
+    }
+
     /** Switched on again: the GPU is tried again beside the NPU. */
     fun retryGpuToo(context: Context) {
         prefs(context).edit().putBoolean(PREF_GPU_CRASHED, false).apply()

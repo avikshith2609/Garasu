@@ -258,9 +258,10 @@ private sealed interface UpscaleTestState {
 
 /**
  * Pages' model ([model]) on the band in more than one lane at once: one part alone on the NPU in [alone] ms; two
- * at once on the NPU in [twoAtOnce] ms in all ([faster]: enough to use for downloads), or why not ([twoError]);
- * and the NPU and the GPU at once, each part's time ([npuBesideGpu], [gpuBesideNpu]) and the GPU's alone
- * ([gpuAlone]), or why not ([gpuError]; null too when this device or build can't use the GPU beside the NPU).
+ * at once on the NPU in [twoAtOnce] ms in all ([faster]: downloads do that now), or why not ([twoError]); and the
+ * NPU and the GPU at once, each part's time ([npuBesideGpu], [gpuBesideNpu]) and the GPU's alone ([gpuAlone]), or
+ * why not ([gpuError]; null too when this device or build can't use the GPU beside the NPU). [gpuFaster]:
+ * downloads use the GPU too now.
  */
 private data class Together(
     val model: GarasuNpu.Model,
@@ -268,6 +269,7 @@ private data class Together(
     val twoAtOnce: Long? = null,
     val faster: Boolean = false,
     val twoError: String? = null,
+    val gpuFaster: Boolean = false,
     val gpuAlone: Long? = null,
     val npuBesideGpu: Long? = null,
     val gpuBesideNpu: Long? = null,
@@ -569,12 +571,9 @@ private suspend fun measureTogether(context: Context, band: Bitmap, model: Garas
             meanDifference(single, other) < 0.001
         first?.recycle()
         other?.recycle()
-        // Worth it from 1.25 times the pages
-        val faster = same && both * 5 <= alone * 8
-        GarasuPageUpscaler.setTwoAtOnce(context, faster)
         result = result.copy(
             twoAtOnce = both,
-            faster = faster,
+            faster = same,
             twoError = if (same) null else GarasuNpu.lastError(second) ?: "the two results differ",
         )
     }
@@ -613,7 +612,23 @@ private suspend fun measureTogether(context: Context, band: Bitmap, model: Garas
         }
     }
     single.recycle()
-    return result
+
+    // What downloads do from now on: whichever gives more pages than the NPU alone, by enough to be worth it (two
+    // at once from 1.25 times the pages, the GPU from 1.2 times: running beside the NPU can slow it down)
+    val twoGain = result.twoAtOnce?.takeIf { result.faster }?.let { 2.0 * alone / it.coerceAtLeast(1) } ?: 0.0
+    val gpuGain = gpuGain(result) ?: 0.0
+    val useTwo = twoGain >= 1.25 && twoGain >= gpuGain
+    val useGpu = gpuGain >= 1.2 && gpuGain > twoGain
+    GarasuPageUpscaler.setTwoAtOnce(context, useTwo)
+    if (gpuGain > 0.0) GarasuPageUpscaler.setGpuToo(context, useGpu)
+    return result.copy(faster = useTwo, gpuFaster = useGpu)
+}
+
+/** How many times the pages of the NPU alone the NPU and the GPU give at once, or null if that wasn't timed. */
+private fun gpuGain(together: Together): Double? {
+    val npu = together.npuBesideGpu ?: return null
+    val gpu = together.gpuBesideNpu ?: return null
+    return (1.0 / npu.coerceAtLeast(1) + 1.0 / gpu.coerceAtLeast(1)) * together.alone
 }
 
 /** The mean difference between two images of the same size, from 0 to 1 (every 4th pixel of every 4th row). */
@@ -1002,9 +1017,8 @@ private fun TogetherLines(together: Together?, crashed: GarasuPageUpscaler.Lane?
         val npu = together.npuBesideGpu
         val gpu = together.gpuBesideNpu
         val gpuAlone = together.gpuAlone
-        if (npu != null && gpu != null && gpuAlone != null) {
-            // Parts a second with both, against the NPU alone
-            val gain = (1.0 / npu.coerceAtLeast(1) + 1.0 / gpu.coerceAtLeast(1)) * together.alone
+        val gain = gpuGain(together)
+        if (npu != null && gpu != null && gpuAlone != null && gain != null) {
             add(
                 stringResource(
                     KMR.strings.garasu_upscale_test_with_gpu,
@@ -1013,6 +1027,15 @@ private fun TogetherLines(together: Together?, crashed: GarasuPageUpscaler.Lane?
                     formatDuration(gpu),
                     formatDuration(together.alone),
                     formatDuration(gpuAlone),
+                ),
+            )
+            add(
+                stringResource(
+                    if (together.gpuFaster) {
+                        KMR.strings.garasu_upscale_test_with_gpu_on
+                    } else {
+                        KMR.strings.garasu_upscale_test_with_gpu_off
+                    },
                 ),
             )
         } else if (together.gpuError != null) {

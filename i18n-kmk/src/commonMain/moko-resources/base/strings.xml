@@ -135,7 +135,7 @@
     <string name="garasu_upscale_runs_on_nothing">Nothing: there\'s no NPU it can use here. Turn on the GPU fallback to use the GPU.</string>
     <string name="garasu_upscale_gpu_fallback">Use the GPU when the NPU can\'t</string>
     <string name="garasu_upscale_gpu_too">Use the GPU too</string>
-    <string name="garasu_upscale_gpu_too_summary">Downloads also upscale pages on the GPU, beside the NPU: more pages at once, but the device gets warmer and uses more battery</string>
+    <string name="garasu_upscale_gpu_too_summary">Downloads also upscale pages on the GPU, beside the NPU. The Upscale test switches this on only where it\'s faster: on some devices the GPU slows the NPU down. Warmer, and more battery</string>
     <string name="garasu_upscale_gpu_too_crashed">Turned off: the app closed while the GPU was upscaling. Switch it on to try again</string>
     <string name="garasu_upscale_two_at_once">Two pages at once on the NPU</string>
     <string name="garasu_upscale_two_at_once_untested">Not tried yet. Long-press a page in the reader, tap Upscale, and the test finds out whether it's faster here</string>
@@ -180,6 +180,8 @@
     <string name="garasu_upscale_test_two_at_once_failed">Two at once on the NPU didn't work (%1$s): downloads upscale one page at a time on it.</string>
     <string name="garasu_upscale_test_two_crashed">Two at once on the NPU closed the app last time: downloads upscale one page at a time on it.</string>
     <string name="garasu_upscale_test_with_gpu">NPU and GPU at once: %1$s× the pages of the NPU alone · a part each in %2$s and %3$s (alone: %4$s and %5$s)</string>
+    <string name="garasu_upscale_test_with_gpu_on">Downloads now use the GPU too.</string>
+    <string name="garasu_upscale_test_with_gpu_off">Not worth it here: downloads don\'t use the GPU (it slows the NPU down more than it adds).</string>
     <string name="garasu_upscale_test_with_gpu_failed">The GPU couldn't run beside the NPU (%1$s).</string>
     <string name="garasu_upscale_test_gpu_crashed">The NPU and the GPU at once closed the app last time: downloads no longer use the GPU (Settings → Downloads).</string>
     <string name="garasu_upscale_test_npu_difference">%1$s: differs from full precision by %2$s on average</string>
