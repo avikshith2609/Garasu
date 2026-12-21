@@ -137,6 +137,8 @@
     <string name="garasu_upscale_gpu_fallback">Use the GPU when the NPU can\'t</string>
     <string name="garasu_upscale_mixed">16-bit for soft shading</string>
     <string name="garasu_upscale_mixed_summary">The parts of a page with soft shading that changes across them (glows, skin, hair, coloured skies) are upscaled with 16-bit values, where 8 bits show grain. Line art, text, flat areas and calm gradients stay 8-bit. Slower and warmer than 8-bit alone, faster than all 16-bit</string>
+    <string name="garasu_upscale_quality">Saved quality</string>
+    <string name="garasu_upscale_quality_summary">JPEG quality %1$d. Higher keeps dark, near-flat areas free of stair steps, in bigger files that take a little longer to open. The Upscale test measures each one on this device</string>
     <string name="garasu_upscale_gpu_too">Use the GPU too</string>
     <string name="garasu_upscale_gpu_too_summary">Downloads also upscale pages on the GPU, beside the NPU. The Upscale test switches this on only where it\'s faster: on some devices the GPU slows the NPU down. Warmer, and more battery</string>
     <string name="garasu_upscale_gpu_too_crashed">Turned off: the app closed while the GPU was upscaling. Switch it on to try again</string>
@@ -190,7 +192,10 @@
     <string name="garasu_upscale_test_npu_skipped">%1$d flat tiles skipped</string>
     <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms running, with %5$s ms of copying alongside</string>
     <string name="garasu_upscale_test_npu_pick">Tap a line to show that version</string>
+    <string name="garasu_upscale_test_save">Saved at %1$d: %2$s a page, saving %3$d ms, opening %4$d ms, %5$s off</string>
+    <string name="garasu_upscale_test_save_now">Pages are saved at %1$d now (Settings → Downloads). Tap a line to see the 8-bit result saved at that quality</string>
     <string name="garasu_upscale_test_together_working">Trying two pages at once…</string>
+    <string name="garasu_upscale_test_saving">Saving the result at each quality…</string>
     <string name="garasu_upscale_test_two_at_once">Two at once on the NPU (%1$s): two parts in %2$s, one alone %3$s · %4$s× the pages</string>
     <string name="garasu_upscale_test_two_at_once_on">Downloads now upscale two pages at once on the NPU.</string>
     <string name="garasu_upscale_test_two_at_once_off">Not worth it here: downloads upscale one page at a time on the NPU.</string>

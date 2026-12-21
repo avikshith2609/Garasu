@@ -233,6 +233,16 @@ object SettingsDownloadScreen : SearchableSettings {
                     subtitle = stringResource(KMR.strings.garasu_upscale_mixed_summary),
                     enabled = available,
                 ),
+                // The JPEG quality upscaled pages are saved at (the Upscale test measures each)
+                Preference.PreferenceItem.ListPreference(
+                    preference = readerPreferences.garasuUpscaleQuality,
+                    entries = GarasuPageUpscaler.QUALITIES.associateWith { it.toString() }.toImmutableMap(),
+                    title = stringResource(KMR.strings.garasu_upscale_quality),
+                    subtitleProvider = { value, _ ->
+                        stringResource(KMR.strings.garasu_upscale_quality_summary, value)
+                    },
+                    enabled = available,
+                ),
                 // Downloads: the GPU beside the NPU, and two pages at once on the NPU (as the Upscale test found)
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.garasuUpscaleGpuToo,

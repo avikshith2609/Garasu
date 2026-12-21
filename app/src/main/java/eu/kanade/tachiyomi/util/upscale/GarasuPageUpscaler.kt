@@ -96,7 +96,14 @@ object GarasuPageUpscaler {
         }
     }
 
-    private const val QUALITY = 92
+    /*
+     * The upscaled pages' JPEG quality (Settings → Downloads; the Upscale test measures each here). At 92, near-flat
+     * dark areas (a dark coat, a night sky) came out in stair steps along the 8 and 16 px blocks, as each block is
+     * rounded to one level; higher keeps more of each block's shading, in bigger files that take longer to open.
+     */
+    val QUALITIES = listOf(92, 95, 97, 99)
+
+    fun quality(): Int = readerPreferences.garasuUpscaleQuality.get().coerceIn(QUALITIES.first(), 100)
 
     /** No image file can be wider or taller than this (JPEG's limit). */
     private const val MAX_SIDE = 65_535
@@ -821,7 +828,7 @@ object GarasuPageUpscaler {
                     markBroken(context)
                     return Result.Broken
                 }
-                val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+                val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, quality(), it) }
                 val bits = if (mixed && GarasuNpu.lastPreciseTiles(native) > 0) MIXED_BITS else bitsOf(used)
                 if (written) onUpscaled(How(accelerator, bits))
                 // (only pages all with the app open, or all outside it)

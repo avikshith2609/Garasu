@@ -139,6 +139,10 @@ class ReaderPreferences(
     // faster: on some devices it slows the NPU down)
     val garasuUpscaleGpuToo: Preference<Boolean> =
         preferenceStore.getBoolean("pref_garasu_upscale_gpu_too", false)
+
+    // Garasu: the JPEG quality upscaled pages are saved at (GarasuPageUpscaler.QUALITIES)
+    val garasuUpscaleQuality: Preference<Int> =
+        preferenceStore.getInt("pref_garasu_upscale_quality", 97)
     // KMK <--
 
     // KMK -->

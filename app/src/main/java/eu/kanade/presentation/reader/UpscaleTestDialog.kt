@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,6 +71,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.decoder.ImageDecoder
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassExtendedFab
@@ -77,6 +79,8 @@ import tachiyomi.presentation.core.glass.GlassIconButton
 import tachiyomi.presentation.core.glass.GlassSegmentedControl
 import tachiyomi.presentation.core.glass.GlassSurface
 import tachiyomi.presentation.core.i18n.stringResource
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -135,6 +139,8 @@ fun UpscaleTestDialog(
                     Progress(stringResource(KMR.strings.garasu_upscale_test_npu_preparing))
                 current == UpscaleTestState.Measuring ->
                     Progress(stringResource(KMR.strings.garasu_upscale_test_together_working))
+                current == UpscaleTestState.Saving ->
+                    Progress(stringResource(KMR.strings.garasu_upscale_test_saving))
                 current is UpscaleTestState.Upscaling -> Progress(
                     if (current.retrying) {
                         stringResource(KMR.strings.garasu_upscale_test_retrying, modeName(current.mode))
@@ -228,6 +234,9 @@ private sealed interface UpscaleTestState {
 
     /** Trying two pages at once on the NPU, and the NPU and the GPU at once. */
     data object Measuring : UpscaleTestState
+
+    /** Saving the result at each JPEG quality pages can be saved at, and opening it again. */
+    data object Saving : UpscaleTestState
     data class Upscaling(val mode: Int, val retrying: Boolean) : UpscaleTestState
     data object Unavailable : UpscaleTestState
     data object Failed : UpscaleTestState
@@ -253,6 +262,8 @@ private sealed interface UpscaleTestState {
         val npuModel: GarasuNpu.Model? = null,
         /** On the NPU with Real-ESRGAN: lanes at once. */
         val together: Together? = null,
+        /** On the NPU with Real-ESRGAN: the 8-bit result saved at each quality pages can be saved at. */
+        val saves: List<SaveRun> = emptyList(),
     ) : UpscaleTestState
 }
 
@@ -289,6 +300,20 @@ private data class TileRun(
     val image: ImageBitmap? = null,
     /** The 8-bit model with the 16-bit one for tiles of soft shading, as pages are done. */
     val mixed: Boolean = false,
+)
+
+/**
+ * The band's result saved as a JPEG at [quality] and opened again with the reader's decoder: the file's [bytes], and
+ * the median time of a few saves ([saveMillis]) and openings ([openMillis]), for the band. [difference] is how far
+ * the opened image is from the result before saving (0 to 1).
+ */
+private data class SaveRun(
+    val quality: Int,
+    val bytes: Int,
+    val saveMillis: Double,
+    val openMillis: Double,
+    val difference: Double,
+    val image: ImageBitmap,
 )
 
 private suspend fun runUpscaleTest(
@@ -518,6 +543,15 @@ private suspend fun runNpu(
             null
         }
 
+        // The 8-bit result saved at each quality, as pages are saved, and opened as the reader opens them
+        val saves = runs.firstOrNull { it.model == GarasuNpu.Model.RealEsrgan420Int8 && !it.mixed }?.image
+            ?.takeIf { engine == ENGINE_NPU_ESRGAN && !gpu }
+            ?.let { image ->
+                onProgress(UpscaleTestState.Saving)
+                measureSaving(image.asAndroidBitmap())
+            }
+            .orEmpty()
+
         val anime4k = model != GarasuNpu.Model.RealEsrgan
         val note = if (anime4k && GarasuAnime4K.prepare(context, GarasuPageUpscaler.variant())) {
             GarasuAnime4K.upscale2x(band)?.let { gpu ->
@@ -541,8 +575,44 @@ private suspend fun runNpu(
             tileRuns = runs,
             npuModel = bestModel.takeIf { models.size > 1 },
             together = measured,
+            saves = saves,
         )
     }
+}
+
+/** The median of [times]. */
+private fun median(times: List<Double>): Double = times.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+
+/**
+ * [upscaled] saved at each quality pages can be saved at ([GarasuPageUpscaler.QUALITIES]), as pages are saved, and
+ * opened again five times each with the reader's decoder.
+ */
+private fun measureSaving(upscaled: Bitmap): List<SaveRun> = GarasuPageUpscaler.QUALITIES.mapNotNull { quality ->
+    val tries = 5
+    var bytes = ByteArray(0)
+    val saves = mutableListOf<Double>()
+    repeat(tries) {
+        val stream = ByteArrayOutputStream(upscaled.byteCount / 8)
+        val start = System.nanoTime()
+        if (!upscaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)) return@mapNotNull null
+        saves += (System.nanoTime() - start) / 1e6
+        bytes = stream.toByteArray()
+    }
+    var opened: Bitmap? = null
+    val opens = mutableListOf<Double>()
+    repeat(tries) {
+        opened?.recycle()
+        val start = System.nanoTime()
+        val decoder = ImageDecoder.newInstance(ByteArrayInputStream(bytes)) ?: return@mapNotNull null
+        opened = try {
+            decoder.decode()
+        } finally {
+            decoder.recycle()
+        }
+        opens += (System.nanoTime() - start) / 1e6
+    }
+    val image = opened ?: return@mapNotNull null
+    SaveRun(quality, bytes.size, median(saves), median(opens), meanDifference(upscaled, image), image.asImageBitmap())
 }
 
 /** [block]'s result and how long it took, in ms. */
@@ -810,7 +880,9 @@ private fun Comparison(
     var split by remember { mutableFloatStateOf(0.5f) }
     // The NPU model shown (the fastest at first; a tap on another's line shows that one)
     var shown by remember(result) { mutableStateOf(result.tileRuns.firstOrNull { it.model == result.npuModel }) }
-    val upscaledImage = shown?.image ?: result.upscaled
+    // A saved version, when one of those lines was tapped
+    var shownSave by remember(result) { mutableStateOf<SaveRun?>(null) }
+    val upscaledImage = shownSave?.image ?: shown?.image ?: result.upscaled
     val millis = shown?.millis ?: result.millis
     val pageMillis = if (shown != null && result.millis > 0) {
         result.pageMillis * millis / result.millis
@@ -922,10 +994,13 @@ private fun Comparison(
                     } else {
                         npuVariant(run.model)
                     }
-                    val selected = run === shown
+                    val selected = run === shown && shownSave == null
                     val lineColor = if (selected) Color.White else Color.White.copy(alpha = 0.7f)
                     val lineWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                    val pick = Modifier.clickable(enabled = run.image != null) { shown = run }
+                    val pick = Modifier.clickable(enabled = run.image != null) {
+                        shown = run
+                        shownSave = null
+                    }
                     Text(
                         text = if (run.error != null || timings == null) {
                             stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, label, run.error ?: "")
@@ -974,6 +1049,8 @@ private fun Comparison(
                     }
                 }
                 TogetherLines(result.together, crashedTogether)
+                val pageScale = result.pageMillis.toDouble() / result.millis.coerceAtLeast(1)
+                SaveLines(result.saves, pageScale, shownSave) { shownSave = it }
                 if (result.tileRuns.count { it.image != null } > 1) {
                     Text(
                         text = stringResource(KMR.strings.garasu_upscale_test_npu_pick),
@@ -1020,6 +1097,37 @@ private fun Comparison(
             }
         }
     }
+}
+
+/**
+ * What saving the result at each quality took ([saves]), per page ([pageScale]: a page over the band), each line
+ * showing that version when tapped ([onPick]; [shown] is the one shown).
+ */
+@Composable
+private fun SaveLines(saves: List<SaveRun>, pageScale: Double, shown: SaveRun?, onPick: (SaveRun) -> Unit) {
+    if (saves.isEmpty()) return
+    for (save in saves) {
+        val selected = save === shown
+        Text(
+            text = stringResource(
+                KMR.strings.garasu_upscale_test_save,
+                save.quality,
+                String.format(Locale.getDefault(), "%.1f MB", save.bytes * pageScale / 1_000_000),
+                (save.saveMillis * pageScale).roundToInt(),
+                (save.openMillis * pageScale).roundToInt(),
+                String.format(Locale.getDefault(), "%.2f%%", save.difference * 100),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.clickable { onPick(save) },
+        )
+    }
+    Text(
+        text = stringResource(KMR.strings.garasu_upscale_test_save_now, GarasuPageUpscaler.quality()),
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White.copy(alpha = 0.6f),
+    )
 }
 
 /** What [together] found (lanes at once), and a lane turned off because it closed the app last time. */
