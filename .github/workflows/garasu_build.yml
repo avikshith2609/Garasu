@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - '**'
+      # (training branches: see npu_train.yml)
+      - '!train/**'
     paths-ignore:
       - '**.md'
   workflow_dispatch:
