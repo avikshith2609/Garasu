@@ -1,5 +1,7 @@
 ### What's new
 
+- **A tidier queue on tablets:** on wide screens each download keeps its titles on the left and its bars in a
+  column on the right, the same width on every row, with their counts lined up, instead of bars across the screen.
 - **Downloads finish in order:** the NPU takes the first chapter in the queue's pages first, so chapters finish one
   after another instead of all creeping along together. Several still download at once.
 - **The GPU beside the NPU:** downloads also upscale pages on the GPU at the same time (Settings → Downloads →

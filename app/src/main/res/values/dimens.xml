@@ -1,4 +1,7 @@
 <resources>
     <dimen name="appwidget_background_radius">16dp</dimen>
     <dimen name="appwidget_inner_radius">12dp</dimen>
+
+    <!-- KMK: Garasu, the download queue's bars on wide screens (layout-w720dp/download_item.xml) -->
+    <dimen name="garasu_download_bar_width">320dp</dimen>
 </resources>
