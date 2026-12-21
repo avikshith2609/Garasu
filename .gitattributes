@@ -16,6 +16,8 @@
 *.ico binary
 *.gz binary
 *.zip binary
+# (trained weights: tools/train)
+*.npz binary
 *.7z binary
 *.ttf binary
 *.eot binary
