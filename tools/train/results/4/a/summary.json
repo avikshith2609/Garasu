@@ -1,0 +1,1 @@
+{"variant": "a", "config": {"lr": 3e-05, "batch": 10, "patch": 80, "low": 4.0, "flat": 2.0, "ema": 0.995}, "steps": 7202, "best_step": 6802, "best_goodness": 21.75}
