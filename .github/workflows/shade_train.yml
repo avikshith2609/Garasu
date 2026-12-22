@@ -54,7 +54,7 @@ jobs:
             python -u tools/shade/make_data.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
               --part $part --few --out "$RUNNER_TEMP/few/part$part.npz"
           done
-          for variant in a b c d e; do
+          for variant in a d e; do
             python -u tools/shade/shade_net.py --data "$RUNNER_TEMP/few" --variant $variant \
               --out "$RUNNER_TEMP/tried" --minutes 1 --score-every 0.4
           done
@@ -151,7 +151,7 @@ jobs:
             echo "couldn't push this time"
           }
           python -u tools/shade/shade_net.py --data "$RUNNER_TEMP/data" --variant "$VARIANT" --out "$results" \
-            --minutes 90 &
+            --minutes 120 &
           trainer=$!
           while kill -0 $trainer 2>/dev/null; do
             sleep 60

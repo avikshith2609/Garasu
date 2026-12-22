@@ -123,12 +123,16 @@ def loss_of(change, cells, truth, smooth, config):
     with torch.no_grad():
         light = box(truth[:, :1], 9)
         dark = (75 / (light + 15)).clamp(0.7, 3.5)
-        near = F.max_pool2d((truth[:, :1] > 125).float(), 21, 1, 10)
+        near = F.max_pool2d(F.max_pool2d((truth[:, :1] > 125).float(), 4), 5, 1, 2)       # (within about 10 cells)
+        near = F.interpolate(near, scale_factor=4, mode="nearest")
         weight = smooth * dark * (1 + near * (light < 90))
     held = left * smooth
     loss = (left.abs() * weight).mean() + config["quiet"] * (change.abs() * (1 - smooth)).mean()
-    for size in (3, 7, 15, 31):
-        loss = loss + config["low"] / 4 * (box(held, size).abs() * weight).mean()
+    # (averages over 3, 7, about 14 and 28 cells; the wide ones from cells averaged already, or they'd take most of the
+    # time)
+    for size, first in ((3, 1), (7, 1), (7, 2), (7, 4)):
+        d, w = (held, weight) if first == 1 else (F.avg_pool2d(held, first), F.avg_pool2d(weight, first))
+        loss = loss + config["low"] / 4 * (box(d, size).abs() * w).mean()
     return loss
 
 
