@@ -1,0 +1,1 @@
+{"variant": "j", "config": {"lr": 1e-05, "batch": 10, "patch": 80, "low": 4.0, "flat": 2.0, "line": 5.0, "ema": 0.998, "first": "results/4/a/best.npz"}, "steps": 3756, "best_step": 3756, "best_goodness": 36.629}
