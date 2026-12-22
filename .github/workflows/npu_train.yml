@@ -1,6 +1,7 @@
-# Garasu: trains the 8-bit NPU model further (tools/train/train_anime.py) on anime film frames, on pushes to train/**
-# branches. Each variant is its own job (a few hours on the CPU); a last job commits what they made (metrics, the final
-# and the best weights) to the same branch, under tools/train/results/<run number>/.
+# Garasu: trains the 8-bit NPU model further (tools/train/train_shading.py) on faint shading, on pushes to train/**
+# branches. Each variant is its own job (a few hours on the CPU), and puts its scores and weights so far on the same
+# branch every ten minutes, under tools/train/results/<run number>/<variant>/. (Pushes made with a workflow's own token
+# don't start workflows.)
 name: Train the 8-bit model
 
 on:
@@ -8,7 +9,7 @@ on:
     branches:
       - 'train/**'
     paths:
-      - 'tools/train/**'
+      - 'tools/train/*.py'
       - '.github/workflows/npu_train.yml'
 
 permissions:
@@ -18,11 +19,11 @@ jobs:
   train:
     name: Variant ${{ matrix.variant }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
-        variant: [a, b, c, d]
+        variant: [a, b, c, d, e]
     steps:
       - name: Clone repo
         uses: actions/checkout@v4
@@ -32,55 +33,53 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Get the model and the frames
+      - name: Get the model and the drawings
         run: |
           set -e
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/realesrgan.zip" \
             https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip
-          mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/frames"
+          mkdir -p "$RUNNER_TEMP/model" "$RUNNER_TEMP/frames" "$RUNNER_TEMP/pages"
           unzip -q -j -o "$RUNNER_TEMP/realesrgan.zip" '*realesr-animevideov3-x2.*' -d "$RUNNER_TEMP/model"
           # AnimeGAN's dataset: 256 px frames of Hayao, Paprika, Shinkai and Summer Wars
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/dataset.zip" \
             https://github.com/TachibanaYoshino/AnimeGAN/releases/download/dataset-1/dataset.zip
           unzip -q "$RUNNER_TEMP/dataset.zip" 'Hayao/style/*' 'Paprika/style/*' 'Shinkai/style/*' 'SummerWar/style/*' \
             -d "$RUNNER_TEMP/frames"
-          ls "$RUNNER_TEMP/model"; for d in "$RUNNER_TEMP"/frames/*/style; do echo "$d: $(ls "$d" | wc -l)"; done
+          # Pepper&Carrot, by David Revoy (CC BY 4.0, https://www.peppercarrot.com): pages without text
+          for n in $(seq -w 1 23); do
+            GIT_LFS_SKIP_SMUDGE=1 git clone -q --depth 1 "https://github.com/Deevad/peppercarrot_ep${n}_translation" \
+              "$RUNNER_TEMP/pages/peppercarrot_ep${n}_translation" || echo "episode $n: not there"
+          done
+          ls "$RUNNER_TEMP/pages" | wc -l
 
       - name: Train
-        run: |
-          pip install -q numpy==1.26.4 pillow opencv-python-headless==4.10.0.84
-          python tools/train/train_anime.py --frames "$RUNNER_TEMP/frames" \
-            --ncnn-model "$RUNNER_TEMP/model/realesr-animevideov3-x2" --variant ${{ matrix.variant }} --out results
-
-      - name: Keep the results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: results-${{ matrix.variant }}
-          path: results
-
-  commit:
-    name: Commit the results
-    needs: train
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Clone repo
-        uses: actions/checkout@v4
-
-      - name: Get the results
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Commit
+        env:
+          VARIANT: ${{ matrix.variant }}
         run: |
           set -e
-          dir="tools/train/results/${{ github.run_number }}"
-          mkdir -p "$dir"
-          for a in artifacts/*/; do cp -r "$a"* "$dir"/ || true; done
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy==1.26.4 pillow opencv-python-headless==4.10.0.84
+          results="tools/train/results/${{ github.run_number }}"
+          mkdir -p "$results"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tools/train/results
-          git commit -m "Training run ${{ github.run_number }}: results" || exit 0
-          git push
+          put() {
+            git add "$results/$VARIANT" && git commit -qm "Training run ${{ github.run_number }}, $VARIANT: $1" || return 0
+            for try in 1 2 3 4 5 6; do
+              git pull -q --rebase && git push -q && return 0
+              sleep $((RANDOM % 15 + 3))
+            done
+            echo "couldn't push this time"
+          }
+          python -u tools/train/train_shading.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
+            --ncnn-model "$RUNNER_TEMP/model/realesr-animevideov3-x2" --variant "$VARIANT" --out "$results" \
+            --minutes 150 &
+          trainer=$!
+          while kill -0 $trainer 2>/dev/null; do
+            sleep 60
+            minutes=$((${minutes:-0} + 1))
+            if [ $((minutes % 10)) = 5 ]; then put "so far" || true; fi
+          done
+          code=0; wait $trainer || code=$?
+          put "done" || true
+          exit $code
