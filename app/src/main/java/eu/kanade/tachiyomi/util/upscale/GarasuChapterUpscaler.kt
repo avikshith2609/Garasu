@@ -385,6 +385,7 @@ object GarasuChapterUpscaler {
     /** The reader's scrolling: work waits while it's true. */
     fun setScrolling(busy: Boolean) {
         scrolling.value = busy
+        GarasuGradients.setScrolling(busy)
     }
 
     fun isScrolling(): Boolean = scrolling.value
@@ -403,7 +404,7 @@ object GarasuChapterUpscaler {
     /** The reader closed. */
     fun stopReading() {
         reading.value = null
-        scrolling.value = false
+        setScrolling(false)
         bump()
     }
 

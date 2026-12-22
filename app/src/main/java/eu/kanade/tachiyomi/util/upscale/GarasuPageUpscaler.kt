@@ -812,9 +812,17 @@ object GarasuPageUpscaler {
         val started = SystemClock.elapsedRealtime()
         val openAtStart = timed && GarasuBackgroundStats.isAppOpen()
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val page = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return kept(Kept.Unreadable)
+        // (heavy work on a page nobody waits for gives way to the screen, here and below)
+        val page = giving(way = yieldToReader()) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }
+            ?: return kept(Kept.Unreadable)
         try {
-            val upscaled = GarasuNpu.upscale2x(page, native, batchOf(lane), if (mixed) MIXED_GENTLE else -1f) {
+            val upscaled = GarasuNpu.upscale2x(
+                source = page,
+                lane = native,
+                batch = batchOf(lane),
+                gentleShare = if (mixed) MIXED_GENTLE else -1f,
+                giveWay = yieldToReader,
+            ) {
                 // Work that was stopped (the reader wants another page at once) gives the lane up between tiles
                 currentCoroutineContext().ensureActive()
                 // So does work below a page that's waiting; when it has the lane back, its model comes back too
@@ -843,8 +851,10 @@ object GarasuPageUpscaler {
                     return Result.Broken
                 }
                 // (the lane is free again: the next page is on the NPU meanwhile)
-                GarasuGradients.even(upscaled)
-                val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, quality(), it) }
+                GarasuGradients.even(upscaled, waitedFor = !yieldToReader())
+                val written = open().buffered().use {
+                    giving(way = yieldToReader()) { upscaled.compress(Bitmap.CompressFormat.JPEG, quality(), it) }
+                }
                 val bits = if (mixed && GarasuNpu.lastPreciseTiles(native) > 0) MIXED_BITS else bitsOf(used)
                 if (written) onUpscaled(How(accelerator, bits))
                 // (only pages all with the app open, or all outside it)

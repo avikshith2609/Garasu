@@ -537,7 +537,7 @@ private suspend fun runNpu(
         runs.firstOrNull { it.model == eight && !it.mixed && it.image != null }?.let { run ->
             val page = run.image?.asAndroidBitmap()?.copy(Bitmap.Config.ARGB_8888, true) ?: return@let
             val start = System.nanoTime()
-            if (GarasuGradients.even(page)) {
+            if (GarasuGradients.even(page, waitedFor = true)) {
                 val millis = (System.nanoTime() - start) / 1e6
                 val difference = reference?.let { meanDifference(it, page) }
                 runs += run.copy(difference = difference, image = page.asImageBitmap(), evenMillis = millis)

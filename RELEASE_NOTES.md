@@ -1,5 +1,9 @@
 ### What's new
 
+- **Fixed: scrolling that stuttered while pages ahead were upscaled:** r149's evening out of faint shading took four
+  threads at full priority each time a page was done, also while you scrolled. That froze the screen for moments at a
+  time, and a swipe could stop dead where you let go instead of gliding on. Now all the heavy work on pages ahead and
+  downloads gives way to the screen, and this step uses two threads and slows down while you scroll.
 - **Dark, faint shading:** panels that are nearly black, or fade to black, came out with bands and patches with a tint
   of their own. The 8-bit model's last step could only make colours in jumps of 1.9 levels (of 255), which shows most
   in shading a few levels wide; now it's one level, at the same speed. And before a page is saved its faint shading

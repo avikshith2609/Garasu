@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +28,12 @@ struct GradientOptions {
     float chroma = 1.5f;        // and from its colour (each of the two values it's made of)
     float ditherLuma = 0.25f;   // the noise's strength (standard deviation, levels)
     float ditherChroma = 0.25f;
-    int threads = 4;
+    int threads = 2;
+    // Called at the start of each thread, the caller's too (to give it a low priority, say)
+    void (*started)() = nullptr;
+    // While this is true, a thread rests three times as long as each part took: the reader is scrolling, and what's
+    // on screen comes first
+    const std::atomic<bool>* gently = nullptr;
 };
 
 class Gradients {
@@ -55,7 +61,13 @@ public:
                                       static_cast<int>(static_cast<int64_t>(h) * (i + 1) / chunks), options, noise));
         }
         std::vector<std::thread> threads;
-        for (int i = 1; i < chunks; i++) threads.emplace_back([&parts, i] { parts[i].work(); });
+        for (int i = 1; i < chunks; i++) {
+            threads.emplace_back([&parts, &options, i] {
+                if (options.started) options.started();
+                parts[i].work();
+            });
+        }
+        if (options.started) options.started();
         parts[0].work();
         for (std::thread& t : threads) t.join();
     }
@@ -191,29 +203,37 @@ private:
         column_.resize(w_ + 2);
         busy_.resize(first_[0].size());
         for (int y0 = from_; y0 < to_; y0 += kBand) {
-            const int y1 = std::min(to_, y0 + kBand);
-            const int rows = y1 - y0 + 2 * kReach;
-            // The rows above were changed already (their originals were kept), those below not yet
-            for (int c = 0; c < 3; c++) std::copy(above_[c].begin(), above_[c].end(), first_[c].begin());
-            for (int i = kReach; i < rows; i++) {
-                const int y = y0 - kReach + i;
-                if (y < to_) {
-                    half(y, first_, i);
-                } else {
-                    for (int c = 0; c < 3; c++) {
-                        const int16_t* from = below_[c].data() + static_cast<size_t>(y - to_) * w_;
-                        std::copy(from, from + w_, first_[c].begin() + static_cast<ptrdiff_t>(i) * w_);
-                    }
+            const auto begun = std::chrono::steady_clock::now();
+            part(y0, std::min(to_, y0 + kBand));
+            if (o_.gently && o_.gently->load(std::memory_order_relaxed)) {
+                std::this_thread::sleep_for(3 * (std::chrono::steady_clock::now() - begun));
+            }
+        }
+    }
+
+    // Rows y0 to y1 (at half size)
+    void part(int y0, int y1) {
+        const int rows = y1 - y0 + 2 * kReach;
+        // The rows above were changed already (their originals were kept), those below not yet
+        for (int c = 0; c < 3; c++) std::copy(above_[c].begin(), above_[c].end(), first_[c].begin());
+        for (int i = kReach; i < rows; i++) {
+            const int y = y0 - kReach + i;
+            if (y < to_) {
+                half(y, first_, i);
+            } else {
+                for (int c = 0; c < 3; c++) {
+                    const int16_t* from = below_[c].data() + static_cast<size_t>(y - to_) * w_;
+                    std::copy(from, from + w_, first_[c].begin() + static_cast<ptrdiff_t>(i) * w_);
                 }
             }
-            for (int c = 0; c < 3; c++) {
-                const auto at = first_[c].begin() + static_cast<ptrdiff_t>(y1 - y0) * w_;
-                std::copy(at, at + static_cast<ptrdiff_t>(kReach) * w_, above_[c].begin());
-            }
-            if (plain(rows)) continue;
-            smooth(rows);
-            for (int y = y0; y < y1; y++) write(y, y - y0 + kReach);
         }
+        for (int c = 0; c < 3; c++) {
+            const auto at = first_[c].begin() + static_cast<ptrdiff_t>(y1 - y0) * w_;
+            std::copy(at, at + static_cast<ptrdiff_t>(kReach) * w_, above_[c].begin());
+        }
+        if (plain(rows)) return;
+        smooth(rows);
+        for (int y = y0; y < y1; y++) write(y, y - y0 + kReach);
     }
 
     // [in_] ends up smoothed. Each pass takes the 8 neighbours at its distance (1, 2, 4, 8, 16), weighing 2 for those

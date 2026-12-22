@@ -241,12 +241,14 @@ object GarasuNpu {
      * wait, or throw to stop); null if it couldn't be done. Call [prepare] for the lane first, off the main thread.
      * Mixed ([gentleShare] 0 or more): tiles with that share of soft shading that changes across them go through the
      * lane's other loaded model (the 16-bit one: [prepare] it, then the 8-bit one); [lastPreciseTiles] says how many.
+     * [giveWay]: whether this thread's work gives way to the screen (nobody waits for the page).
      */
     suspend fun upscale2x(
         source: Bitmap,
         lane: Int = 0,
         batch: Int = BATCH,
         gentleShare: Float = -1f,
+        giveWay: () -> Boolean = { false },
         beforeTile: suspend () -> Unit = {},
     ): Bitmap? {
         val state = lanes[lane]
@@ -269,7 +271,10 @@ object GarasuNpu {
             val step = batch.coerceAtLeast(1)
             for (first in 0 until tiles step step) {
                 beforeTile()
-                val result = nativeUpscaleTiles(lane, input, output, first, step, padding, smooth, gentleShare)
+                // (this thread fills, reads and smooths the tiles; the accelerator has its own)
+                val result = giving(way = giveWay()) {
+                    nativeUpscaleTiles(lane, input, output, first, step, padding, smooth, gentleShare)
+                }
                 if (result < 0) {
                     logcat(LogPriority.ERROR) { "Garasu: lane $lane failed ($result) on tiles from $first" }
                     return null
