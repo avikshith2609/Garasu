@@ -11,6 +11,10 @@ What's different from qat.py and train_anime.py, which taught the 8-bit model to
     python tools/train/train_shading.py --frames <AnimeGAN dataset> --pages <Pepper&Carrot repositories>
         --ncnn-model <...x2> --variant a --out <dir> --minutes 150
 
+The first round (five variants, 150 minutes each, all level after about 1,500 steps) made shading better but moved
+lines away from the ideal: 8% of its images had ink lines, and a pixel on a line counted a tenth of a flat one. The
+second round has many more, counts them more, and scores them on their own.
+
 Starts from tools/npu/int8_weights.npz; writes <dir>/<variant>/metrics.jsonl, best.npz and final.npz (to ship one, it
 replaces tools/npu/int8_weights.npz).
 """
@@ -41,12 +45,14 @@ import weights  # noqa: E402
 
 # lr: the start of a cosine down to a fiftieth; low: how much the averaged differences count; flat: how much more a
 # flat pixel counts than one on a line; ema: the running average kept
+# line: how much more a pixel on a line or detail counts; first: the weights to start from (the app's otherwise)
+FIRST = "results/4/a/best.npz"                   # the first round's variant a
 VARIANTS = {
-    "a": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, ema=0.995),
-    "b": dict(lr=1e-4, batch=10, patch=80, low=4.0, flat=2.0, ema=0.995),
-    "c": dict(lr=2e-4, batch=10, patch=80, low=4.0, flat=2.0, ema=0.998),
-    "d": dict(lr=1e-4, batch=10, patch=80, low=10.0, flat=3.0, ema=0.995),
-    "e": dict(lr=1e-4, batch=5, patch=112, low=6.0, flat=2.0, ema=0.998),
+    "f": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=3.0, ema=0.998),
+    "g": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=3.0, ema=0.998, first=FIRST),
+    "h": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=8.0, ema=0.998, first=FIRST),
+    "i": dict(lr=6e-5, batch=10, patch=80, low=6.0, flat=2.0, line=6.0, ema=0.998),
+    "j": dict(lr=1e-5, batch=10, patch=80, low=4.0, flat=2.0, line=5.0, ema=0.998, first=FIRST),
 }
 MARGIN = 8                                       # source pixels at a patch's edge that aren't scored
 SIZE = 128
@@ -229,7 +235,7 @@ def loss_of(out, truth, smooth, config):
         near = F.interpolate(near, scale_factor=2, mode="nearest")
         weight = flat * dark * (1 + near * (light < 0.35))
     inner = (slice(None), slice(None), slice(cut, -cut), slice(cut, -cut))
-    loss = (difference.abs() * (1 + config["flat"] * weight))[inner].mean()
+    loss = (difference.abs() * (1 + config["flat"] * weight + config["line"] * (1 - flat)))[inner].mean()
     held = difference * flat
     for size in (7, 15, 31):
         loss = loss + config["low"] / 3 * (box(held, size).abs() * weight)[inner].mean()
@@ -238,21 +244,23 @@ def loss_of(out, truth, smooth, config):
 
 def score(outputs, tests):
     """Per kind of scene: blotches in flat parts (levels), and dB overall; beside something bright; dB on detail."""
-    rows, beside, detail, every = {}, [], [], []
+    rows, beside, detail, every, lines = {}, [], [], [], []
     for out, (kind, _, truth) in zip(outputs, tests):
         flat = S.flat_part(truth)
         d2 = (out.astype(np.float32) - truth) ** 2
         every.append(10 * np.log10(255 ** 2 / max(d2.mean(), 1e-6)))
+        if kind in ("inked", "made up"):
+            lines.append(every[-1])
         if flat.sum() > 300:
             rows.setdefault(kind, []).append(S.blotches(out, truth, flat))
             near = S.beside_bright(truth, flat)
             if near.sum() > 300:
                 beside.append(S.blotches(out, truth, near))
-        if (~flat).sum() > 3000 and kind in ("day", "made up", "bright over dark"):
+        if (~flat).sum() > 3000 and kind in ("day", "made up", "bright over dark", "inked"):
             detail.append(10 * np.log10(255 ** 2 / max(d2[~flat].mean(), 1e-6)))
     result = {k: round(float(np.mean(v)), 4) for k, v in rows.items()}
     result.update(beside=round(float(np.mean(beside)), 4), detail_db=round(float(np.mean(detail)), 3),
-                  db=round(float(np.mean(every)), 3))
+                  lines_db=round(float(np.mean(lines)), 3), db=round(float(np.mean(every)), 3))
     return result
 
 
@@ -268,7 +276,7 @@ def outputs_of(net, tests, ranges=None, smoothing=True):
 
 def goodness(r):
     seen = np.mean([r["dark"], r["bright over dark"], r["fade to black"], r["night"], r["beside"]])
-    return -10 * seen + 0.5 * r["detail_db"] + 0.25 * r["db"]
+    return -10 * seen + 0.5 * r["detail_db"] + 0.75 * r["lines_db"]
 
 
 def check(net, layers, tail, page):
@@ -326,25 +334,27 @@ def main():
     last = max(i for i, layer in enumerate(equalized) if layer[0] == "conv")
     kernel, bias = m.esrgan_tail(equalized[last][1].astype(np.float32), equalized[last][2].astype(np.float32))
     teacher = Net(equalized, (kernel[:, :, :64], bias, kernel[:, :, 64:])).eval()
-    layers, tail, _ = weights.load(args.start)
+    first = os.path.join(HERE, config["first"]) if "first" in config else args.start
+    layers, tail, _ = weights.load(first)
     student = Net(layers, tail)
 
     # Held-out scenes first (frames and pages never trained on), the same for every variant
     load_sources(args.frames, args.pages, held=True)
     kinds = ["dark"] * 12 + ["bright over dark"] * 16 + ["fade to black"] * 12 + ["night"] * 8 + ["day"] * 10
-    kinds += ["made up"] * 6
+    kinds += ["made up"] * 10 + ["inked"] * 14
     clean, _ = make_scenes((777, kinds))
     rng = np.random.default_rng(778)
     tests = [(k, S.served(rng, c.astype(np.float32)), t.astype(np.float32))
              for k, c, t in zip(kinds, clean, targets(teacher, clean))]
     check(student, layers, tail, tests[20][1])
 
-    metrics = open(out / "metrics.jsonl", "w")
+    (out / "metrics.jsonl").unlink(missing_ok=True)
 
     def note(line):
         line["minutes"] = round((time.time() - began) / 60, 1)
-        metrics.write(json.dumps(line) + "\n")
-        metrics.flush()
+        # (opened each time: the workflow's git puts another file in its place when it syncs)
+        with open(out / "metrics.jsonl", "a") as metrics:
+            metrics.write(json.dumps(line) + "\n")
         told(json.dumps(line))
 
     note({"what": "full precision", **score(outputs_of(teacher, tests, smoothing=False), tests)})

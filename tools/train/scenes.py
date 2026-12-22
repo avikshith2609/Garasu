@@ -169,7 +169,89 @@ def dim(rng, img):
     return np.clip(out + rng.uniform(0, 14, 3), 0, 255).astype(np.float32)
 
 
-KINDS = {"dark": 0.20, "bright over dark": 0.26, "fade to black": 0.14, "night": 0.14, "day": 0.18, "made up": 0.08}
+def crisp(rng, img):
+    """[img] as some sites sharpen or resize it: with halos, or with stepped edges."""
+    if rng.random() < 0.6:
+        soft = cv2.GaussianBlur(img, (0, 0), rng.uniform(0.6, 1.5))
+        return np.clip(img + (img - soft) * rng.uniform(0.4, 1.8), 0, 255)
+    size = img.shape[0]
+    k = rng.uniform(1.15, 1.8)
+    big = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
+    how = [cv2.INTER_NEAREST, cv2.INTER_LINEAR][rng.integers(2)]
+    return np.clip(cv2.resize(big, (size, size), interpolation=how), 0, 255)
+
+
+def blob(rng, n):
+    """A rounded random outline over an [n] px square."""
+    c = rng.uniform(-0.1, 1.1, 2) * n
+    angles = np.sort(rng.uniform(0, 2 * np.pi, int(rng.integers(5, 12))))
+    radius = rng.uniform(0.15, 0.55) * n
+    p = np.stack([c + radius * rng.uniform(0.6, 1.2) * np.array([np.cos(a), np.sin(a)]) for a in angles])
+    closed = np.concatenate([p, p[:1]])
+    t = np.linspace(0, len(p), 80, endpoint=False)
+    q = np.stack([np.interp(t, range(len(closed)), closed[:, i]) for i in (0, 1)], 1)
+    q = np.concatenate([q[-4:], q, q[:4]])
+    q = np.stack([np.convolve(q[:, i], np.ones(9) / 9, "valid") for i in (0, 1)], 1)
+    return q.astype(np.int32)
+
+
+def inked(rng, size):
+    """Drawn like a manhwa panel: flat colours with a harder shade, ink lines that swell and thin, strands of hair,
+    lettering, a speech bubble, dots; smooth-edged, or stepped as after a careless resize."""
+    k = 4
+    n = size * k
+    img = np.full((n, n, 3), rng.uniform(40, 255, 3), np.float32)
+    ink = rng.uniform(0, 40, 3)
+    for _ in range(rng.integers(2, 6)):
+        shape = blob(rng, n)
+        colour = rng.uniform(0, 255, 3) if rng.random() < 0.7 else np.full(3, rng.uniform(0, 255))
+        cv2.fillPoly(img, [shape], colour.tolist())
+        if rng.random() < 0.6:
+            shade, other = np.zeros((n, n), np.uint8), np.zeros((n, n), np.uint8)
+            cv2.fillPoly(shade, [shape], 1)
+            cv2.fillPoly(other, [blob(rng, n)], 1)
+            img[(shade & other) > 0] = colour * rng.uniform(0.5, 0.85)
+        cv2.polylines(img, [shape.reshape(-1, 1, 2)], True, ink.tolist(), int(rng.uniform(0.7, 4) * k))
+    if rng.random() < 0.5:
+        yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n
+        a = rng.uniform(0, 2 * np.pi)
+        img *= (1 + rng.uniform(-0.35, 0.1) * (np.cos(a) * xx + np.sin(a) * yy))[..., None]
+    for _ in range(rng.integers(2, 14)):                 # strokes that swell and thin (folds, hair)
+        p = np.cumsum(np.concatenate([rng.uniform(0, n, (1, 2)), rng.normal(0, n / 6, (3, 2))]), 0)
+        t = np.linspace(0, 1, 60)[:, None]
+        q = (1 - t) ** 3 * p[0] + 3 * (1 - t) ** 2 * t * p[1] + 3 * (1 - t) * t ** 2 * p[2] + t ** 3 * p[3]
+        most = rng.uniform(0.5, 3.0) * k
+        colour = (ink if rng.random() < 0.8 else rng.uniform(150, 255, 3)).tolist()
+        for (x0, y0), (x1, y1), s in zip(q[:-1], q[1:], np.sin(np.pi * t[:-1, 0])):
+            cv2.line(img, (int(x0), int(y0)), (int(x1), int(y1)), colour, max(1, int(most * s)))
+    if rng.random() < 0.35:
+        c = tuple(int(v) for v in rng.uniform(0.2, 0.8, 2) * n)
+        axes = (int(rng.uniform(0.2, 0.5) * n), int(rng.uniform(0.15, 0.35) * n))
+        cv2.ellipse(img, c, axes, 0, 0, 360, [255.0] * 3, -1)
+        cv2.ellipse(img, c, axes, 0, 0, 360, ink.tolist(), int(rng.uniform(0.8, 3) * k))
+        words = np.zeros((n, n), np.uint8)               # (OpenCV 5 only writes on bytes)
+        for row in range(rng.integers(1, 4)):
+            text = "".join(chr(rng.integers(65, 91)) for _ in range(rng.integers(3, 9)))
+            at = (int(c[0] - axes[0] * 0.7), int(c[1] + (row - 0.5) * 14 * k))
+            cv2.putText(words, text, at, cv2.FONT_HERSHEY_DUPLEX, 0.45 * k, 1, int(1.4 * k))
+        img[words > 0] = 0
+    if rng.random() < 0.2:
+        yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+        step = rng.uniform(3, 7) * k
+        dots = np.sin(xx * 2 * np.pi / step) * np.sin(yy * 2 * np.pi / step) > rng.uniform(0, 0.6)
+        part = np.zeros((n, n), np.uint8)
+        cv2.fillPoly(part, [blob(rng, n)], 1)
+        img[dots & (part > 0)] *= rng.uniform(0.5, 0.9)
+    # (drawn at four times the size: shrinking it smooths the edges, or, by its nearest pixels, leaves them stepped)
+    how = [cv2.INTER_AREA, cv2.INTER_AREA, cv2.INTER_LINEAR, cv2.INTER_NEAREST][rng.integers(4)]
+    out = cv2.resize(np.clip(img, 0, 255), (size, size), interpolation=how)
+    if rng.random() < 0.3:
+        out = out * rng.uniform(0.2, 0.7)                # (at night)
+    return np.clip(out, 0, 255).astype(np.float32)
+
+
+KINDS = {"dark": 0.13, "bright over dark": 0.20, "fade to black": 0.10, "night": 0.10, "day": 0.17, "inked": 0.20,
+         "made up": 0.10}
 
 
 def scene(rng, kind, frames, pages, made, size=128):
@@ -182,8 +264,9 @@ def scene(rng, kind, frames, pages, made, size=128):
         return fade(rng, drawing(rng, frames, pages, size))
     if kind == "night":
         return dim(rng, drawing(rng, frames, pages, size))
-    if kind == "day":
-        return drawing(rng, frames, pages, size)
+    if kind in ("day", "inked"):
+        image = inked(rng, size) if kind == "inked" else drawing(rng, frames, pages, size)
+        return crisp(rng, image) if rng.random() < 0.3 else image
     image = made[rng.integers(len(made))] * 255
     y, x = rng.integers(0, image.shape[0] - size + 1, 2)
     return image[y:y + size, x:x + size].astype(np.float32)

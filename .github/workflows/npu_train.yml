@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [a, b, c, d, e]
+        variant: [f, g, h, i, j]
     steps:
       - name: Clone repo
         uses: actions/checkout@v4
@@ -73,7 +73,7 @@ jobs:
           }
           python -u tools/train/train_shading.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
             --ncnn-model "$RUNNER_TEMP/model/realesr-animevideov3-x2" --variant "$VARIANT" --out "$results" \
-            --minutes 150 &
+            --minutes 110 &
           trainer=$!
           while kill -0 $trainer 2>/dev/null; do
             sleep 60
