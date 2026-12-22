@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.util.upscale.GarasuAnime4K
+import eu.kanade.tachiyomi.util.upscale.GarasuGradients
 import eu.kanade.tachiyomi.util.upscale.GarasuNpu
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import eu.kanade.tachiyomi.util.upscale.GarasuUpscaler
@@ -300,6 +301,8 @@ private data class TileRun(
     val image: ImageBitmap? = null,
     /** The 8-bit model with the 16-bit one for tiles of soft shading, as pages are done. */
     val mixed: Boolean = false,
+    /** The 8-bit result with its faint shading evened out, as pages are saved: how long that took, in ms. */
+    val evenMillis: Double? = null,
 )
 
 /**
@@ -530,6 +533,19 @@ private suspend fun runNpu(
             }
         }
 
+        // The 8-bit result with its faint shading evened out, which every page gets before it's saved
+        runs.firstOrNull { it.model == eight && !it.mixed && it.image != null }?.let { run ->
+            val page = run.image?.asAndroidBitmap()?.copy(Bitmap.Config.ARGB_8888, true) ?: return@let
+            val start = System.nanoTime()
+            if (GarasuGradients.even(page)) {
+                val millis = (System.nanoTime() - start) / 1e6
+                val difference = reference?.let { meanDifference(it, page) }
+                runs += run.copy(difference = difference, image = page.asImageBitmap(), evenMillis = millis)
+            } else {
+                page.recycle()
+            }
+        }
+
         // Pages' model in more than one lane at once: is two pages at once faster on the NPU, and what does the
         // GPU add beside it
         val pageModel = GarasuPageUpscaler.pageModel(context)
@@ -544,7 +560,8 @@ private suspend fun runNpu(
         }
 
         // The 8-bit result saved at each quality, as pages are saved, and opened as the reader opens them
-        val saves = runs.firstOrNull { it.model == GarasuNpu.Model.RealEsrgan420Int8 && !it.mixed }?.image
+        val saves = (runs.firstOrNull { it.evenMillis != null } ?: runs.firstOrNull { it.model == eight && !it.mixed })
+            ?.image
             ?.takeIf { engine == ENGINE_NPU_ESRGAN && !gpu }
             ?.let { image ->
                 onProgress(UpscaleTestState.Saving)
@@ -879,7 +896,13 @@ private fun Comparison(
     val context = LocalContext.current
     var split by remember { mutableFloatStateOf(0.5f) }
     // The NPU model shown (the fastest at first; a tap on another's line shows that one)
-    var shown by remember(result) { mutableStateOf(result.tileRuns.firstOrNull { it.model == result.npuModel }) }
+    var shown by remember(result) {
+        mutableStateOf(
+            // (as pages are saved, where there's such a result)
+            result.tileRuns.firstOrNull { it.model == result.npuModel && it.evenMillis != null }
+                ?: result.tileRuns.firstOrNull { it.model == result.npuModel },
+        )
+    }
     // A saved version, when one of those lines was tapped
     var shownSave by remember(result) { mutableStateOf<SaveRun?>(null) }
     val upscaledImage = shownSave?.image ?: shown?.image ?: result.upscaled
@@ -1002,7 +1025,14 @@ private fun Comparison(
                         shownSave = null
                     }
                     Text(
-                        text = if (run.error != null || timings == null) {
+                        text = if (run.evenMillis != null) {
+                            // Over the band, then over the page
+                            stringResource(
+                                KMR.strings.garasu_upscale_test_evened,
+                                run.evenMillis.roundToInt(),
+                                (run.evenMillis * result.pageMillis / result.millis.coerceAtLeast(1)).roundToInt(),
+                            )
+                        } else if (run.error != null || timings == null) {
                             stringResource(KMR.strings.garasu_upscale_test_npu_tiles_failed, label, run.error ?: "")
                         } else {
                             stringResource(
@@ -1034,7 +1064,7 @@ private fun Comparison(
                         color = lineColor,
                         modifier = pick,
                     )
-                    if (run.difference != null) {
+                    if (run.difference != null && run.evenMillis == null) {
                         Text(
                             text = stringResource(
                                 KMR.strings.garasu_upscale_test_npu_difference,

@@ -15,7 +15,7 @@ endif()
 set(ncnn_DIR ${NCNN_SDK_DIR}/${ANDROID_ABI}/lib/cmake/ncnn)
 find_package(ncnn REQUIRED)
 
-add_library(garasu-upscale SHARED upscale_jni.cpp anime4k_gl.cpp npu_runner.cpp)
+add_library(garasu-upscale SHARED upscale_jni.cpp anime4k_gl.cpp npu_runner.cpp gradients_jni.cpp)
 # LiteRT's C API (headers only: the runtime is loaded from the app's libraries at run time)
 target_include_directories(garasu-upscale PRIVATE "${CMAKE_SOURCE_DIR}/../../../../third_party/litert-c-2.2.0/include")
 target_link_libraries(garasu-upscale ncnn android log jnigraphics EGL GLESv3)

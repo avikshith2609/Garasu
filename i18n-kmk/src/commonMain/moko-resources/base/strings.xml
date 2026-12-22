@@ -192,6 +192,7 @@
     <string name="garasu_upscale_test_npu_skipped">%1$d flat tiles skipped</string>
     <string name="garasu_upscale_test_npu_tiles">%1$s: %2$s for this part · %3$d tiles, each %4$s ms running, with %5$s ms of copying alongside</string>
     <string name="garasu_upscale_test_npu_pick">Tap a line to show that version</string>
+    <string name="garasu_upscale_test_evened">8-bit, faint shading evened out (as pages are saved): %1$d ms more for this part, %2$d ms for the page</string>
     <string name="garasu_upscale_test_save">Saved at %1$d: %2$s a page, saving %3$d ms, opening %4$d ms, %5$s off</string>
     <string name="garasu_upscale_test_save_now">Pages are saved at %1$d now (Settings → Downloads). Tap a line to see the 8-bit result saved at that quality</string>
     <string name="garasu_upscale_test_together_working">Trying two pages at once…</string>

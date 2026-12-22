@@ -263,6 +263,57 @@ def clipped_ranges(layers, images, percentile: float = 99.99):
     return ranges
 
 
+# The 8-bit ranges of the network's end, of values where 1 is white: the features' part (the correction), the input's
+# own part, and their sum. Left to TFLite's calibrator these spanned -1.33 to 1.28, -0.21 to 1.21 and -0.58 to 1.32,
+# so a page's colours came in steps of 1.9 levels and the correction in steps of 2.6: bands and tints in dark, nearly
+# flat shading. Here the sum has a step for each level, and what's cut off is past white or black, or rare (1 value in
+# 1000, on hard edges). With 8 bits simulated: 43.5 dB against 42.4 over 13 tiles, 47.6 against 45.7 on a sky, the
+# same on high-contrast ones; +-0.5 loses 4 dB on those.
+TAIL_FEATURES = (-0.65, 0.65)
+TAIL_IMAGE = (-0.06, 1.06)
+
+
+def set_tail_ranges(path: Path) -> None:
+    """Rewrites the 8-bit ranges after the last convolutions of the model at [path]: the ADD's two inputs
+    (TAIL_FEATURES, TAIL_IMAGE; which is which goes by the channels its convolution reads, 64 or 3), and the ADD's
+    output with the bytes made of it (0 to 1). None of them feeds a convolution, so no bias depends on them."""
+    from tensorflow.lite.python import schema_py_generated as schema
+    from tensorflow.lite.tools import flatbuffer_utils
+
+    model = flatbuffer_utils.read_model(str(path))
+    graph = model.subgraphs[0]
+    codes = [max(code.builtinCode, code.deprecatedBuiltinCode) for code in model.operatorCodes]
+    ops = schema.BuiltinOperator
+    producer = {int(t): op for op in graph.operators for t in op.outputs}
+
+    def write(index: int, low: float, high: float) -> None:
+        tensor = graph.tensors[index]
+        scale = (high - low) / 255
+        lowest = {schema.TensorType.INT8: -128, schema.TensorType.UINT8: 0}[tensor.type]
+        tensor.quantization.scale = [scale]
+        tensor.quantization.zeroPoint = [int(round(lowest - low / scale))]
+        tensor.quantization.min = None
+        tensor.quantization.max = None
+
+    last = producer[int(graph.outputs[0])]
+    if codes[last.opcodeIndex] != ops.QUANTIZE:
+        raise RuntimeError("The 8-bit model's output isn't made by a QUANTIZE")
+    add = producer[int(last.inputs[0])]
+    if codes[add.opcodeIndex] != ops.ADD:
+        raise RuntimeError("The 8-bit model doesn't end in an ADD")
+    write(int(graph.outputs[0]), 0.0, 1.0)
+    write(int(add.outputs[0]), 0.0, 1.0)
+    found = set()
+    for t in add.inputs:
+        conv = producer[int(t)]
+        channels = int(graph.tensors[int(conv.inputs[0])].shape[3])
+        write(int(t), *{64: TAIL_FEATURES, 3: TAIL_IMAGE}[channels])
+        found.add(channels)
+    if found != {3, 64}:
+        raise RuntimeError(f"The 8-bit model's ADD reads {found}")
+    flatbuffer_utils.write_model(model, str(path))
+
+
 def set_ranges(path: Path, ranges) -> None:
     """Rewrites the 8-bit ranges of Real-ESRGAN's body (each CONV_2D read by a PRELU, and each PRELU) in the model at
     [path] to [ranges] (from clipped_ranges, in order), and the biases of the convolutions reading them (an int8
@@ -911,6 +962,7 @@ def main() -> None:
                     # (99.99%: clipping more, 99.9% say, gives finer steps and a cleaner look on soft gradients, but
                     # visible errors on saturated, high-contrast tiles: 38.0 dB against 41.7 on this test tile)
                     set_ranges(target, ranges or clipped_ranges(layers, small))
+                    set_tail_ranges(target)
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:

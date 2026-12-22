@@ -603,16 +603,16 @@ object GarasuPageUpscaler {
 
     /**
      * What pages upscaled now come out of, as a name: the engine ([engineName], or [quickEngineName] for [quick]),
-     * the versions of the models it uses (a new build can train them again) and the JPEG quality ([quality]); null
-     * if there's no engine. Pages upscaled while reading are kept under it, so a page an older model made, or one
-     * saved at another quality, is made again.
+     * the versions of the models it uses (a new build can train them again), how faint shading is evened out
+     * (GarasuGradients) and the JPEG quality ([quality]); null if there's no engine. Pages upscaled while reading are
+     * kept under it, so a page an older model made, or one saved at another quality, is made again.
      */
     fun outputName(context: Context, quick: Boolean = false): String? {
         val name = (if (quick) quickEngineName(context) else engineName(context)) ?: return null
         val (model, _) = (if (quick) quickEngine(context) else engine(context)) ?: return null
         val precise = mixedModel(context).takeIf { !quick && name.endsWith("-mixed") }
         val versions = listOfNotNull(model, precise).map { GarasuNpu.version(context, it) ?: "none" }
-        return "$name-${versions.joinToString("-")}-q${quality()}"
+        return "$name-${versions.joinToString("-")}-e${GarasuGradients.VERSION}-q${quality()}"
     }
 
     /** Whether this device and build can upscale pages at all (on the NPU, or the GPU with the fallback on). */
@@ -842,6 +842,8 @@ object GarasuPageUpscaler {
                     markBroken(context)
                     return Result.Broken
                 }
+                // (the lane is free again: the next page is on the NPU meanwhile)
+                GarasuGradients.even(upscaled)
                 val written = open().buffered().use { upscaled.compress(Bitmap.CompressFormat.JPEG, quality(), it) }
                 val bits = if (mixed && GarasuNpu.lastPreciseTiles(native) > 0) MIXED_BITS else bitsOf(used)
                 if (written) onUpscaled(How(accelerator, bits))
