@@ -4,7 +4,7 @@
   of their own. The 8-bit model's last step could only make colours in jumps of 1.9 levels (of 255), which shows most
   in shading a few levels wide; now it's one level, at the same speed. And before a page is saved its faint shading
   is evened out, with very fine noise in dark parts so it survives saving. On made-up dark panels, alone and with
-  something bright drawn over them, the patterns left in flat parts are about a quarter weaker (0.52 levels where
+  something bright drawn over them, the patterns left in flat parts are about a fifth weaker (0.54 levels where
   they were 0.69), and pages overall closer to full precision (43.5 dB where they were 42.4). The Upscale test shows
   how long the evening takes on your device. Online pages are upscaled again; downloaded ones keep their look.
 - **8-bit model trained on anime:** the 8-bit model trained on about 5,500 frames of four anime films (Ghibli,

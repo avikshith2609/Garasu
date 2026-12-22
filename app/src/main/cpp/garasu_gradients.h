@@ -6,8 +6,8 @@
 // bright drawing. The result keeps fractions of a level, and dark parts are dithered (noise of a quarter of a level,
 // too fine to see) so the fractions survive rounding and the JPEG. One flat colour stays exactly that.
 //
-// Measured on made-up dark panels with a known clean original, saved at quality 99: patterns left in flat parts 0.52
-// levels where they were 0.62, beside something bright 0.61 where they were 0.72. Counting neighbours from further off
+// Measured on made-up dark panels with a known clean original, saved at quality 99: patterns left in flat parts 0.54
+// levels where they were 0.61, beside something bright 0.61 where they were 0.72. Counting neighbours from further off
 // (2 levels and up) is worse again: soft streaks and smoke that belong to the drawing go too.
 #pragma once
 
