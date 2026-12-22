@@ -12,3 +12,5 @@
 - [Anime4K](https://github.com/bloc97/Anime4K), by bloc97: MIT License. The Upscale CNN x2 and Upscale+Denoise
   CNN x2 shaders (UL, VL and L) are downloaded by the CI into the app's assets with their LICENSE, and run as they
   are by anime4k_gl.cpp, which implements the parts of mpv's user shader format they use.
+- [Pepper&Carrot](https://www.peppercarrot.com), by David Revoy: Creative Commons Attribution 4.0. Pages of the webcomic
+  are among the drawings the 8-bit NPU model was trained on (tools/train/scenes.py); none are in the app.

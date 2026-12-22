@@ -1,5 +1,15 @@
 ### What's new
 
+- **8-bit model trained on dark scenes and bright drawings over them:** sites compress their pages, which leaves faint
+  blocks and tints in dark gradients, worst right beside something bright. The model used to keep them; now it's
+  trained to give what the drawing looked like before that. On scenes it never saw, the patterns left in flat parts
+  are 19% weaker beside bright drawings (0.78 levels where they were 0.96), 30% on comic pages (0.90, was 1.29), 11%
+  in fades to black (0.47, was 0.53) and 8% in dark panels with something bright in them (0.57, was 0.62). Plain dark
+  panels stay about as they were, and it's as fast as before. On pieces of manhwa pages it comes 0.7 dB closer to the
+  ideal overall; strong ink lines measure 0.1 dB further from it, and in a few spots one is slightly lighter. Trained
+  on made-up dark scenes, anime frames, and pages of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Online pages are upscaled again; downloaded ones keep
+  their look.
 - **Fixed: scrolling that stuttered while pages ahead were upscaled:** r149's evening out of faint shading took four
   threads at full priority each time a page was done, also while you scrolled. That froze the screen for moments at a
   time, and a swipe could stop dead where you let go instead of gliding on. Now all the heavy work on pages ahead and

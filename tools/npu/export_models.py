@@ -936,9 +936,12 @@ def main() -> None:
                 ranges = None
                 trained = Path(__file__).with_name("int8_weights.npz")
                 if trained.exists():
-                    # Trained further on anime film frames (tools/train/train_anime.py, from the weights below; on
-                    # frames it never saw, blotches 0.30 levels against 0.51, and 43.4 dB against 42.3); ranges as
-                    # below, unless the file holds its own
+                    # Trained further from the weights below: on anime film frames (tools/train/train_anime.py), then
+                    # on faint shading, to give the drawing as it was before a site compressed it, not what full
+                    # precision makes of the compressed page (tools/train/train_shading.py). Through the app's whole
+                    # pipeline, on scenes never trained on, patterns left in flat parts: beside something bright 0.78
+                    # levels where they were 0.96 (full precision 0.98), on comic pages 0.90 where they were 1.29.
+                    # Ranges as below, unless the file holds its own
                     layers, tail, ranges = int8_weights.load(trained)
                 else:
                     equalized = equalize(layers, small)
