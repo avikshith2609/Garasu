@@ -258,6 +258,11 @@ def main():
         if done >= 1:
             break
     save(out / "final.npz", average)
+    # Two pages worked through with the best weights, to check the app's own version of the network against
+    with torch.no_grad():
+        given = torch.cat([held[len(held) // 5][1], held[-1][1]])
+        np.savez_compressed(out / "check.npz", cells=np.round(given.numpy() * ONE).astype(np.int16),
+                            change=load(out / "best.npz")(given).numpy())
 
 
 if __name__ == "__main__":

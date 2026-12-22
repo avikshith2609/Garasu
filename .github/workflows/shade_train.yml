@@ -1,7 +1,7 @@
 # Garasu: trains the shading model (tools/shade/shade_net.py), on pushes to train/** branches that change tools/shade.
-# First everything is tried on a few scenes, then eleven jobs make the scenes, and each variant trains in a job of its own and puts its scores and weights so far on
-# the same branch, under tools/shade/results/<run number>/<variant>/. (Pushes made with a workflow's own token don't
-# start workflows.)
+# First everything is tried on a few scenes, then eleven jobs make the scenes, and each variant trains in a job of its
+# own and puts its scores and weights so far on the same branch, under tools/shade/results/<run number>/<variant>/.
+# (Pushes made with a workflow's own token don't start workflows.)
 name: Train the shading model
 
 on:
@@ -49,13 +49,14 @@ jobs:
           set -e
           pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install -q numpy==1.26.4 pillow opencv-python-headless==4.10.0.84
-          mkdir data
+          mkdir -p "$RUNNER_TEMP/few"
           for part in 0 1; do
             python -u tools/shade/make_data.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
-              --part $part --few --out data/part$part.npz
+              --part $part --few --out "$RUNNER_TEMP/few/part$part.npz"
           done
           for variant in a b c d e; do
-            python -u tools/shade/shade_net.py --data data --variant $variant --out tried --minutes 1 --score-every 0.4
+            python -u tools/shade/shade_net.py --data "$RUNNER_TEMP/few" --variant $variant \
+              --out "$RUNNER_TEMP/tried" --minutes 1 --score-every 0.4
           done
 
   scenes:
