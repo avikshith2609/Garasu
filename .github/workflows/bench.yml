@@ -1,0 +1,15 @@
+name: Time the shading step on ARM
+on: push
+jobs:
+  time:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          lscpu | grep -i "model name\|^CPU(s)"; clang++ --version | head -1
+          clang++ -std=c++17 -O3 -march=armv8-a old/prof.cpp -o p_old -lpthread
+          clang++ -std=c++17 -O3 -march=armv8-a new/prof.cpp -o p_new -lpthread
+          clang++ -std=c++17 -O2 -march=armv8-a old/prof.cpp -o p_old2 -lpthread
+          clang++ -std=c++17 -O2 -march=armv8-a new/prof.cpp -o p_new2 -lpthread
+          for i in 1 2 3; do echo "old O3: $(./p_old | tr '\n' ' ')"; echo "new O3, 1 thread: $(./p_new 1)"; echo "new O3, 2 threads: $(./p_new 2)"; echo "old O2: $(./p_old2 | tr '\n' ' ')"; echo "new O2, 1 thread: $(./p_new2 1)"; done
+          clang++ -std=c++17 -O2 -march=armv8-a new/stress.cpp -o stress -lpthread && ./stress
