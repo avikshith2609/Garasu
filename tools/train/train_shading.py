@@ -272,8 +272,10 @@ def goodness(r):
 
 
 def check(net, layers, tail, page):
-    """The same as qat.forward (which export_models' models were checked against), body and tail, before rounding the
-    end: the two were written apart, and training on a different network would be for nothing."""
+    """The same as qat.forward (which export_models' models were checked against)? The two were written apart, and
+    training on a different network would be for nothing. Rounded, only the first layers can be compared closely: a
+    value on the edge between two steps goes either way, and that spreads (qat.forward itself, given its input a
+    millionth off, is 2% off by the 13th layer and 8% by the last)."""
     P = qat.params_from(layers)
     P["tw"], P["tb"], P["img"] = tail
     x = (page / 255.0).astype(np.float32)
@@ -281,20 +283,19 @@ def check(net, layers, tail, page):
     ours = net.ranges(tensor(x[None]))
     worst = max(max(abs(a - c), abs(b - d)) / (b - a) for (a, b), (c, d) in zip(ranges, ours))
     reference = m.depth_to_space_numpy(qat.forward(P, x[None])[0][0], 2)
+    apart = []
+    body = x[None]
     with torch.no_grad():
         full = net(tensor(x[None]))[0].permute(1, 2, 0).numpy()
-        h = tensor(x[None])
-        for h in net.body(h, ranges):
-            pass
-    body = x[None]
-    for n, layer in enumerate(P["body"]):
-        body = (qat.conv_f(body, qat.wq(layer[1]), layer[2], 3) if layer[0] == "conv"
-                else np.where(body >= 0, body, body * layer[1]))
-        body = qat.fq(body, *ranges[n])[0]
-    apart = float(np.abs(h[0].permute(1, 2, 0).numpy() - body[0]).mean() / np.abs(body).mean())
-    print(f"check: full precision apart {np.abs(full - reference).max():.6f}, rounded body {apart:.5f}, "
+        for n, (layer, h) in enumerate(zip(P["body"], net.body(tensor(x[None]), ranges))):
+            body = (qat.conv_f(body, qat.wq(layer[1]), layer[2], 3) if layer[0] == "conv"
+                    else np.where(body >= 0, body, body * layer[1]))
+            body = qat.fq(body, *ranges[n])[0]
+            apart.append(float(np.abs(h[0].permute(1, 2, 0).numpy() - body[0]).mean() / np.abs(body).mean()))
+    off = float(np.abs(full - reference).max())
+    print(f"check: full precision {off:.6f} apart, rounded layers {[round(a, 5) for a in apart[::4]]}, "
           f"ranges {worst:.4f}", flush=True)
-    if np.abs(full - reference).max() > 1e-3 or apart > 0.02:
+    if off > 1e-3 or max(apart[:4]) > 1e-3 or max(apart) > 0.15:
         raise RuntimeError("The PyTorch network differs from qat.py's")
 
 

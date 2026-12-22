@@ -76,7 +76,7 @@ def night(rng, size):
         u = xx + slant * yy if rng.random() < 0.7 else yy + slant * xx
         for _ in range(rng.integers(2, 6)):
             c, w, s = rng.uniform(0, size), rng.uniform(6, 45) * k, rng.uniform(1.0, 9) * k
-            band = 1 / (1 + np.exp(-(u - c + w / 2) / s)) - 1 / (1 + np.exp(-(u - c - w / 2) / s))
+            band = 0.5 * (np.tanh((u - c + w / 2) / (2 * s)) - np.tanh((u - c - w / 2) / (2 * s)))
             img += band[..., None] * (rng.uniform(-7, 8, 3) if rng.random() < 0.5 else
                                       rng.uniform(-6, 8) * rng.uniform(0.6, 1.2, 3))
     if kind != 0:
