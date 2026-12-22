@@ -6,13 +6,14 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 
 /**
- * Evens out faint shading in upscaled pages (dark gradients, fades to black), where rounding shows as bands and tinted
- * patches: garasu_gradients.h. Works on the CPU, on a page the NPU is done with.
+ * Evens out faint shading in upscaled pages (dark gradients, fades to black, glows), where rounding and the page's own
+ * compression show as bands, blocks and tinted patches, with a tiny model of its own: garasu_gradients.h, trained in
+ * tools/shade. Works on the CPU, on a page the NPU is done with.
  */
 object GarasuGradients {
 
     /** Its version, in the name pages upscaled while reading are kept under: raise it when the result changes. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     // (two: more finish a page sooner, but fill the fast cores the screen is drawn with)
     private const val THREADS = 2

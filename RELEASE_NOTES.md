@@ -1,5 +1,16 @@
 ### What's new
 
+- **A second, tiny model for shading:** the upscaler only sees a small patch at a time, so in wide dark gradients and
+  glows it can't tell faint shading from what a site's compression left. A small model now looks at each finished page
+  from further away and corrects just that. On scenes it never saw, the patterns left where the drawing is smooth are
+  43% weaker beside something bright (0.25 levels where they were 0.44), half as strong in night scenes (0.19, was
+  0.39) and 19% weaker in dark panels (0.22, was 0.27). The changes are faint: look right beside bright drawings and in
+  glows. Lines on manhwa pages stay as they were, black between panels stays blacker, and the step takes about a third
+  less time than the one it replaces. What it costs: very faint patterns that belong to the drawing come out slightly
+  weaker (86% of their strength, was 90%). Trained on made-up scenes, anime frames and pages of
+  [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Online pages are upscaled again; downloaded ones keep
+  their look.
 - **8-bit model trained on dark scenes and bright drawings over them:** sites compress their pages, which leaves faint
   blocks and tints in dark gradients, worst right beside something bright. The model used to keep them; now it's
   trained to give what the drawing looked like before that. On scenes it never saw, the patterns left in flat parts

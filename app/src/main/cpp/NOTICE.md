@@ -13,4 +13,5 @@
   CNN x2 shaders (UL, VL and L) are downloaded by the CI into the app's assets with their LICENSE, and run as they
   are by anime4k_gl.cpp, which implements the parts of mpv's user shader format they use.
 - [Pepper&Carrot](https://www.peppercarrot.com), by David Revoy: Creative Commons Attribution 4.0. Pages of the webcomic
-  are among the drawings the 8-bit NPU model was trained on (tools/train/scenes.py); none are in the app.
+  are among the drawings the 8-bit NPU model and the shading model were trained on (tools/train/scenes.py, tools/shade);
+  none are in the app.
