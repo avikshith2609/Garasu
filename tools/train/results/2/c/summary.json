@@ -1,0 +1,1 @@
+{"variant": "c", "config": {"steps": 3000, "lr": 2e-05, "lr_end": 2e-06, "batch": 16, "patch": 48, "ema": 0.98, "anime": 0.65, "darken": 0.15, "jpeg": 0.3}, "steps": 3000, "best_step": 2000, "best_goodness": 40.38524480823334}
