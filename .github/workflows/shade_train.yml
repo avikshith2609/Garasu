@@ -1,0 +1,162 @@
+# Garasu: trains the shading model (tools/shade/shade_net.py), on pushes to train/** branches that change tools/shade.
+# First everything is tried on a few scenes, then eleven jobs make the scenes, and each variant trains in a job of its own and puts its scores and weights so far on
+# the same branch, under tools/shade/results/<run number>/<variant>/. (Pushes made with a workflow's own token don't
+# start workflows.)
+name: Train the shading model
+
+on:
+  push:
+    branches:
+      - 'train/**'
+    paths:
+      - 'tools/shade/*.py'
+      - '.github/workflows/shade_train.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  trial:
+    name: Try it all on a few scenes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Get the drawings
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/frames" "$RUNNER_TEMP/pages"
+          # AnimeGAN's dataset: 256 px frames of Hayao, Paprika, Shinkai and Summer Wars
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/dataset.zip" \
+            https://github.com/TachibanaYoshino/AnimeGAN/releases/download/dataset-1/dataset.zip
+          unzip -q "$RUNNER_TEMP/dataset.zip" 'Hayao/style/*' 'Paprika/style/*' 'Shinkai/style/*' 'SummerWar/style/*' \
+            -d "$RUNNER_TEMP/frames"
+          # Pepper&Carrot, by David Revoy (CC BY 4.0, https://www.peppercarrot.com): pages without text
+          for n in $(seq -w 1 23); do
+            GIT_LFS_SKIP_SMUDGE=1 git clone -q --depth 1 "https://github.com/Deevad/peppercarrot_ep${n}_translation" \
+              "$RUNNER_TEMP/pages/peppercarrot_ep${n}_translation" || echo "episode $n: not there"
+          done
+
+      - name: Try
+        run: |
+          set -e
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy==1.26.4 pillow opencv-python-headless==4.10.0.84
+          mkdir data
+          for part in 0 1; do
+            python -u tools/shade/make_data.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
+              --part $part --few --out data/part$part.npz
+          done
+          for variant in a b c d e; do
+            python -u tools/shade/shade_net.py --data data --variant $variant --out tried --minutes 1 --score-every 0.4
+          done
+
+  scenes:
+    name: Scenes ${{ matrix.part }}
+    needs: trial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Get the drawings
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/frames" "$RUNNER_TEMP/pages"
+          # AnimeGAN's dataset: 256 px frames of Hayao, Paprika, Shinkai and Summer Wars
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/dataset.zip" \
+            https://github.com/TachibanaYoshino/AnimeGAN/releases/download/dataset-1/dataset.zip
+          unzip -q "$RUNNER_TEMP/dataset.zip" 'Hayao/style/*' 'Paprika/style/*' 'Shinkai/style/*' 'SummerWar/style/*' \
+            -d "$RUNNER_TEMP/frames"
+          # Pepper&Carrot, by David Revoy (CC BY 4.0, https://www.peppercarrot.com): pages without text
+          for n in $(seq -w 1 23); do
+            GIT_LFS_SKIP_SMUDGE=1 git clone -q --depth 1 "https://github.com/Deevad/peppercarrot_ep${n}_translation" \
+              "$RUNNER_TEMP/pages/peppercarrot_ep${n}_translation" || echo "episode $n: not there"
+          done
+
+      - name: Make the scenes
+        run: |
+          set -e
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy==1.26.4 pillow opencv-python-headless==4.10.0.84
+          python -u tools/shade/make_data.py --frames "$RUNNER_TEMP/frames" --pages "$RUNNER_TEMP/pages" \
+            --part ${{ matrix.part }} --scenes 1400 --minutes 50 --out part${{ matrix.part }}.npz
+          ls -la part*.npz
+
+      - name: Hand them over
+        uses: actions/upload-artifact@v4
+        with:
+          name: part${{ matrix.part }}
+          path: part${{ matrix.part }}.npz
+          compression-level: 0
+          retention-days: 7
+
+  train:
+    name: Variant ${{ matrix.variant }}
+    needs: scenes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [a, b, c, d, e]
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Get the scenes
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/data
+
+      - name: Train
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -e
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q numpy==1.26.4
+          results="tools/shade/results/${{ github.run_number }}"
+          mkdir -p "$results"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          put() {
+            git add "$results/$VARIANT" && git commit -qm "Shading run ${{ github.run_number }}, $VARIANT: $1" || return 0
+            for try in 1 2 3 4 5 6; do
+              git pull -q --rebase && git push -q && return 0
+              sleep $((RANDOM % 15 + 3))
+            done
+            echo "couldn't push this time"
+          }
+          python -u tools/shade/shade_net.py --data "$RUNNER_TEMP/data" --variant "$VARIANT" --out "$results" \
+            --minutes 90 &
+          trainer=$!
+          while kill -0 $trainer 2>/dev/null; do
+            sleep 60
+            minutes=$((${minutes:-0} + 1))
+            if [ $((minutes % 10)) = 5 ]; then put "so far" || true; fi
+          done
+          code=0; wait $trainer || code=$?
+          put "done" || true
+          exit $code
