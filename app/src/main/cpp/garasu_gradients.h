@@ -12,10 +12,11 @@
 // One colour (between panels) and black stay as they are.
 //
 // Measured on 68 made-up and drawn scenes with a known original, 640 pixels square, served as JPEG or WebP and saved
-// at quality 99, where the drawing itself is smooth: patterns left beside something bright 0.25 levels (0.44 with the step
-// before this one, which had no network; 0.14 for the original saved the same way), in night scenes 0.19 (0.39; 0.14),
-// in dark panels 0.22 (0.27; 0.18). It takes two thirds of that step's time on an ARM server core: 62 ms for 1800 x 3000
-// pixels in one thread, where that took 96. Of faint patterns that were drawn, 86% of the strength is left (90%).
+// at quality 99, where the drawing itself is smooth: patterns left beside something bright 0.25 levels (0.44 with the
+// step before this one, which had no network; 0.14 for the original saved the same way), in night scenes 0.19 (0.39;
+// 0.14), in dark panels 0.22 (0.27; 0.18). It takes two thirds of that step's time on an ARM server core: 62 ms for
+// 1800 x 3000 pixels in one thread, where that took 96. Of faint patterns that were drawn, 86% of the strength is left
+// (90%).
 #pragma once
 
 #include <algorithm>

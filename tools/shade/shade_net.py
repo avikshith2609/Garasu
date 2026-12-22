@@ -7,7 +7,8 @@ A small U-Net, so its deepest layers see about 250 pixels each way at little cos
 three layers and what it sees of its surroundings are means over 16 and 64 pixels.
 
 The app has variant e (shade_net.npz; export.py writes it as a header). In the first run the deeper ones scored 4 to 8%
-better here, for 1.7 to 26 times the work, but a and b no better on whole pages, once the app's smoothing followed. Scores and weights of all: branch train/wide, tools/shade/results/3.
+better here, for 1.7 to 26 times the work, but a and b no better on whole pages, once the app's smoothing followed.
+Scores and weights of all: branch train/wide, tools/shade/results/3.
 
     python tools/shade/shade_net.py --data <folder of part*.npz> --variant b --out <dir> --minutes 90
 
