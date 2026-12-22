@@ -879,12 +879,22 @@ def main() -> None:
                 # Channels evened out for 8 bits (computes the same), fine-tuned to give the full-precision result
                 # with 8-bit rounding, and clipped ranges written in afterwards
                 import qat
+                import weights as int8_weights
 
                 small = list(calibration_images(128, 12))
-                equalized = equalize(layers, small)
-                layers, tail = qat.train(equalized, steps=int(os.environ.get("QAT_STEPS", "400")))
-                # (then against the blotches 8 bits leave in dark, near-flat areas)
-                layers, tail = qat.refine(equalized, layers, tail, steps=int(os.environ.get("QAT_DARK_STEPS", "400")))
+                ranges = None
+                trained = Path(__file__).with_name("int8_weights.npz")
+                if trained.exists():
+                    # Trained further on anime film frames (tools/train/train_anime.py, from the weights below; on
+                    # frames it never saw, blotches 0.30 levels against 0.51, and 43.4 dB against 42.3); ranges as
+                    # below, unless the file holds its own
+                    layers, tail, ranges = int8_weights.load(trained)
+                else:
+                    equalized = equalize(layers, small)
+                    layers, tail = qat.train(equalized, steps=int(os.environ.get("QAT_STEPS", "400")))
+                    # (then against the blotches 8 bits leave in dark, near-flat areas)
+                    layers, tail = qat.refine(equalized, layers, tail,
+                                              steps=int(os.environ.get("QAT_DARK_STEPS", "400")))
             convert(esrgan_module(layers, tile, tail), target)
             prelus = sum(1 for layer in layers if layer[0] == "prelu")
             fused = fuse_prelu(target, target)
@@ -900,7 +910,7 @@ def main() -> None:
                 if bits == 8:
                     # (99.99%: clipping more, 99.9% say, gives finer steps and a cleaner look on soft gradients, but
                     # visible errors on saturated, high-contrast tiles: 38.0 dB against 41.7 on this test tile)
-                    set_ranges(target, clipped_ranges(layers, small))
+                    set_ranges(target, ranges or clipped_ranges(layers, small))
             test = image if tile == TILE else test_image(11, tile)
             result = run_tflite(target, test)
             if tile not in references:

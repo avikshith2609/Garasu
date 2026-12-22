@@ -1,5 +1,12 @@
 ### What's new
 
+- **8-bit model trained on anime:** the 8-bit model trained on about 5,500 frames of four anime films (Ghibli,
+  Shinkai, Paprika, Summer Wars) as well as the made-up tiles it learned from before, for about 3,000 steps. Scored
+  against the full-precision model on frames from the end of each film that it never saw: blotches in flat areas
+  0.30 levels where they were 0.51 (16-bit: 0.46), in dark frames 0.31 where they were 0.49 (16-bit: 0.34), on
+  dark scenes 0.32 where they were 0.43 (16-bit: 0.29), and pages overall sharper, 43.4 dB where they were 42.3
+  (16-bit: 45.6); line art and your earlier test pages 45.5 dB where they were 44.3. As fast as before. Pages
+  upscaled before keep their look (online ones are upscaled again).
 - **Fixed: pages read online kept their old look after an update:** pages upscaled while reading are kept for the
   chapter you're reading and the one before, and they stayed as they were after an update that trained the model
   again, or after changing Saved quality, so a chapter read online before r141 still showed the old model's pages,
