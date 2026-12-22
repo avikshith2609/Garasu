@@ -13,7 +13,9 @@ What's different from qat.py and train_anime.py, which taught the 8-bit model to
 
 The first round (five variants, 150 minutes each, all level after about 1,500 steps) made shading better but moved
 lines away from the ideal: 8% of its images had ink lines, and a pixel on a line counted a tenth of a flat one. The
-second round has many more, counts them more, and scores them on their own.
+second round has many more, counts them more, and scores them on their own: with its variant i, 39 pieces of manhwa
+came out 0.55 dB closer to the ideal than with the app's model and with a fifth fewer blotches, but strong lines 0.47 dB
+further from it. The third goes on from there, and counts strong lines more again.
 
 Starts from tools/npu/int8_weights.npz; writes <dir>/<variant>/metrics.jsonl, best.npz and final.npz (to ship one, it
 replaces tools/npu/int8_weights.npz).
@@ -45,14 +47,16 @@ import weights  # noqa: E402
 
 # lr: the start of a cosine down to a fiftieth; low: how much the averaged differences count; flat: how much more a
 # flat pixel counts than one on a line; ema: the running average kept
-# line: how much more a pixel on a line or detail counts; first: the weights to start from (the app's otherwise)
-FIRST = "results/4/a/best.npz"                   # the first round's variant a
+# line: how much more a pixel on a line or detail counts; ink: how much more again one on a strong, steep line;
+# first: the weights to start from (the app's otherwise)
+SECOND = "results/5/i/best.npz"                  # the second round's variant i
+BLEND = "starts/i75.npz"                         # three quarters of it and one of the app's
 VARIANTS = {
-    "f": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=3.0, ema=0.998),
-    "g": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=3.0, ema=0.998, first=FIRST),
-    "h": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=8.0, ema=0.998, first=FIRST),
-    "i": dict(lr=6e-5, batch=10, patch=80, low=6.0, flat=2.0, line=6.0, ema=0.998),
-    "j": dict(lr=1e-5, batch=10, patch=80, low=4.0, flat=2.0, line=5.0, ema=0.998, first=FIRST),
+    "k": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=6.0, ink=10.0, ema=0.998, first=SECOND),
+    "l": dict(lr=6e-5, batch=10, patch=80, low=4.0, flat=2.0, line=6.0, ink=10.0, ema=0.998, first=SECOND),
+    "m": dict(lr=6e-5, batch=10, patch=80, low=4.0, flat=2.0, line=4.0, ink=25.0, ema=0.998, first=SECOND),
+    "n": dict(lr=3e-5, batch=10, patch=80, low=4.0, flat=2.0, line=6.0, ink=15.0, ema=0.998, first=BLEND),
+    "o": dict(lr=1e-4, batch=10, patch=80, low=6.0, flat=2.0, line=6.0, ink=15.0, ema=0.998, first=SECOND),
 }
 MARGIN = 8                                       # source pixels at a patch's edge that aren't scored
 SIZE = 128
@@ -224,6 +228,15 @@ def box(x, size):
     return F.avg_pool2d(x, size, 1, size // 2, count_include_pad=False)
 
 
+def steepness(truth):
+    """How steep the drawing is at each pixel of [B, 3, H, W], 0 to 1: 1 from about 40 levels a pixel up."""
+    grey = truth.mean(1, keepdim=True)
+    across = F.pad(grey[..., 2:] - grey[..., :-2], (1, 1, 0, 0)) / 2
+    down = F.pad(grey[..., 2:, :] - grey[..., :-2, :], (0, 0, 1, 1)) / 2
+    steep = (torch.sqrt(across ** 2 + down ** 2) * 255 / 40).clamp(0, 1)
+    return F.max_pool2d(steep, 3, 1, 1)                  # (and the pixels beside it)
+
+
 def loss_of(out, truth, smooth, config):
     cut = 2 * MARGIN
     difference = out - truth
@@ -234,8 +247,9 @@ def loss_of(out, truth, smooth, config):
         near = F.max_pool2d((truth.amax(1, keepdim=True) > 0.5).float()[:, :, ::2, ::2], 29, 1, 14)
         near = F.interpolate(near, scale_factor=2, mode="nearest")
         weight = flat * dark * (1 + near * (light < 0.35))
+        lines = config["line"] * (1 - flat) + config["ink"] * steepness(truth)
     inner = (slice(None), slice(None), slice(cut, -cut), slice(cut, -cut))
-    loss = (difference.abs() * (1 + config["flat"] * weight + config["line"] * (1 - flat)))[inner].mean()
+    loss = (difference.abs() * (1 + config["flat"] * weight + lines))[inner].mean()
     held = difference * flat
     for size in (7, 15, 31):
         loss = loss + config["low"] / 3 * (box(held, size).abs() * weight)[inner].mean()
@@ -244,13 +258,16 @@ def loss_of(out, truth, smooth, config):
 
 def score(outputs, tests):
     """Per kind of scene: blotches in flat parts (levels), and dB overall; beside something bright; dB on detail."""
-    rows, beside, detail, every, lines = {}, [], [], [], []
+    rows, beside, detail, every, lines, ink = {}, [], [], [], [], []
     for out, (kind, _, truth) in zip(outputs, tests):
         flat = S.flat_part(truth)
         d2 = (out.astype(np.float32) - truth) ** 2
         every.append(10 * np.log10(255 ** 2 / max(d2.mean(), 1e-6)))
         if kind in ("inked", "made up"):
             lines.append(every[-1])
+        steep = steepness(torch.from_numpy(truth).permute(2, 0, 1)[None] / 255)[0, 0].numpy() > 0.5
+        if steep.sum() > 500:
+            ink.append(10 * np.log10(255 ** 2 / max(d2[steep].mean(), 1e-6)))
         if flat.sum() > 300:
             rows.setdefault(kind, []).append(S.blotches(out, truth, flat))
             near = S.beside_bright(truth, flat)
@@ -260,7 +277,8 @@ def score(outputs, tests):
             detail.append(10 * np.log10(255 ** 2 / max(d2[~flat].mean(), 1e-6)))
     result = {k: round(float(np.mean(v)), 4) for k, v in rows.items()}
     result.update(beside=round(float(np.mean(beside)), 4), detail_db=round(float(np.mean(detail)), 3),
-                  lines_db=round(float(np.mean(lines)), 3), db=round(float(np.mean(every)), 3))
+                  lines_db=round(float(np.mean(lines)), 3),
+                  ink_db=round(float(np.mean(ink)), 3), db=round(float(np.mean(every)), 3))
     return result
 
 
@@ -276,7 +294,7 @@ def outputs_of(net, tests, ranges=None, smoothing=True):
 
 def goodness(r):
     seen = np.mean([r["dark"], r["bright over dark"], r["fade to black"], r["night"], r["beside"]])
-    return -10 * seen + 0.5 * r["detail_db"] + 0.75 * r["lines_db"]
+    return -10 * seen + 0.25 * r["detail_db"] + 0.25 * r["lines_db"] + r["ink_db"]
 
 
 def check(net, layers, tail, page):
