@@ -399,6 +399,7 @@
     <string name="garasu_downloads_queue">Queue</string>
     <string name="garasu_downloads_on_device">On device</string>
     <string name="garasu_downloads_nothing_on_device">Nothing downloaded yet</string>
+    <string name="garasu_downloads_unmatched_file">“%s” isn\'t in its chapter list</string>
     <string name="garasu_downloads_summary">%1$s in %2$d titles</string>
     <string name="garasu_reading_insights">Reading insights</string>
     <string name="garasu_range_7_days">7 days</string>

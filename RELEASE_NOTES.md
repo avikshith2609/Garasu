@@ -1,5 +1,11 @@
 ### What's new
 
+- **Fixed: read chapters that stayed under On device:** a download is found by its name, so when a site renamed the
+  chapter, or a second copy was saved as "… (1)", Delete after reading couldn't find it and the title stayed in the
+  list. Garasu now also reads which chapter a download says it is (its link and number are saved in it). If every
+  chapter it could be is read, and Delete after reading is on, it's deleted; otherwise it goes back to its chapter. A
+  file that still matches nothing is left alone, and the list shows its name. Downloading a chapter again replaces the
+  old copy instead of saving a second one.
 - **A second, tiny model for shading:** the upscaler only sees a small patch at a time, so in wide dark gradients and
   glows it can't tell faint shading from what a site's compression left. A small model now looks at each finished page
   from further away and corrects just that. On scenes it never saw, the patterns left where the drawing is smooth are

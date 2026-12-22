@@ -59,6 +59,12 @@ class DownloadedMangaScreenModel(
                                 manga = manga,
                                 chapterCount = chapters,
                                 otherCount = (count - chapters).coerceAtLeast(0),
+                                otherName = if (chapters == 0 && count == 1) {
+                                    downloadCache.garasuChapterDirNames(manga).singleOrNull()
+                                        ?.let(GarasuDownloadRelinker::shownName)
+                                } else {
+                                    null
+                                },
                                 sizeBytes = null,
                             )
                         }
@@ -75,6 +81,11 @@ class DownloadedMangaScreenModel(
                                 )
                             }.toImmutableList(),
                         )
+                    }
+
+                    // (only now, with the downloads known, can those that aren't a chapter's be looked at)
+                    if (items.any { it.otherCount > 0 }) {
+                        screenModelScope.launchIO { GarasuDownloadRelinker.relinkAll() }
                     }
 
                     // Sizes one by one: reading folders can be slow (SD cards, storage access framework)
@@ -162,6 +173,8 @@ class DownloadedMangaScreenModel(
         val sizeBytes: Long?,
         /** Garasu: files in the entry's folder that aren't one of its chapters. */
         val otherCount: Int = 0,
+        /** Garasu: that file's name, if there's one and no chapter. */
+        val otherName: String? = null,
         /** Garasu: how many of the downloaded chapters are upscaled. */
         val upscaledCount: Int = 0,
     )

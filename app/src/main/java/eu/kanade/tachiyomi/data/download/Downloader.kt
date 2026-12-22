@@ -460,6 +460,10 @@ class Downloader(
             if (downloadPreferences.saveChaptersAsCBZ.get()) {
                 archiveChapter(mangaDir, chapterDirname, tmpDir)
             } else {
+                // KMK -->
+                // Garasu: a copy that's there already gives way (else this one is named "… (1)", no chapter's name)
+                mangaDir.findFile(chapterDirname)?.delete()
+                // KMK <--
                 tmpDir.renameTo(chapterDirname)
             }
             cache.addChapter(chapterDirname, mangaDir, download.manga)
@@ -707,6 +711,10 @@ class Downloader(
                 writer.write(file)
             }
         }
+        // KMK -->
+        // Garasu: a copy that's there already gives way (else this one is named "… (1).cbz", which is no chapter's)
+        mangaDir.findFile("$dirname.cbz")?.delete()
+        // KMK <--
         zip.renameTo("$dirname.cbz")
         tmpDir.delete()
     }

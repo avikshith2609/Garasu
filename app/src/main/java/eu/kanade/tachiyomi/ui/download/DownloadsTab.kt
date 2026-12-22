@@ -457,7 +457,9 @@ data object DownloadsTab : Tab {
                             overflow = TextOverflow.Ellipsis,
                         )
                         // Garasu: files that aren't one of its chapters are counted apart
-                        val others = item.otherCount.takeIf { it > 0 }?.let {
+                        val others = item.otherName?.let {
+                            stringResource(KMR.strings.garasu_downloads_unmatched_file, it)
+                        } ?: item.otherCount.takeIf { it > 0 }?.let {
                             pluralStringResource(
                                 if (item.chapterCount > 0) {
                                     KMR.plurals.garasu_downloads_other_files
@@ -486,6 +488,7 @@ data object DownloadsTab : Tab {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             // Garasu: whether its chapters are upscaled (all of them, or how many)

@@ -526,6 +526,12 @@ class DownloadManager(
         }
     }
 
+    // KMK -->
+    /** Garasu: those of [chapters] that may go once they're read (not bookmarked, nor in a category left out of it). */
+    suspend fun garasuDeletable(chapters: List<Chapter>, manga: Manga): List<Chapter> =
+        getChaptersToDelete(chapters, manga)
+    // KMK <--
+
     fun statusFlow(): Flow<Download> = queueState
         .flatMapLatest { downloads ->
             downloads
