@@ -6,8 +6,9 @@
   are 19% weaker beside bright drawings (0.78 levels where they were 0.96), 30% on comic pages (0.90, was 1.29), 11%
   in fades to black (0.47, was 0.53) and 8% in dark panels with something bright in them (0.57, was 0.62). Plain dark
   panels stay about as they were, and it's as fast as before. On pieces of manhwa pages it comes 0.7 dB closer to the
-  ideal overall; strong ink lines measure 0.1 dB further from it, and in a few spots one is slightly lighter. Trained
-  on made-up dark scenes, anime frames, and pages of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy
+  ideal overall, with strong ink lines about the same (0.1 dB further from it; in a few spots one is slightly lighter).
+  Pages a site serves uncompressed, which few do, lose a little on lines (0.4 to 0.7 dB). Trained on made-up dark
+  scenes, anime frames, and pages of [Pepper&Carrot](https://www.peppercarrot.com) by David Revoy
   ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Online pages are upscaled again; downloaded ones keep
   their look.
 - **Fixed: scrolling that stuttered while pages ahead were upscaled:** r149's evening out of faint shading took four
