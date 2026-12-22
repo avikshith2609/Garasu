@@ -233,7 +233,7 @@ private:
                 for (int k = 0; k < 8; k++) {
                     static const int dy[8] = {-1, 1, 0, 0, -1, -1, 1, 1};
                     static const int dx[8] = {0, 0, -1, 1, -1, 1, -1, 1};
-                    neighbours(at, dy[k] * d, dx[k] * d, k < 4 ? 1 : 0, sum);
+                    neighbours(at, dy[k] * d, dx[k] * d, k < 4 ? 2 : 1, sum);
                 }
                 for (int c = 0; c < 3; c++) {
                     const int16_t* p = in_[c].data() + at;
@@ -247,16 +247,16 @@ private:
     }
 
     // One pass's neighbour at (dx, dy) of each pixel in the row at [at], added to [sum] where it's near enough
-    void neighbours(size_t at, int dy, int dx, int shift, std::vector<int16_t>* sum) {
+    void neighbours(size_t at, int dy, int dx, int weight, std::vector<int16_t>* sum) {
         const Row row = {in_[0].data() + at, in_[1].data() + at, in_[2].data() + at, sum[0].data(), sum[1].data(),
                          sum[2].data(),      busy_.data() + at,  near_,              nearColour_};
         const ptrdiff_t down = static_cast<ptrdiff_t>(dy) * w_;
         // (columns past the edges are mirrored: the few at each side on their own, the rest in one simple loop)
         const int left = std::max(0, -dx);
         const int right = w_ - std::max(0, dx);
-        for (int x = 0; x < left; x++) add(row, x, x + 1, down - (x + dx) - x, shift);
-        add(row, left, right, down + dx, shift);
-        for (int x = right; x < w_; x++) add(row, x, x + 1, down + 2 * (w_ - 1) - (x + dx) - x, shift);
+        for (int x = 0; x < left; x++) add(row, x, x + 1, down - (x + dx) - x, weight);
+        add(row, left, right, down + dx, weight);
+        for (int x = right; x < w_; x++) add(row, x, x + 1, down + 2 * (w_ - 1) - (x + dx) - x, weight);
     }
 
     struct Row {
@@ -266,7 +266,7 @@ private:
     };
 
     // (written so the compiler does 8 values at a time: no branches, and pointers that don't overlap)
-    static void add(const Row& row, int from, int to, ptrdiff_t offset, int shift) {
+    static void add(const Row& row, int from, int to, ptrdiff_t offset, int weight) {
         const int16_t* __restrict y = row.y;
         const int16_t* __restrict u = row.u;
         const int16_t* __restrict v = row.v;
@@ -291,9 +291,9 @@ private:
             const int16_t ka = static_cast<int16_t>(a & near);
             const int16_t kb = static_cast<int16_t>(b & near);
             const int16_t kc = static_cast<int16_t>(c & near);
-            sy[x] = static_cast<int16_t>(sy[x] + (ka << shift));
-            su[x] = static_cast<int16_t>(su[x] + (kb << shift));
-            sv[x] = static_cast<int16_t>(sv[x] + (kc << shift));
+            sy[x] = static_cast<int16_t>(sy[x] + ka * weight);
+            su[x] = static_cast<int16_t>(su[x] + kb * weight);
+            sv[x] = static_cast<int16_t>(sv[x] + kc * weight);
             busy[x] = static_cast<int16_t>(busy[x] | ka | kb | kc);
         }
     }
