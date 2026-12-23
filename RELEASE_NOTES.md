@@ -1,5 +1,10 @@
 ### What's new
 
+- **Downloaded chapters: pages are there when you get to them:** in the long strip a page was only opened when it was
+  three quarters of a screen away, so scrolling fast or dragging the page slider showed black pages with a spinner, also
+  in downloaded chapters. Their pages are now opened up to four screens ahead (less on devices with little memory), in
+  the direction you go. Upscaled pages also open faster: they no longer go through a colour conversion that changed
+  nothing in them, and pages you've dragged past aren't opened first any more.
 - **Downloads slow down later for heat:** upscaling downloads went at half speed from 85% of Android's heat limit, and
   stopped at 95% until the device was back at 70%, barely warm. Now they run at full speed up to 92%, then ease off
   little by little (half speed at the limit), and only wait at the limit itself, until 95%. The queue shows how close

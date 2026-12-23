@@ -23,6 +23,7 @@ import coil3.asDrawable
 import coil3.dispose
 import coil3.imageLoader
 import coil3.request.CachePolicy
+import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
@@ -37,6 +38,7 @@ import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.customDecoder
+import eu.kanade.tachiyomi.data.coil.garasuOwnPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.LandscapeZoomScaleType
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonSubsamplingImageView
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
@@ -175,7 +177,17 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
     }
 
+    // KMK -->
+    /** Garasu: the page being decoded for this view, if it's not done. */
+    private var garasuDecoding: Disposable? = null
+    // KMK <--
+
     fun recycle() = pageView?.let {
+        // KMK -->
+        // (a page dragged past isn't decoded any more, so the ones after it needn't wait for it)
+        garasuDecoding?.dispose()
+        garasuDecoding = null
+        // KMK <--
         when (it) {
             is SubsamplingScaleImageView -> it.recycle()
             is AppCompatImageView -> it.dispose()
@@ -372,9 +384,17 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     .precision(Precision.INEXACT)
                     .cropBorders(config.cropBorders)
                     .customDecoder(true)
+                    // KMK -->
+                    .garasuOwnPage(config.garasuOwnPage)
+                    // KMK <--
                     .crossfade(false)
                     .build()
-                    .let(context.imageLoader::enqueue)
+                    // KMK -->
+                    .let {
+                        garasuDecoding?.dispose()
+                        garasuDecoding = context.imageLoader.enqueue(it)
+                    }
+                // KMK <--
             }
             else -> {
                 throw IllegalArgumentException("Not implemented for class ${data::class.simpleName}")
@@ -472,6 +492,8 @@ open class ReaderPageImageView @JvmOverloads constructor(
         val disableZoomIn: Boolean = false,
         val doubleTapZoom: Boolean = true,
         val landscapeZoomScaleType: LandscapeZoomScaleType = LandscapeZoomScaleType.FIT,
+        /** Garasu: it's a page Garasu upscaled (a JPEG in sRGB). */
+        val garasuOwnPage: Boolean = false,
         // KMK <--
     )
 

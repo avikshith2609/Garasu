@@ -230,6 +230,9 @@ class WebtoonPageHolder(
                         cropBorders =
                         (viewer.config.imageCropBorders && viewer.isContinuous) ||
                             (viewer.config.continuousCropBorders && !viewer.isContinuous),
+                        // KMK -->
+                        garasuOwnPage = readerPage.garasuUpscaled.value == true,
+                        // KMK <--
                     ),
                 )
                 removeErrorLayout()

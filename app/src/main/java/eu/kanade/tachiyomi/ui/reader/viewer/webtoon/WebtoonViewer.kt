@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import android.app.ActivityManager
 import android.content.res.Configuration
 import android.graphics.PointF
 import android.view.KeyEvent
@@ -24,6 +25,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
 import eu.kanade.tachiyomi.util.upscale.GarasuChapterUpscaler
+import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
@@ -74,6 +76,35 @@ class WebtoonViewer(
      */
     private val layoutManager = WebtoonLayoutManager(activity, scrollDistance)
 
+    // KMK -->
+    /**
+     * Garasu: how far ahead the pages of a downloaded chapter are opened: four screens where there's memory for it (an
+     * upscaled page takes about 16 MB for each screen of a large tablet), so neither a quick scroll nor the page
+     * slider gets to a page that's still being decoded.
+     */
+    private val aheadWhenReady: Int by lazy {
+        val memory = ActivityManager.MemoryInfo()
+        activity.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+        val gigabytes = memory.totalMem / 1e9f
+        val screens = when {
+            gigabytes >= 7f -> 4f
+            gigabytes >= 5f -> 2.5f
+            else -> 0f
+        }
+        (activity.resources.displayMetrics.heightPixels * screens).toInt()
+    }
+
+    /**
+     * Garasu: further ahead only where opening a page is no more than decoding it. Online pages are downloaded first,
+     * and those not upscaled yet are upscaled as they're opened: the one being read shouldn't wait for them.
+     */
+    private fun updateAhead(page: ReaderPage) {
+        val ready = page.chapter.pageLoader?.isLocal == true &&
+            (page.garasuAtSource || !GarasuPageUpscaler.canUpscale(activity))
+        layoutManager.garasuAhead = if (ready) aheadWhenReady else 0
+    }
+    // KMK <--
+
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
      */
@@ -121,6 +152,10 @@ class WebtoonViewer(
                 // KMK <--
 
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    // KMK -->
+                    // (a jump comes here with 0)
+                    if (dy != 0) layoutManager.garasuJumped = 0
+                    // KMK <--
                     onScrolled()
 
                     if ((dy > threshold || dy < -threshold) && activity.viewModel.state.value.menuVisible) {
@@ -308,6 +343,9 @@ class WebtoonViewer(
     private fun onPageSelected(page: ReaderPage, allowPreload: Boolean) {
         val pages = page.chapter.pages ?: return
         logcat { "onPageSelected: ${page.number}/${pages.size}" }
+        // KMK -->
+        updateAhead(page)
+        // KMK <--
         activity.onPageSelected(page)
 
         // Preload next chapter once we're within the last 5 pages of the current chapter
@@ -357,6 +395,10 @@ class WebtoonViewer(
     override fun moveToPage(page: ReaderPage) {
         val position = adapter.items.indexOf(page)
         if (position != -1) {
+            // KMK -->
+            updateAhead(page)
+            layoutManager.garasuJumped = if (position < layoutManager.findFirstVisibleItemPosition()) -1 else 1
+            // KMK <--
             layoutManager.scrollToPositionWithOffset(position, 0)
             if (layoutManager.findLastEndVisibleItemPosition() == -1) {
                 onScrolled(pos = position)

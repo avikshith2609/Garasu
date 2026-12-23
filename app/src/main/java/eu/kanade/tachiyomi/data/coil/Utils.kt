@@ -45,6 +45,16 @@ val Options.customDecoder: Boolean
 private val customDecoderKey = Extras.Key(default = false)
 
 // KMK -->
+/** Garasu: the image is a page Garasu upscaled, a JPEG in sRGB (see [TachiyomiImageDecoder]). */
+fun ImageRequest.Builder.garasuOwnPage(enable: Boolean) = apply {
+    extras[garasuOwnPageKey] = enable
+}
+
+val Options.garasuOwnPage: Boolean
+    get() = getExtra(garasuOwnPageKey)
+
+private val garasuOwnPageKey = Extras.Key(default = false)
+
 /**
  * Calculate the best [Palette.Swatch] from [Palette]
  * @author Jays2Kings

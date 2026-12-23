@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.coil
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.decode.DecodeResult
@@ -28,7 +30,52 @@ import java.io.BufferedInputStream
 class TachiyomiImageDecoder(private val resources: ImageSource, private val options: Options) : Decoder {
     private val context = Injekt.get<Application>()
 
+    // KMK -->
+    /**
+     * Garasu: a page it upscaled, with Android's own decoder. [ImageDecoder] converts every page's colours to the
+     * display's; without a display profile of one's own that changes nothing in a page that's in sRGB, and takes
+     * longer than decoding it. Null if it isn't such a page after all.
+     */
+    private fun decodeOwnPage(): DecodeResult? {
+        val bytes = resources.source().peek().readByteArray()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outMimeType != "image/jpeg" || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sampleSize = DecodeUtils.calculateInSampleSize(
+            srcWidth = bounds.outWidth,
+            srcHeight = bounds.outHeight,
+            dstWidth = options.size.widthPx(options.scale) { bounds.outWidth },
+            dstHeight = options.size.heightPx(options.scale) { bounds.outHeight },
+            scale = options.scale,
+        )
+        val decoding = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decoding) ?: return null
+        val hardware = if (
+            options.bitmapConfig == Bitmap.Config.HARDWARE &&
+            ImageUtil.canUseHardwareBitmap(bitmap)
+        ) {
+            bitmap.copy(Bitmap.Config.HARDWARE, false)
+        } else {
+            null
+        }
+        if (hardware != null) bitmap.recycle()
+        return DecodeResult(
+            image = (hardware ?: bitmap).asImage(),
+            isSampled = sampleSize > 1,
+        )
+    }
+    // KMK <--
+
     override suspend fun decode(): DecodeResult {
+        // KMK -->
+        if (options.garasuOwnPage && !options.cropBorders && displayProfile == null) {
+            decodeOwnPage()?.let { return it }
+        }
+        // KMK <--
         // SY -->
         var coverStream: BufferedInputStream? = null
         if (resources.sourceOrNull()?.peek()?.use { CbzCrypto.detectCoverImageArchive(it.inputStream()) } == true) {

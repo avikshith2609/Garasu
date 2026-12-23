@@ -19,12 +19,34 @@ class WebtoonLayoutManager(context: Context, private val extraLayoutSpace: Int) 
         isItemPrefetchEnabled = false
     }
 
+    // KMK -->
+    /**
+     * Garasu: how far ahead pages are laid out, and with that opened, where that's further than [extraLayoutSpace]
+     * (chapters whose pages only have to be decoded).
+     */
+    var garasuAhead = 0
+
+    /**
+     * Garasu: where the last jump went, to an earlier page (-1) or a later one (1), so the pages on that side are the
+     * ones to have ready; 0 since the strip was scrolled, whose direction is known here.
+     */
+    var garasuJumped = 0
+
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+        super.calculateExtraLayoutSpace(state, extraLayoutSpace)
+        if (garasuJumped == 0) return
+        val ahead = maxOf(garasuAhead, this.extraLayoutSpace)
+        extraLayoutSpace[0] = if (garasuJumped < 0) ahead else 0
+        extraLayoutSpace[1] = if (garasuJumped < 0) this.extraLayoutSpace else ahead
+    }
+    // KMK <--
+
     /**
      * Returns the custom extra layout space.
      */
     @Deprecated("Deprecated in Java")
     override fun getExtraLayoutSpace(state: RecyclerView.State): Int {
-        return extraLayoutSpace
+        return /* KMK --> */ maxOf(garasuAhead, extraLayoutSpace) /* KMK <-- */
     }
 
     /**
