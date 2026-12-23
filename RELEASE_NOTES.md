@@ -1,5 +1,8 @@
 ### What's new
 
+- **Split view: no more dark strip above the pages:** Android keeps the status bar in split view, and the reader kept
+  asking to hide it, so the pages started below it with a dark strip behind the clock and battery. They now go on
+  behind it, and its icons turn dark over bright pages and light over dark ones.
 - **Fixed: read chapters that stayed under On device:** a download is found by its name, so when a site renamed the
   chapter, or a second copy was saved as "… (1)", Delete after reading couldn't find it and the title stayed in the
   list. Garasu now also reads which chapter a download says it is (its link and number are saved in it). If every

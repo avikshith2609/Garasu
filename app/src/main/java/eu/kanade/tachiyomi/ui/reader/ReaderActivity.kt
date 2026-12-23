@@ -202,6 +202,10 @@ class ReaderActivity : BaseActivity() {
 
     private val windowInsetsController by lazy { WindowInsetsControllerCompat(window, window.decorView) }
 
+    // KMK -->
+    private val garasuStatusBarIcons by lazy { GarasuStatusBarIcons(this, windowInsetsController) }
+    // KMK <--
+
     private var loadingIndicator: ReaderProgressIndicator? = null
 
     var isScrollingThroughPages = false
@@ -998,9 +1002,29 @@ class ReaderActivity : BaseActivity() {
         if (visible) {
             windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
         } else if (readerPreferences.fullscreen.get()) {
-            windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
+            // KMK -->
+            // Garasu: in split view the status bar stays whatever an app asks. For one that asked to hide it, Android
+            // moves everything below it and leaves a strip of the bare window behind it; for one that didn't, the
+            // pages go on behind it
+            if (isInMultiWindowMode) {
+                windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                // KMK <--
+                windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
+            }
         }
+        // KMK -->
+        garasuStatusBarIcons.setOverPages(!visible && isInMultiWindowMode && readerPreferences.fullscreen.get())
+        // KMK <--
     }
+
+    // KMK -->
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        // (into or out of split view without the reader starting again)
+        if (::binding.isInitialized) setMenuVisibility(viewModel.state.value.menuVisible)
+    }
+    // KMK <--
 
     /**
      * Called from the presenter when a manga is ready. Used to instantiate the appropriate viewer.
