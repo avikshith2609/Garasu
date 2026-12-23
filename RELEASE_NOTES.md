@@ -1,5 +1,10 @@
 ### What's new
 
+- **Downloads slow down later for heat:** upscaling downloads went at half speed from 85% of Android's heat limit, and
+  stopped at 95% until the device was back at 70%, barely warm. Now they run at full speed up to 92%, then ease off
+  little by little (half speed at the limit), and only wait at the limit itself, until 95%. The queue shows how close
+  the device is. The device can get warmer than before while many chapters download. Pages you're reading are still
+  never slowed.
 - **Split view: no more dark strip above the pages:** Android keeps the status bar in split view, and the reader kept
   asking to hide it, so the pages started below it with a dark strip behind the clock and battery. They now go on
   behind it, and its icons turn dark over bright pages and light over dark ones.

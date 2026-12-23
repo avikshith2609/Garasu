@@ -73,6 +73,7 @@ import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.util.upscale.GarasuPageUpscaler
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.manga.model.asMangaCover
@@ -324,7 +325,15 @@ data object DownloadsTab : Tab {
         val layoutDirection = LocalLayoutDirection.current
         // Garasu: a line above the list while upscaling is slowed for the device's heat
         val cooling by GarasuPageUpscaler.cooling.collectAsState()
-        val coolingSpace = if (cooling) 32.dp else 0.dp
+        val coolingSpace = if (cooling != null) 32.dp else 0.dp
+        val appContext = LocalContext.current.applicationContext
+        // (kept up to date also while no page asks how hot it is)
+        LaunchedEffect(cooling != null) {
+            while (cooling != null) {
+                delay(5_000)
+                GarasuPageUpscaler.heat(appContext)
+            }
+        }
         val left = with(density) { contentPadding.calculateLeftPadding(layoutDirection).toPx().roundToInt() }
         val top = with(density) { (contentPadding.calculateTopPadding() + coolingSpace).toPx().roundToInt() }
         val right = with(density) { contentPadding.calculateRightPadding(layoutDirection).toPx().roundToInt() }
@@ -363,9 +372,16 @@ data object DownloadsTab : Tab {
                     screenModel.adapter?.updateDataSet(downloadList)
                 },
             )
-            if (cooling) {
+            cooling?.let {
                 Text(
-                    text = stringResource(KMR.strings.garasu_downloads_cooling),
+                    text = stringResource(
+                        if (it.stopped) {
+                            KMR.strings.garasu_downloads_cooling_stopped
+                        } else {
+                            KMR.strings.garasu_downloads_cooling
+                        },
+                        it.percent,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

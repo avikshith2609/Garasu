@@ -30,6 +30,7 @@ import java.io.File
 import java.io.OutputStream
 import java.util.EnumMap
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 // KMK -->
 /**
@@ -232,8 +233,8 @@ object GarasuPageUpscaler {
         val (_, on) = engine(context) ?: return setOf(Lane.Main)
         if (on != GarasuNpu.Accelerator.Npu) return setOf(Lane.Main)
         checkSideLanes(context)
-        // (warm: one page at a time, as two at once heat the device more for less than twice the pages)
-        val cool = heat(context) < WARM
+        // (hot: one page at a time, as two at once heat the device more for less than twice the pages)
+        val cool = heat(context) < EASE
         return buildSet {
             add(Lane.Main)
             if (cool && twoAtOnce(context) && Lane.Second !in failedLanes) add(Lane.Second)
@@ -242,28 +243,39 @@ object GarasuPageUpscaler {
     }
 
     /*
-     * Heat: work nobody waits for (downloads and the background, not the reader's pages) goes at a pace the device
-     * can keep up without getting hot, from Android's forecast of how close it is to throttling (thermal headroom:
-     * 1 is where it throttles hard). Warm ([WARM]): one page at a time. Hot ([HOT]): a rest after each page as long
-     * as the page took. Too hot ([TOO_HOT]): no new page until it's back down to warm.
+     * Heat: work nobody waits for (downloads and the background, not the reader's pages) goes as fast as it can until
+     * the device is nearly as hot as Android lets it get, from Android's forecast (thermal headroom: 1 is where it
+     * holds the device back hard; it starts to, lightly, at about 0.85, and moderately at about 0.95). From [EASE]
+     * pages go one at a time, each followed by a rest that's longer the closer it is to 1: there, as long as the page
+     * took. At [STOP] no new page starts until it's back under [RESUME].
      */
-    private const val WARM = 0.7f
-    private const val HOT = 0.85f
-    private const val TOO_HOT = 0.95f
+    private const val EASE = 0.92f
+    private const val STOP = 1f
+    private const val RESUME = 0.95f
+
+    /** The longest rest after a page (ms). */
+    private const val LONGEST_REST = 10_000L
 
     private var heatAt = 0L
     private var heatValue = 0f
+
+    /** From [STOP] until it's under [RESUME]. */
+    @Volatile
+    private var stopped = false
 
     /** No page of work nobody waits for starts before this (SystemClock.elapsedRealtime). */
     @Volatile
     private var restUntil = 0L
 
-    private val mutableCooling = MutableStateFlow(false)
+    /** How work nobody waits for is held back: how hot the device is (100: Android's limit), and whether it waits. */
+    data class Cooling(val percent: Int, val stopped: Boolean)
 
-    /** Whether work nobody waits for is slowed down or waiting for the device to cool. */
-    val cooling: StateFlow<Boolean> = mutableCooling.asStateFlow()
+    private val mutableCooling = MutableStateFlow<Cooling?>(null)
 
-    /** The forecast of the device's heat (see [WARM]), read at most every 5 seconds (Android asks for 1 at most). */
+    /** Not null while work nobody waits for is slowed down, or waiting, for the device to cool. */
+    val cooling: StateFlow<Cooling?> = mutableCooling.asStateFlow()
+
+    /** The forecast of the device's heat (see [EASE]), read at most every 5 seconds (Android asks for 1 at most). */
     @Synchronized
     fun heat(context: Context): Float {
         val now = SystemClock.elapsedRealtime()
@@ -278,33 +290,42 @@ object GarasuPageUpscaler {
         heatValue = headroom ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             when (power.currentThermalStatus) {
                 PowerManager.THERMAL_STATUS_NONE -> 0f
-                PowerManager.THERMAL_STATUS_LIGHT -> WARM
-                PowerManager.THERMAL_STATUS_MODERATE -> HOT
-                else -> 1f
+                PowerManager.THERMAL_STATUS_LIGHT -> 0.85f
+                PowerManager.THERMAL_STATUS_MODERATE -> 0.95f
+                else -> STOP
             }
         } else {
             0f
         }
-        mutableCooling.value = heatValue >= HOT || restUntil > now
+        stopped = heatValue >= STOP || (stopped && heatValue >= RESUME)
+        mutableCooling.value = if (stopped || heatValue >= EASE) {
+            Cooling((heatValue * 100).roundToInt(), stopped)
+        } else {
+            null
+        }
         return heatValue
     }
 
-    /** Before a page of work nobody waits for: waits out a rest, and while the device is too hot. */
-    private suspend fun paceForHeat(context: Context) {
-        if (heat(context) >= TOO_HOT) {
-            mutableCooling.value = true
-            while (heat(context) >= WARM) delay(5_000)
-        }
-        val rest = restUntil - SystemClock.elapsedRealtime()
-        if (rest > 0) delay(rest)
-        mutableCooling.value = heat(context) >= HOT
+    /** Whether work nobody waits for can't start a page now. */
+    private fun mustRest(context: Context): Boolean {
+        heat(context)
+        return stopped || restUntil > SystemClock.elapsedRealtime()
     }
 
-    /** After a page of work nobody waits for that took [millis]: a rest as long, if the device is hot. */
+    /** Waits until it can. */
+    private suspend fun waitForHeat(context: Context) {
+        while (mustRest(context)) {
+            val rest = restUntil - SystemClock.elapsedRealtime()
+            delay(if (stopped) 5_000L else rest.coerceAtLeast(1L))
+        }
+    }
+
+    /** After a page of work nobody waits for that had its lane for [millis]: the rest its heat asks for. */
     private fun restAfter(context: Context, millis: Long) {
-        if (heat(context) < HOT) return
-        restUntil = maxOf(restUntil, SystemClock.elapsedRealtime() + millis)
-        mutableCooling.value = true
+        val share = ((heat(context) - EASE) / (STOP - EASE)).coerceIn(0f, 1f)
+        if (share == 0f) return
+        val rest = (millis * share).toLong().coerceAtMost(LONGEST_REST)
+        restUntil = maxOf(restUntil, SystemClock.elapsedRealtime() + rest)
     }
 
     /** Whether downloads upscale two pages at once on the NPU (the Upscale test found it faster). */
@@ -695,13 +716,26 @@ object GarasuPageUpscaler {
 
         // (the reader's pages are never slowed for heat)
         val paced = priority >= Priority.Download
-        if (paced) paceForHeat(context)
-        val started = SystemClock.elapsedRealtime()
+        if (paced) waitForHeat(context)
 
         // (a lane beside the NPU that fails gives the page back, to go to another lane)
         while (true) {
             var lane = acquire(priority, lanesFor(context, priority), rank)
+            // (a rest by the time it's this page's turn: the lane goes back meanwhile, for the reader's pages)
+            while (paced && mustRest(context)) {
+                release(lane)
+                waitForHeat(context)
+                lane = acquire(priority, lanesFor(context, priority), rank)
+            }
             var held = true
+            // How long this page has had a lane: the rest after it goes by that, not by its wait in the queue
+            var worked = 0L
+            var since = SystemClock.elapsedRealtime()
+            // (before the lane goes to the next page, so that one sees the rest)
+            val finish = {
+                if (paced) restAfter(context, worked + SystemClock.elapsedRealtime() - since)
+                release(lane)
+            }
             noteSideLane(context, lane, true)
             try {
                 return upscaleLocked(
@@ -721,8 +755,10 @@ object GarasuPageUpscaler {
                     giveWay = {
                         if (shouldGiveWay(lane, priority)) {
                             held = false
+                            worked += SystemClock.elapsedRealtime() - since
                             release(lane)
                             lane = acquire(priority, setOf(lane), { Long.MIN_VALUE })
+                            since = SystemClock.elapsedRealtime()
                             held = true
                             true
                         } else {
@@ -733,7 +769,7 @@ object GarasuPageUpscaler {
                     release = {
                         if (held) {
                             held = false
-                            release(lane)
+                            finish()
                         }
                     },
                 )
@@ -745,8 +781,7 @@ object GarasuPageUpscaler {
                 return kept(Kept.Memory)
             } finally {
                 noteSideLane(context, lane, false)
-                if (held) release(lane)
-                if (paced) restAfter(context, SystemClock.elapsedRealtime() - started)
+                if (held) finish()
             }
         }
     }

@@ -142,7 +142,8 @@
     <string name="garasu_upscale_gpu_too">Use the GPU too</string>
     <string name="garasu_upscale_gpu_too_summary">Downloads also upscale pages on the GPU, beside the NPU. The Upscale test switches this on only where it\'s faster: on some devices the GPU slows the NPU down. Warmer, and more battery</string>
     <string name="garasu_upscale_gpu_too_crashed">Turned off: the app closed while the GPU was upscaling. Switch it on to try again</string>
-    <string name="garasu_downloads_cooling">Upscaling slowed down while the device cools</string>
+    <string name="garasu_downloads_cooling">Upscaling slowed down: the device is at %1$d%% of its heat limit</string>
+    <string name="garasu_downloads_cooling_stopped">Upscaling waits for the device to cool: %1$d%% of its heat limit</string>
     <string name="garasu_background_title">Outside the app</string>
     <string name="garasu_background_speed">A download\'s page takes %1$s to upscale with Garasu open, %2$s outside it</string>
     <string name="garasu_background_speed_open">A download\'s page takes %1$s to upscale with Garasu open (not timed outside it yet)</string>
