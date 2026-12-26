@@ -136,6 +136,21 @@ class HomeTest {
     }
 
     @Test
+    fun `looks are kept, also those saved with four steps`() {
+        val old = context.getSharedPreferences("garasu_widgets", 0)
+        for ((from, to) in listOf(0 to 0, 1 to 1, 2 to 1, 3 to 2)) {
+            old.edit().clear().putString("background_7", "White").putInt("level_7", from).commit()
+            assertEquals(WidgetLook(WidgetBackground.White, visible = true, level = to), WidgetLook.load(context, 7))
+        }
+        val look = WidgetLook(WidgetBackground.Black, visible = false, level = 0)
+        WidgetLook.save(context, 7, look)
+        assertEquals(look, WidgetLook.load(context, 7))
+        assertEquals(0, look.palettes(context).dark.background)
+        WidgetLook.forget(context, intArrayOf(7))
+        assertEquals(WidgetLook(), WidgetLook.load(context, 7))
+    }
+
+    @Test
     fun `app lock hides everything`() = runBlocking {
         locked = true
         val shadow = shadowOf(manager)

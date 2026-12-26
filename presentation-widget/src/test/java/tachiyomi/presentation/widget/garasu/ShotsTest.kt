@@ -131,7 +131,7 @@ class ShotsTest {
         host.measure(MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
         host.layout(0, 0, pw, ph)
         println("SHOT $name ${w}x$h $plan bitmaps=${views.estimateMemoryUsage()}")
-        save(home(host, pw, ph, density, dark, look.level < WidgetLook.SOLID), name)
+        save(home(host, pw, ph, density, dark, look.blurs), name)
     }
 
     private fun android.widget.RemoteViews.estimateMemoryUsage(): Any? = runCatching {
@@ -148,6 +148,7 @@ class ShotsTest {
         }
         shot("tablet_light_new_4x2", WidgetKind.NewChapters, 1000f, 380f, auto, false)
         shot("tablet_light_continue_4x3", WidgetKind.ContinueReading, 1000f, 580f, auto, false)
+        shot("bare_light_2x1", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(visible = false), false)
         shot("tablet_light_new_2x1", WidgetKind.NewChapters, 490f, 180f, auto, false)
     }
 
@@ -158,11 +159,19 @@ class ShotsTest {
             shot("tablet_dark_continue_$n", WidgetKind.ContinueReading, s.first, s.second, auto, true)
         }
         shot("tablet_dark_new_4x2", WidgetKind.NewChapters, 1000f, 380f, auto, true)
-        for (level in 0..3) {
+        for (level in 0..2) {
             shot("tablet_dark_level$level", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(level = level), true)
         }
         shot("tablet_dark_white", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(WidgetBackground.White), true)
-        shot("tablet_dark_white0", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(WidgetBackground.White, 0), true)
+        shot("tablet_dark_white0", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(WidgetBackground.White, level = 0), true)
+        val bare = WidgetLook(visible = false)
+        shot("bare_4x2", WidgetKind.ContinueReading, 1000f, 380f, bare, true)
+        shot("bare_new_4x2", WidgetKind.NewChapters, 1000f, 380f, bare, true)
+        shot("bare_4x1", WidgetKind.ContinueReading, 1000f, 180f, bare, true)
+        shot("bare_2x1", WidgetKind.ContinueReading, 490f, 180f, bare, true)
+        shot("bare_1x1", WidgetKind.ContinueReading, 235f, 180f, bare, true)
+        shot("bare_strip", WidgetKind.ContinueReading, 490f, 84f, bare, true)
+        shot("bare_empty", WidgetKind.ContinueReading, 490f, 180f, bare, true, WidgetContent.Titles(emptyList()))
         shot("tablet_dark_locked", WidgetKind.ContinueReading, 490f, 180f, auto, true, WidgetContent.Locked)
         shot("tablet_dark_few", WidgetKind.ContinueReading, 1000f, 380f, auto, true, WidgetContent.Titles(entries(WidgetKind.ContinueReading, 3)))
     }
@@ -223,10 +232,22 @@ class ShotsTest {
     }
 
     @Test
+    @Config(qualifiers = "w985dp-h1578dp-night-300dpi")
+    fun settingsTabletOn() = settings("settings_tablet_on", true, WidgetLook(level = 2))
+
+    @Test
+    @Config(qualifiers = "w985dp-h1578dp-night-300dpi")
+    fun settingsTabletOff() = settings("settings_tablet_off", true, WidgetLook(visible = false))
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-notnight-xhdpi")
+    fun settingsPhone() = settings("settings_phone", false, auto)
+
+    @Test
     @Config(qualifiers = "w1232dp-h1973dp-notnight-hdpi")
     fun settingsLight() = settings("settings_light", false, auto)
 
     @Test
     @Config(qualifiers = "w1973dp-h1232dp-night-hdpi")
-    fun settingsDark() = settings("settings_dark", true, WidgetLook(WidgetBackground.Black, 1))
+    fun settingsDark() = settings("settings_dark", true, WidgetLook(visible = false))
 }
