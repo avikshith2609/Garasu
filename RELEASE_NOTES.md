@@ -1,11 +1,15 @@
 ### What's new
 
+- **Widgets without a background:** in a widget's settings, turn Background off and only the covers and the text stay,
+  right on your wallpaper, as with Samsung's Calendar widget. The text is white with a soft shadow, or dark on a bright
+  wallpaper. The settings page now looks like Samsung's too: Background, Opacity in three steps, and Colors (light,
+  dark, or matching dark mode).
 - **Home screen widgets in Samsung's style:** two of them, in the widget list under Garasu. **Continue reading** shows
   what you read last; a tap opens the reader at the page where you stopped. **New chapters** shows what's new in your
   library, with a button to check again, and takes the place of the old updates grid. They change with their size: one
   title in a strip, a large cover with your progress, or rows of covers. On Samsung devices (One UI 7 and later) the
   home screen blurs the wallpaper behind them as it does for Samsung's own widgets. Hold a widget and tap Settings for
-  a white or black background, matching dark mode, and four steps of transparency. With app lock on they show nothing.
+  the background's color and how see-through it is. With app lock on they show nothing.
   The way to get that blur is from [Blur Widget Demo](https://github.com/thatjoshguy67/blur-widget-demo) by
   Josh Skinner (MIT licence).
 - **Fixed: a notification or widget could open the wrong chapter:** with a chapter still open in the reader, tapping
