@@ -23,6 +23,9 @@ jobs:
         if: failure()
         run: |
           for f in presentation-widget/build/test-results/testDebugUnitTest/*.xml; do grep -A25 "<failure" "$f" | head -60; done
+      - name: What the tests said
+        if: always()
+        run: grep -hE 'TEXTS|OPENED|SETTINGS|INFO|ATTRS' presentation-widget/build/test-results/testDebugUnitTest/*.xml || true
       - name: Keep the pictures on a branch of their own
         if: always()
         run: |

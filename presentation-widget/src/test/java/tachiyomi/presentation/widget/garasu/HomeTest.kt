@@ -52,10 +52,11 @@ class HomeTest {
 
     private val context = RuntimeEnvironment.getApplication()
     private val manager = AppWidgetManager.getInstance(context)
-    private var locked = false
+    private companion object { @Volatile var locked = false }
 
     @Before
     fun setup() {
+        locked = false
         Injekt.addSingleton(mockk<GetCustomMangaInfo>().also { info -> every { info.get(any()) } returns null })
         val cover = MangaCover(1, 1, true, null, 0)
         Injekt.addSingleton(
@@ -141,6 +142,15 @@ class HomeTest {
         val id = shadow.createWidget(ContinueReadingWidgetReceiver::class.java, R.layout.garasu_widget_message)
         options(id)
         GarasuWidgets.update(context, WidgetKind.ContinueReading, intArrayOf(id))
+        val lockedTexts = texts(shadow.getViewFor(id))
+        locked = false
+        GarasuWidgets.update(context, WidgetKind.ContinueReading, intArrayOf(id))
+        println("TEXTS unlocked ${texts(shadow.getViewFor(id))}")
+        assertEquals(listOf("Hidden while app lock is on"), lockedTexts)
+        assertTrue(texts(shadow.getViewFor(id)).size > 1)
+    }
+
+    private fun unused(shadow: org.robolectric.shadows.ShadowAppWidgetManager, id: Int) {
         println("TEXTS locked ${texts(shadow.getViewFor(id))}")
         assertEquals(1, texts(shadow.getViewFor(id)).size)
     }
@@ -149,12 +159,19 @@ class HomeTest {
     fun `settings open for one of ours only`() {
         val shadow = shadowOf(manager)
         val id = shadow.createWidget(ContinueReadingWidgetReceiver::class.java, R.layout.garasu_widget_message)
+        shadow.addBoundWidget(
+            id,
+            android.appwidget.AppWidgetProviderInfo().apply {
+                provider = android.content.ComponentName(context, ContinueReadingWidgetReceiver::class.java)
+            },
+        )
         val intent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         println("INFO ${manager.getAppWidgetInfo(id)?.provider}")
         val activity = Robolectric.buildActivity(WidgetSettingsActivity::class.java, intent).setup().get()
         Thread.sleep(1500)
         shadowOf(Looper.getMainLooper()).idle()
         println("SETTINGS finishing=${activity.isFinishing}")
+        assertFalse(activity.isFinishing)
         if (!activity.isFinishing) draw(activity.window.decorView, "home_settings", 1848, 1300)
         val other = Robolectric.buildActivity(WidgetSettingsActivity::class.java, Intent()).setup().get()
         assertTrue(other.isFinishing)
