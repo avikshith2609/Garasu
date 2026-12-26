@@ -7,6 +7,7 @@ plugins {
 
 android {
     namespace = "tachiyomi.presentation.widget"
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -32,5 +33,8 @@ dependencies {
     // KMK -->
     testImplementation(libs.bundles.test)
     testRuntimeOnly(libs.junit.platform.launcher)
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("junit:junit:4.13.2")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:6.1.3")
     // KMK <--
 }

@@ -1,0 +1,30 @@
+name: Widget pictures (one-off test, not for merging)
+on:
+  push:
+    branches: ['test/widgets']
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Draw
+        run: ./gradlew :presentation-widget:testDebugUnitTest --stacktrace
+      - name: Test report on failure
+        if: failure()
+        run: |
+          for f in presentation-widget/build/test-results/testDebugUnitTest/*.xml; do grep -A25 "<failure" "$f" | head -60; done
+      - name: Keep the pictures on a branch of their own
+        if: always()
+        run: |
+          d=presentation-widget/build/shots
+          ls -la $d || exit 0
+          s=$(mktemp -d); cp $d/*.png $s/; cd $s
+          git init -q -b shots; git add .; git -c user.name=ci -c user.email=ci@localhost commit -qm "Widget pictures"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:shots/widgets
