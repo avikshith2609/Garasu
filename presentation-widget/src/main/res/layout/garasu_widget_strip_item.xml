@@ -42,6 +42,7 @@
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
         android:background="@drawable/garasu_widget_circle"
+        android:backgroundTint="@color/garasu_widget_button"
         android:contentDescription="@null"
         android:padding="9dp"
         android:src="@drawable/garasu_widget_play"

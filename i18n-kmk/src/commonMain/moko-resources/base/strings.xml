@@ -439,6 +439,8 @@
     <string name="garasu_widget_new">New chapters</string>
     <string name="garasu_widget_new_description">New chapters in your library</string>
     <string name="garasu_widget_new_empty">No new chapters</string>
+    <!-- How many new chapters a title has, where there's little room -->
+    <string name="garasu_widget_new_short">%1$s new</string>
     <string name="garasu_widget_locked">Hidden while app lock is on</string>
     <!-- The chapter (or its name), then the page to go on from -->
     <string name="garasu_widget_chapter_page">%1$s · page %2$s</string>
@@ -460,4 +462,5 @@
     <string name="garasu_widget_sample_page">Chapter 24 · page 8</string>
     <string name="garasu_widget_sample_chapter">Chapter 24</string>
     <string name="garasu_widget_sample_new">3 new chapters</string>
+    <string name="garasu_widget_sample_new_short">3 new</string>
 </resources>

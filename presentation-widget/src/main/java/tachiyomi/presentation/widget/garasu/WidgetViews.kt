@@ -38,7 +38,7 @@ class WidgetViews(
     fun build(content: WidgetContent, size: SizeF): RemoteViews {
         val entries = (content as? WidgetContent.Titles)?.entries.orEmpty()
         if (entries.isEmpty()) return message(content)
-        return when (val plan = WidgetPlan.of(size.width, size.height, fontScale)) {
+        return when (val plan = WidgetPlan.of(size.width, size.height, fontScale, entries.size)) {
             is WidgetPlan.Strip -> strip(plan, entries)
             is WidgetPlan.Small -> small(plan, entries.first())
             is WidgetPlan.Hero -> hero(plan, entries)
@@ -126,6 +126,7 @@ class WidgetViews(
             )
             root.setOnClickPendingIntent(R.id.garasu_widget_refresh, refresh())
         }
+        val narrow = plan.coverWidth < 118f * fontScale
         root.removeAllViews(R.id.garasu_widget_rows)
         repeat(plan.rows) { row ->
             val line = views(R.layout.garasu_widget_grid_row)
@@ -136,7 +137,7 @@ class WidgetViews(
                 entries.getOrNull(row * plan.columns + column)?.let { entry ->
                     cell.cover(R.id.garasu_widget_cover, entry, plan)
                     cell.text(R.id.garasu_widget_title, entry.title) { it.text }
-                    cell.text(R.id.garasu_widget_line, entry.line) { it.secondary }
+                    cell.text(R.id.garasu_widget_line, if (narrow) entry.shortLine else entry.line) { it.secondary }
                     cell.setOnClickPendingIntent(R.id.garasu_widget_item, open(entry))
                 }
                 line.addView(R.id.garasu_widget_row, cell)
