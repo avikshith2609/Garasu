@@ -77,8 +77,8 @@ object GarasuWidgets {
         }
     }
 
-    private fun plan(context: Context, size: SizeF) =
-        WidgetPlan.of(size.width, size.height, context.resources.configuration.fontScale)
+    private fun plan(context: Context, size: SizeF, titles: Int = Int.MAX_VALUE) =
+        WidgetPlan.of(size.width, size.height, context.resources.configuration.fontScale, titles)
 
     /** The sizes that the widget has on the home screen, in dp: one for each way the device is held. */
     internal fun sizes(manager: AppWidgetManager, widgetId: Int): List<SizeF> {
@@ -109,7 +109,7 @@ object GarasuWidgets {
 
     private suspend fun covers(context: Context, content: WidgetContent, sizes: List<SizeF>): Covers {
         val entries = (content as? WidgetContent.Titles)?.entries.orEmpty()
-        val plans = sizes.map { plan(context, it) }.distinct()
+        val plans = sizes.map { plan(context, it, entries.size) }.distinct()
         val metrics = context.resources.displayMetrics
 
         // Android refuses a widget whose pictures take more than one and a half screens: keep well below that

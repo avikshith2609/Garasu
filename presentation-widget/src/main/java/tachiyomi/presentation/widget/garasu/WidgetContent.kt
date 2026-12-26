@@ -27,6 +27,8 @@ data class WidgetEntry(
     val title: String,
     /** The chapter to read next, or how many new ones there are. */
     val line: String,
+    /** The same in fewer words, under a narrow cover. */
+    val shortLine: String,
     /** One more line, where there's room. */
     val detail: String?,
     /** How much of the title is read, from 0 to 1. */
@@ -89,6 +91,7 @@ internal class WidgetContentLoader(
                 } else {
                     name
                 },
+                shortLine = name,
                 detail = context.stringResource(
                     KMR.strings.garasu_widget_read_of,
                     item.readCountCalculated.toString(),
@@ -121,6 +124,11 @@ internal class WidgetContentLoader(
                             chapters.size,
                             chapters.size,
                         )
+                    },
+                    shortLine = if (chapters.size == 1) {
+                        newest.chapterName
+                    } else {
+                        context.stringResource(KMR.strings.garasu_widget_new_short, chapters.size.toString())
                     },
                     detail = newest.chapterName.takeIf { chapters.size > 1 },
                     progress = null,

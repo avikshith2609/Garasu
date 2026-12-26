@@ -1,8 +1,8 @@
 package tachiyomi.presentation.widget.garasu
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /**
  * How a widget of a given size is laid out. Sizes are in dp. The covers are drawn at exactly the size that the
@@ -73,10 +73,12 @@ sealed interface WidgetPlan {
         private const val GRID_TEXT = 42f
         private const val MOST = 30
 
-        fun of(width: Float, height: Float, fontScale: Float = 1f): WidgetPlan {
+        /** [titles] is how many there are to show, so that a few aren't lost in a layout for many. */
+        fun of(width: Float, height: Float, fontScale: Float = 1f, titles: Int = Int.MAX_VALUE): WidgetPlan {
             if (height < 120f) {
                 val coverHeight = (height - 2 * STRIP_PADDING).coerceAtLeast(24f)
                 val columns = floor((width - STRIP_PADDING) / STRIP_ITEM).toInt().coerceIn(1, 6)
+                    .coerceAtMost(titles.coerceAtLeast(1))
                 return Strip(coverHeight * COVER, coverHeight, columns, button = columns == 1 && width >= 220f)
             }
             if (width < 200f) return Small(width, height)
@@ -89,28 +91,41 @@ sealed interface WidgetPlan {
                 return Hero(
                     coverWidth = coverWidth,
                     coverHeight = coverHeight,
-                    more = more,
+                    more = more.coerceAtMost((titles - 1).coerceAtLeast(0)),
                     label = coverHeight >= 118f * fontScale,
                     titleLines = if (coverHeight >= 138f * fontScale) 2 else 1,
                 )
             }
-            return grid(width - 2 * GRID_SIDE, height - GRID_TOP - GRID_BOTTOM, GRID_TEXT * fontScale)
+            return grid(width - 2 * GRID_SIDE, height - GRID_TOP - GRID_BOTTOM, GRID_TEXT * fontScale, titles)
         }
 
-        /** The rows and columns whose covers come closest to a cover's shape, and to a comfortable size. */
-        private fun grid(width: Float, height: Float, text: Float): Grid {
+        /**
+         * The rows and columns whose covers come closest to a cover's shape and to a comfortable size, which is
+         * larger where there's more room (on a tablet).
+         */
+        private fun grid(width: Float, height: Float, text: Float, titles: Int): Grid {
+            val comfortable = 130f + 80f * ((width - 400f) / 500f).coerceIn(0f, 1f)
             var best: Grid? = null
             var bestScore = Float.MAX_VALUE
             for (rows in 1..6) {
                 val coverHeight = (height - (rows - 1) * GRID_ROW_GAP) / rows - text
                 if (rows > 1 && coverHeight < 90f) break
-                val columns = ((width + GRID_GAP) / (coverHeight * COVER + GRID_GAP)).roundToInt()
-                    .coerceIn(2, (MOST / rows).coerceAtMost(12))
-                val coverWidth = (width - (columns - 1) * GRID_GAP) / columns
-                val score = abs(coverHeight / coverWidth - 1f / COVER) * 1.5f + abs(coverHeight - 150f) / 100f
-                if (score < bestScore) {
-                    bestScore = score
-                    best = Grid(coverWidth, coverHeight.coerceAtLeast(40f), rows, columns)
+                val fit = (width + GRID_GAP) / (coverHeight * COVER + GRID_GAP)
+                val most = (MOST / rows).coerceAtMost(12)
+                for (columns in setOf(floor(fit).toInt(), ceil(fit).toInt(), titles).map { it.coerceIn(2, most) }) {
+                    val coverWidth = (width - (columns - 1) * GRID_GAP) / columns
+                    val shape = abs(coverHeight / coverWidth - 1f / COVER)
+                    var score = shape * 1.2f + (shape - 0.35f).coerceAtLeast(0f) * 4f
+                    score += abs(coverHeight - comfortable) / 100f
+                    // (narrower ones cut off most titles)
+                    score += (88f - coverWidth).coerceAtLeast(0f) / 30f
+                    // A whole row left empty, or one of a few titles left out
+                    if (rows > 1 && (rows - 1) * columns >= titles) score += 2f
+                    if (titles <= 6 && rows * columns < titles) score += 1f
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = Grid(coverWidth, coverHeight.coerceAtLeast(40f), rows, columns)
+                    }
                 }
             }
             return best!!

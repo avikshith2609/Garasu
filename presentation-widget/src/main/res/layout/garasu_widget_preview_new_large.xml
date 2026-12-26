@@ -42,7 +42,7 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:contentDescription="@null"
-                        android:scaleType="fitCenter"
+                        android:scaleType="fitStart"
                         android:src="@drawable/garasu_widget_sample_1" />
 
                     <TextView
@@ -53,7 +53,7 @@
 
                     <TextView
                         style="@style/GarasuWidget.Text.Line"
-                        android:text="@string/garasu_widget_sample_new"
+                        android:text="@string/garasu_widget_sample_new_short"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -70,7 +70,7 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:contentDescription="@null"
-                        android:scaleType="fitCenter"
+                        android:scaleType="fitStart"
                         android:src="@drawable/garasu_widget_sample_2" />
 
                     <TextView
@@ -81,7 +81,7 @@
 
                     <TextView
                         style="@style/GarasuWidget.Text.Line"
-                        android:text="@string/garasu_widget_sample_new"
+                        android:text="@string/garasu_widget_sample_new_short"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -98,7 +98,7 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:contentDescription="@null"
-                        android:scaleType="fitCenter"
+                        android:scaleType="fitStart"
                         android:src="@drawable/garasu_widget_sample_3" />
 
                     <TextView
@@ -126,7 +126,7 @@
                         android:layout_height="0dp"
                         android:layout_weight="1"
                         android:contentDescription="@null"
-                        android:scaleType="fitCenter"
+                        android:scaleType="fitStart"
                         android:src="@drawable/garasu_widget_sample_4" />
 
                     <TextView
