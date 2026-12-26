@@ -2,6 +2,9 @@ name: Widget pictures (one-off test, not for merging)
 on:
   push:
     branches: ['test/widgets']
+concurrency:
+  group: shots
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:

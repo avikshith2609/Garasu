@@ -19,12 +19,10 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.graphics.createBitmap
-import androidx.test.core.app.ApplicationProvider
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -226,10 +224,4 @@ class ShotsTest {
     @Test
     @Config(qualifiers = "w1973dp-h1232dp-night-hdpi")
     fun settingsDark() = settings("settings_dark", true, WidgetLook(WidgetBackground.Black, 1))
-
-    @Test
-    fun context() {
-        ApplicationProvider.getApplicationContext<Context>()
-        println("SDK ${RuntimeEnvironment.getApiLevel()}")
-    }
 }
