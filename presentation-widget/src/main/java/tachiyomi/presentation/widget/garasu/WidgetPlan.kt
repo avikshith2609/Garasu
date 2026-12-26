@@ -121,7 +121,7 @@ sealed interface WidgetPlan {
                     score += (88f - coverWidth).coerceAtLeast(0f) / 30f
                     // A whole row left empty, or one of a few titles left out
                     if (rows > 1 && (rows - 1) * columns >= titles) score += 2f
-                    if (titles <= 6 && rows * columns < titles) score += 1f
+                    if (titles <= 6 && rows * columns < titles) score += 4f
                     if (score < bestScore) {
                         bestScore = score
                         best = Grid(coverWidth, coverHeight.coerceAtLeast(40f), rows, columns)

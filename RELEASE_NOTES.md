@@ -1,5 +1,15 @@
 ### What's new
 
+- **Home screen widgets in Samsung's style:** two of them, in the widget list under Garasu. **Continue reading** shows
+  what you read last; a tap opens the reader at the page where you stopped. **New chapters** shows what's new in your
+  library, with a button to check again, and takes the place of the old updates grid. They change with their size: one
+  title in a strip, a large cover with your progress, or rows of covers. On Samsung devices (One UI 7 and later) the
+  home screen blurs the wallpaper behind them as it does for Samsung's own widgets. Hold a widget and tap Settings for
+  a white or black background, matching dark mode, and four steps of transparency. With app lock on they show nothing.
+  The way to get that blur is from [Blur Widget Demo](https://github.com/thatjoshguy67/blur-widget-demo) by
+  Josh Skinner (MIT licence).
+- **Fixed: a notification or widget could open the wrong chapter:** with a chapter still open in the reader, tapping
+  another one in a notification went back to the open one. It now opens the one you tapped.
 - **Downloaded chapters: pages are there when you get to them:** in the long strip a page was only opened when it was
   three quarters of a screen away, so scrolling fast or dragging the page slider showed black pages with a spinner, also
   in downloaded chapters. Their pages are now opened up to four screens ahead (less on devices with little memory), in
