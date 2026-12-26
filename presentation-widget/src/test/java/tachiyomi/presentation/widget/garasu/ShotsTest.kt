@@ -49,6 +49,7 @@ class ShotsTest {
             chapterId = if (reading) i.toLong() else null,
             title = titles[i % titles.size],
             line = if (reading) "Chapter ${12 + i * 7} · page ${3 + i}" else if (i % 3 == 0) "3 new chapters" else "Chapter ${40 + i}",
+            shortLine = if (reading) "Chapter ${12 + i * 7}" else if (i % 3 == 0) "3 new" else "Chapter ${40 + i}",
             detail = if (reading) "34 of 120 read" else if (i % 3 == 0) "Chapter 43: What the tide kept" else null,
             progress = if (reading) 0.28f else null,
             cover = null,
@@ -114,7 +115,8 @@ class ShotsTest {
     private fun shot(name: String, kind: WidgetKind, w: Float, h: Float, look: WidgetLook, dark: Boolean, content: WidgetContent? = null, scale: Float = 1f) {
         val context = Robolectric.buildActivity(Activity::class.java).setup().get()
         val density = context.resources.displayMetrics.density
-        val plan = WidgetPlan.of(w, h, context.resources.configuration.fontScale)
+        val shown = (content as? WidgetContent.Titles)?.entries?.size ?: Int.MAX_VALUE
+        val plan = WidgetPlan.of(w, h, context.resources.configuration.fontScale, shown)
         val views = WidgetViews(context, kind, look.palettes(context)) { entry, p ->
             sample(
                 context, entry.mangaId.toInt(), (p.coverWidth * density).roundToInt(), (p.coverHeight * density).roundToInt(),
@@ -145,6 +147,7 @@ class ShotsTest {
             shot("tablet_light_continue_$n", WidgetKind.ContinueReading, s.first, s.second, auto, false)
         }
         shot("tablet_light_new_4x2", WidgetKind.NewChapters, 1000f, 380f, auto, false)
+        shot("tablet_light_continue_4x3", WidgetKind.ContinueReading, 1000f, 580f, auto, false)
         shot("tablet_light_new_2x1", WidgetKind.NewChapters, 490f, 180f, auto, false)
     }
 
@@ -159,6 +162,7 @@ class ShotsTest {
             shot("tablet_dark_level$level", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(level = level), true)
         }
         shot("tablet_dark_white", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(WidgetBackground.White), true)
+        shot("tablet_dark_white0", WidgetKind.ContinueReading, 490f, 180f, WidgetLook(WidgetBackground.White, 0), true)
         shot("tablet_dark_locked", WidgetKind.ContinueReading, 490f, 180f, auto, true, WidgetContent.Locked)
         shot("tablet_dark_few", WidgetKind.ContinueReading, 1000f, 380f, auto, true, WidgetContent.Titles(entries(WidgetKind.ContinueReading, 3)))
     }
@@ -171,6 +175,7 @@ class ShotsTest {
         shot("phone_small", WidgetKind.ContinueReading, 176f, 176f, auto, false)
         shot("phone_hero", WidgetKind.ContinueReading, 372f, 176f, auto, false)
         shot("phone_new_hero", WidgetKind.NewChapters, 372f, 176f, auto, false)
+        shot("phone_continue_grid", WidgetKind.ContinueReading, 372f, 370f, auto, false)
         shot("phone_grid", WidgetKind.NewChapters, 372f, 370f, auto, false)
     }
 
