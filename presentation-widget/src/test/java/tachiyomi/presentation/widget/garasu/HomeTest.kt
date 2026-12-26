@@ -56,7 +56,7 @@ class HomeTest {
 
     @Before
     fun setup() {
-        Injekt.addSingleton(mockk<GetCustomMangaInfo> { every { get(any()) } returns null })
+        Injekt.addSingleton(mockk<GetCustomMangaInfo>().also { info -> every { info.get(any()) } returns null })
         val cover = MangaCover(1, 1, true, null, 0)
         Injekt.addSingleton(
             mockk<GetHistory> {
@@ -80,7 +80,9 @@ class HomeTest {
                 }
             },
         )
-        Injekt.addSingleton(mockk<SecurityPreferences> { every { useAuthenticator } returns mockk { every { get() } answers { locked } } })
+        val lock = mockk<tachiyomi.core.common.preference.Preference<Boolean>>()
+        every { lock.get() } answers { locked }
+        Injekt.addSingleton(mockk<SecurityPreferences>().also { every { it.useAuthenticator } returns lock })
     }
 
     private fun texts(view: View): List<String> = when (view) {
