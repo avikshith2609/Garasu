@@ -447,12 +447,13 @@
     <!-- How many of a title's chapters are read -->
     <string name="garasu_widget_read_of">%1$s of %2$s read</string>
     <string name="garasu_widget_settings">Widget settings</string>
-    <string name="garasu_widget_background">Background color</string>
-    <string name="garasu_widget_white">White</string>
-    <string name="garasu_widget_black">Black</string>
+    <string name="garasu_widget_background">Background</string>
+    <string name="garasu_widget_opacity">Opacity</string>
+    <string name="garasu_widget_opacity_level">Level %1$d of %2$d</string>
+    <string name="garasu_widget_colors">Colors</string>
     <string name="garasu_widget_match_dark">Match with Dark mode</string>
-    <string name="garasu_widget_transparency">Transparency</string>
-    <string name="garasu_widget_transparency_level">Level %1$d of %2$d</string>
+    <string name="garasu_widget_light">Light</string>
+    <string name="garasu_widget_dark">Dark</string>
     <string name="garasu_widget_save">Save</string>
     <!-- Made-up titles and chapters, in the widget picker's previews -->
     <string name="garasu_widget_sample_1">Harbor of Glass</string>

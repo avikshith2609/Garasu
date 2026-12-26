@@ -7,6 +7,9 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TextAppearanceSpan
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
@@ -65,7 +68,12 @@ class WidgetViews(
     }
 
     private fun small(plan: WidgetPlan.Small, entry: WidgetEntry): RemoteViews {
-        val root = root(R.layout.garasu_widget_small)
+        val root = views(R.layout.garasu_widget_small)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // The cover is all there is to see. Its corners are rounded here: the launcher might not do it for a widget
+            // without a background
+            root.setInt(android.R.id.background, "setBackgroundResource", R.drawable.garasu_widget_round)
+        }
         // (always white: the text is over the cover, which is darkened there)
         root.cover(R.id.garasu_widget_cover, entry, plan)
         root.setTextViewText(R.id.garasu_widget_title, entry.title)
@@ -189,8 +197,17 @@ class WidgetViews(
     }
 
     private fun RemoteViews.text(id: Int, text: String, color: (WidgetPalette) -> Int) {
-        setTextViewText(id, text)
+        setTextViewText(id, if (palette.shadow) shadowed(text) else text)
         color(id, "setTextColor", color)
+    }
+
+    /** (A launcher can't be asked to draw a shadow, but it does draw the ones that are part of the text.) */
+    private fun shadowed(text: String): CharSequence {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || text.isEmpty()) return text
+        return SpannableString(text).apply {
+            val shadow = TextAppearanceSpan(context, R.style.GarasuWidget_Shadow)
+            setSpan(shadow, 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        }
     }
 
     private fun RemoteViews.playButton() {

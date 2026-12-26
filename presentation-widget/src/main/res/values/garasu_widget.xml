@@ -30,6 +30,14 @@
         <item name="android:textSize">13sp</item>
     </style>
 
+    <!-- Around text without a background -->
+    <style name="GarasuWidget.Shadow">
+        <item name="android:shadowColor">#99000000</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1.5</item>
+        <item name="android:shadowRadius">5</item>
+    </style>
+
     <!-- The settings are drawn over the wallpaper, so that the preview shows the widget as it will be -->
     <style name="Theme.Garasu.WidgetSettings" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>

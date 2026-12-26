@@ -31,8 +31,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * A widget's settings, laid out like those of Samsung's own widgets: the widget over the wallpaper, and below it the
- * background's color and how see-through it is. The home screen opens it (hold the widget, then Settings).
+ * A widget's settings, laid out like those of Samsung's own widgets: the widget over the wallpaper, and below it
+ * whether it has a background, how see-through that is, and its color. The home screen opens it (hold the widget, then
+ * Settings).
  */
 class WidgetSettingsActivity : ComponentActivity() {
 
@@ -91,8 +92,8 @@ class WidgetSettingsActivity : ComponentActivity() {
 
     private companion object {
         val LookSaver = listSaver<WidgetLook, Any>(
-            save = { listOf(it.background.name, it.level) },
-            restore = { WidgetLook(WidgetBackground.valueOf(it[0] as String), it[1] as Int) },
+            save = { listOf(it.background.name, it.visible, it.level) },
+            restore = { WidgetLook(WidgetBackground.valueOf(it[0] as String), it[1] as Boolean, it[2] as Int) },
         )
     }
 }
@@ -123,7 +124,7 @@ internal class WidgetPreviewView(context: Context, private val size: SizeF) : Fr
         addView(holder, LayoutParams(widgetWidth, widgetHeight))
     }
 
-    fun show(views: RemoteViews?, seeThrough: Boolean) {
+    fun show(views: RemoteViews?, blurred: Boolean) {
         holder.removeAllViews()
         if (views != null) {
             holder.addView(
@@ -131,7 +132,7 @@ internal class WidgetPreviewView(context: Context, private val size: SizeF) : Fr
                 LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
             )
         }
-        SamsungBlur.set(blur, if (seeThrough && views != null) radius else null)
+        SamsungBlur.set(blur, if (blurred && views != null) radius else null)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent) = true

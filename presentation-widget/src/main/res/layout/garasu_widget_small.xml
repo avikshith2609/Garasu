@@ -3,7 +3,8 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/garasu_widget_background">
+    android:background="@drawable/garasu_widget_background"
+    android:clipToOutline="true">
 
     <ImageView
         android:id="@+id/garasu_widget_cover"
