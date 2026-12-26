@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.onEach
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.updates.interactor.GetUpdates
+import tachiyomi.presentation.widget.garasu.GarasuWidgets
+import tachiyomi.presentation.widget.garasu.WidgetKind
 
 class WidgetManager(
     private val getUpdates: GetUpdates,
@@ -31,7 +33,10 @@ class WidgetManager(
             }
             .onEach {
                 try {
-                    UpdatesGridGlanceWidget().updateAll(this)
+                    // KMK -->
+                    GarasuWidgets.refresh(this, WidgetKind.NewChapters)
+                    GarasuWidgets.refresh(this, WidgetKind.ContinueReading)
+                    // KMK <--
                     UpdatesGridCoverScreenGlanceWidget().updateAll(this)
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to update widget" }

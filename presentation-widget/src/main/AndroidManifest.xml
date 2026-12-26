@@ -2,19 +2,45 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
 
+        <!-- KMK: Garasu's New chapters widget, in place of the updates grid -->
         <receiver
             android:name="tachiyomi.presentation.widget.UpdatesGridGlanceReceiver"
-            android:enabled="@bool/glance_appwidget_available"
             android:exported="false"
-            android:label="@string/label_recent_updates">
+            android:label="@string/garasu_widget_new">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
 
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/updates_grid_homescreen_widget_info" />
+                android:resource="@xml/garasu_widget_new_info" />
         </receiver>
+        <!-- KMK -->
+        <receiver
+            android:name="tachiyomi.presentation.widget.garasu.ContinueReadingWidgetReceiver"
+            android:exported="false"
+            android:label="@string/garasu_widget_continue">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/garasu_widget_continue_info" />
+        </receiver>
+        <!-- The home screen opens it: it only changes the look of one of Garasu's own widgets -->
+        <activity
+            android:name="tachiyomi.presentation.widget.garasu.WidgetSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/garasu_widget_settings"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Garasu.WidgetSettings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <!-- KMK -->
         <receiver
             android:name="tachiyomi.presentation.widget.UpdatesGridCoverScreenGlanceReceiver"
             android:enabled="@bool/glance_appwidget_available"

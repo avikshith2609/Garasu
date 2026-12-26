@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Until a widget is drawn with its own settings, and in the widget picker -->
+<resources>
+    <color name="garasu_widget_background">#B2FFFFFF</color>
+    <color name="garasu_widget_solid">#FFFCFCFF</color>
+    <color name="garasu_widget_text">#FF010102</color>
+    <color name="garasu_widget_secondary">#9E010102</color>
+    <color name="garasu_widget_button">#1A010102</color>
+    <color name="garasu_widget_accent">#FF0381FE</color>
+    <color name="garasu_widget_cover">#FF9AA0AA</color>
+
+    <style name="GarasuWidget" />
+    <style name="GarasuWidget.Text">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textAlignment">viewStart</item>
+    </style>
+    <style name="GarasuWidget.Text.Title">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/garasu_widget_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="GarasuWidget.Text.Line">
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:textColor">@color/garasu_widget_secondary</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <!-- The settings are drawn over the wallpaper, so that the preview shows the widget as it will be -->
+    <style name="Theme.Garasu.WidgetSettings" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowShowWallpaper">true</item>
+    </style>
+</resources>

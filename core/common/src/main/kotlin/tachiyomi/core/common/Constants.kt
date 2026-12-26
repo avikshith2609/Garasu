@@ -22,5 +22,9 @@ object Constants {
     // KMK -->
     const val SHORTCUT_LIBRARY_UPDATE_ERRORS = "eu.kanade.tachiyomi.SHOW_LIBRARY_UPDATE_ERRORS"
     const val SHORTCUT_MANGADEX_SETTINGS = "eu.kanade.tachiyomi.SHOW_MANGADEX_SETTINGS"
+
+    // Garasu's home screen widgets
+    const val READER_ACTIVITY = "eu.kanade.tachiyomi.ui.reader.ReaderActivity"
+    const val WIDGET_REFRESH_RECEIVER = "eu.kanade.tachiyomi.data.library.GarasuWidgetRefreshReceiver"
     // KMK <--
 }

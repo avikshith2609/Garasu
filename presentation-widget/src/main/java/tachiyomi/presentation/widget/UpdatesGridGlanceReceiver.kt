@@ -1,9 +1,9 @@
 package tachiyomi.presentation.widget
 
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
+// KMK -->
+import tachiyomi.presentation.widget.garasu.GarasuWidgetReceiver
+import tachiyomi.presentation.widget.garasu.WidgetKind
 
-class UpdatesGridGlanceReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget
-        get() = UpdatesGridGlanceWidget()
-}
+/** Garasu's New chapters widget. It keeps the name of Mihon's, so that one already on a home screen becomes this one. */
+class UpdatesGridGlanceReceiver : GarasuWidgetReceiver(WidgetKind.NewChapters)
+// KMK <--

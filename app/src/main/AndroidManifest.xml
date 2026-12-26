@@ -252,6 +252,12 @@
             android:name=".data.notification.NotificationReceiver"
             android:exported="false" />
 
+        <!-- KMK -->
+        <receiver
+            android:name=".data.library.GarasuWidgetRefreshReceiver"
+            android:exported="false" />
+        <!-- KMK -->
+
         <receiver
             android:name=".data.updater.AppUpdateBroadcast"
             android:exported="false">

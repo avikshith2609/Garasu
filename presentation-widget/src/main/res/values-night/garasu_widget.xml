@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="garasu_widget_background">#B2000000</color>
+    <color name="garasu_widget_solid">#FF17171A</color>
+    <color name="garasu_widget_text">#FFFFFFFF</color>
+    <color name="garasu_widget_secondary">#B8FFFFFF</color>
+    <color name="garasu_widget_button">#33FFFFFF</color>
+    <color name="garasu_widget_accent">#FF4DA2FF</color>
+    <color name="garasu_widget_cover">#FF4A4D55</color>
+</resources>

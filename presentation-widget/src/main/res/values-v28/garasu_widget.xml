@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Samsung's titles are semi-bold -->
+    <style name="GarasuWidget.Text.Title">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textColor">@color/garasu_widget_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+</resources>

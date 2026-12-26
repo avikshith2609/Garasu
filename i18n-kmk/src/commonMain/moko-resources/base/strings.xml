@@ -432,4 +432,32 @@
     <string name="garasu_completed">Completed</string>
     <string name="garasu_pref_liquid_glass">Liquid Glass</string>
     <string name="garasu_pref_liquid_glass_summary">Glass bars, tab bar and panels. Off draws plain translucent surfaces, lighter on older phones</string>
+    <!-- Garasu's home screen widgets -->
+    <string name="garasu_widget_continue">Continue reading</string>
+    <string name="garasu_widget_continue_description">Pick up what you read last, right where you left it</string>
+    <string name="garasu_widget_continue_empty">What you read shows up here</string>
+    <string name="garasu_widget_new">New chapters</string>
+    <string name="garasu_widget_new_description">New chapters in your library</string>
+    <string name="garasu_widget_new_empty">No new chapters</string>
+    <string name="garasu_widget_locked">Hidden while app lock is on</string>
+    <!-- The chapter (or its name), then the page to go on from -->
+    <string name="garasu_widget_chapter_page">%1$s · page %2$s</string>
+    <!-- How many of a title's chapters are read -->
+    <string name="garasu_widget_read_of">%1$s of %2$s read</string>
+    <string name="garasu_widget_settings">Widget settings</string>
+    <string name="garasu_widget_background">Background color</string>
+    <string name="garasu_widget_white">White</string>
+    <string name="garasu_widget_black">Black</string>
+    <string name="garasu_widget_match_dark">Match with Dark mode</string>
+    <string name="garasu_widget_transparency">Transparency</string>
+    <string name="garasu_widget_transparency_level">Level %1$d of %2$d</string>
+    <string name="garasu_widget_save">Save</string>
+    <!-- Made-up titles and chapters, in the widget picker's previews -->
+    <string name="garasu_widget_sample_1">Harbor of Glass</string>
+    <string name="garasu_widget_sample_2">Lantern Street</string>
+    <string name="garasu_widget_sample_3">Far Ridge</string>
+    <string name="garasu_widget_sample_4">Red Leaf</string>
+    <string name="garasu_widget_sample_page">Chapter 24 · page 8</string>
+    <string name="garasu_widget_sample_chapter">Chapter 24</string>
+    <string name="garasu_widget_sample_new">3 new chapters</string>
 </resources>

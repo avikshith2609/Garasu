@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Attributes that One UI Home (Samsung's launcher) reads from a widget's info, by name. With widgetStyle "colorful" and
+a widgetSize, it blurs the wallpaper behind the widget as it does for Samsung's own. Samsung doesn't document them:
+they're from thatjoshguy67/blur-widget-demo (MIT licence, Copyright (c) 2026 Josh Skinner).
+-->
+<resources>
+    <attr name="widgetStyle" format="integer">
+        <flag name="colorful" value="0x1" />
+        <flag name="monotone" value="0x2" />
+    </attr>
+
+    <attr name="widgetSize" format="integer">
+        <flag name="tiny" value="0x1" />
+        <flag name="small" value="0x2" />
+        <flag name="wideSmall" value="0x4" />
+        <flag name="medium" value="0x8" />
+        <flag name="large" value="0x10" />
+        <flag name="extraLarge" value="0x20" />
+        <flag name="extraLargeLong" value="0x40" />
+    </attr>
+
+    <!-- The sizes that get the widget's name under them, like an app -->
+    <attr name="featuredWidget" format="integer">
+        <flag name="tiny" value="0x1" />
+        <flag name="small" value="0x2" />
+        <flag name="wideSmall" value="0x4" />
+        <flag name="medium" value="0x8" />
+        <flag name="large" value="0x10" />
+        <flag name="extraLarge" value="0x20" />
+        <flag name="extraLargeLong" value="0x40" />
+    </attr>
+
+    <attr name="previewLayoutSmall" format="reference" />
+    <attr name="previewLayoutWideSmall" format="reference" />
+    <attr name="previewLayoutMedium" format="reference" />
+    <attr name="previewLayoutLarge" format="reference" />
+    <attr name="previewLayoutExtraLarge" format="reference" />
+    <attr name="previewLayoutExtraLargeLong" format="reference" />
+</resources>

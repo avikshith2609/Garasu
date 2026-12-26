@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/garasu_widget_background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingBottom="14dp">
+
+        <TextView
+            style="@style/GarasuWidget.Text.Title"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:text="@string/garasu_widget_new"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:baselineAligned="false"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/garasu_widget_sample_1" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Title"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/garasu_widget_sample_1"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Line"
+                        android:text="@string/garasu_widget_sample_new"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/garasu_widget_sample_2" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Title"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/garasu_widget_sample_2"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Line"
+                        android:text="@string/garasu_widget_sample_new"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/garasu_widget_sample_3" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Title"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/garasu_widget_sample_3"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Line"
+                        android:text="@string/garasu_widget_sample_chapter"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/garasu_widget_sample_4" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Title"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/garasu_widget_sample_4"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        style="@style/GarasuWidget.Text.Line"
+                        android:text="@string/garasu_widget_sample_chapter"
+                        android:textSize="12sp" />
+                </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

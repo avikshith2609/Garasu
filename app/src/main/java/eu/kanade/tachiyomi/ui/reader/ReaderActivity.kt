@@ -561,6 +561,20 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    // KMK -->
+    /**
+     * A chapter opened from a widget or a notification while the reader is still open: there's one reader at most, so
+     * it's asked here, and it used to stay on what it had. It's opened again, unless it's on that chapter already.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val chapterId = intent.extras?.getLong("chapter", -1L) ?: -1L
+        if (chapterId == -1L || chapterId == viewModel.state.value.currentChapter?.chapter?.id) return
+        finish()
+        startActivity(intent)
+    }
+    // KMK <--
+
     /**
      * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
      */
