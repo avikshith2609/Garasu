@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="tachiyomi.extension" />
+    <application android:label="Tachiyomi: Fake" android:icon="@android:drawable/ic_menu_view">
+        <meta-data android:name="tachiyomi.extension.class" android:value="ext.fake.FakeFactory" />
+        <meta-data android:name="tachiyomi.extension.nsfw" android:value="0" />
+    </application>
+</manifest>
