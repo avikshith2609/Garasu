@@ -1,0 +1,46 @@
+name: Widget taps on an emulator (one-off test, not for merging)
+on:
+  push:
+    branches: ['test/emulator']
+permissions:
+  contents: write
+concurrency:
+  group: emu
+  cancel-in-progress: true
+jobs:
+  taps:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['36']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: App and test home screen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/emu/prepare.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/emu/run.sh
+      - name: Keep the pictures
+        if: always()
+        run: |
+          ls -la out || exit 0
+          s=$(mktemp -d); cp out/* $s/; cd $s; git init -q -b shots; git add .
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Emulator pictures"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:shots/emulator

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.test.host">
+  <queries><package android:name="app.garasu.beta"/><package android:name="app.garasu.dev"/></queries>
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+  <application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <activity android:name=".HostActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="app.test.host">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+        <category android:name="android.intent.category.HOME"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
