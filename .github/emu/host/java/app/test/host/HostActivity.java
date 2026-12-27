@@ -31,8 +31,8 @@ public class HostActivity extends Activity {
         p.edit().putInt(n, id).commit();
       }
       AppWidgetHostView v = host.createView(getApplicationContext(), id, m.getAppWidgetInfo(id));
-      v.updateAppWidgetSize(new Bundle(), Arrays.asList(new SizeF(390, 300)));
-      root.addView(v, new LinearLayout.LayoutParams((int) (390 * d), (int) (300 * d)));
+      v.updateAppWidgetSize(new Bundle(), Arrays.asList(new SizeF(400, 380)));
+      root.addView(v, new LinearLayout.LayoutParams((int) (390 * d), (int) (380 * d)));
     }
     setContentView(root);
   }

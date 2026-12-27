@@ -37,19 +37,23 @@ PY
 adb push -q work/p.xml $D/shared_prefs/${P}_preferences.xml
 sh chown -R $U:$U $D/databases $D/shared_prefs $D/files; sh restorecon -R $D
 adb logcat -c
+sh settings put secure immersive_mode_confirmations confirmed
 sh appwidget grantbind --package app.test.host --user 0
 home; sleep 12; shot 01_home; texts
-echo "### closed app (process killed)"; sh am kill $P; sleep 2; echo "pid: $(sh pidof $P)"
-tap "Reading 2"; sleep 9; shot 02_closed; texts
-echo "### reader open on 2, other title tapped"; home; tap "Reading 3"; sleep 7; shot 03_reader_other; texts
-echo "### reader open on 3, same title tapped"; home; tap "Reading 3"; sleep 5; shot 04_reader_same; texts
-echo "### app open on its main screen"; sh input keyevent BACK; sleep 2; shot 05_after_back
-sh am start -W -n $P/eu.kanade.tachiyomi.ui.main.MainActivity >/dev/null; sleep 4; shot 06_main
-home; tap "Reading 1"; sleep 7; shot 07_main_open; texts
-echo "### back from there"; sh input keyevent BACK; sleep 3; shot 08_back
-echo "### main under the reader, other title"; home; tap "Reading 1"; sleep 5; home; tap "Reading 4"; sleep 6; shot 09_main_reader_other; texts
-echo "### read on, then home: does the widget follow?"
-for i in 1 2 3; do sh input tap 1000 1200; sleep 1; done; shot 10_read_on; home; sleep 6; shot 11_home_after; texts
-echo "### new chapters"; tap "New 5"; sleep 6; shot 12_new
-adb logcat -d > work/log; grep -E "AndroidRuntime|FATAL|ActivityTaskManager.*(START|Abort|block|Background)|BAL|HOST|ReaderAct" work/log | tail -60 | tee $O/log.txt
+main() { sh am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n $P/eu.kanade.tachiyomi.ui.main.MainActivity >/dev/null; sleep ${1:-4}; }
+fresh() { sh am kill $P; sh am stack list 2>/dev/null | grep -B0 $P | grep -oE 'taskId=[0-9]+' | cut -d= -f2 | sort -u | while read t; do adb shell -n am task remove $t 2>/dev/null; adb shell -n am stack remove $t 2>/dev/null; done; sleep 1; }
+echo "### A main screen open in the background"; main 8; shot A0_main; home; tap "Reading 2"; sleep 7; shot A1_tap2; texts
+echo "### B reader over main, other title"; home; tap "Reading 1"; sleep 6; shot B1_tap1; texts
+echo "### C reader over main, same title"; home; tap "Reading 1"; sleep 4; shot C1_same
+echo "### D new chapters while the reader is open over main"; home; tap "New 5"; sleep 5; shot D1_new; texts
+echo "### E continue while a title page is open"; home; tap "Reading 3"; sleep 6; shot E1_tap3; texts
+echo "### F back"; sh input keyevent BACK; sleep 3; shot F1_back; texts
+echo "### G main open, process killed by Android"; home; sh am kill $P; sleep 2; echo "pid: $(sh pidof $P)"; tap "Reading 2"; sleep 9; shot G1_tap2; texts
+echo "### H reader open, process killed by Android, other title"; home; sh am kill $P; sleep 2; echo "pid: $(sh pidof $P)"; tap "Reading 1"; sleep 9; shot H1_tap1; texts
+echo "### I reader open, process killed by Android, same title"; home; sh am kill $P; sleep 2; tap "Reading 1"; sleep 9; shot I1_same; texts
+echo "### J read on to page 4, then home: does the widget follow?"
+for i in 1 2 3; do sh input tap 1000 1200; sleep 1; done; shot J1_read; home; sleep 6; shot J2_home; texts
+echo "### K everything closed"; sh am force-stop app.test.host; fresh; sh dumpsys activity recents | grep -c $P; home; tap "Reading 3"; sleep 9; shot K1_tap3
+echo "### L new chapters while the reader is alone"; home; tap "New 5"; sleep 5; shot L1_new; texts
+adb logcat -d > work/log; grep -E "FATAL|E AndroidRuntime|ActivityTaskManager.*(START|Abort|block|Background)|Background activity|HOST" work/log | cut -c1-420 | tail -80 | tee $O/log.txt
 exit 0
