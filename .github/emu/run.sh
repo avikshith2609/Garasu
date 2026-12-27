@@ -14,7 +14,8 @@ PY
 ); echo "tap '$1' at $xy"; [ -n "$xy" ] && sh input tap $xy; }
 texts() { sh uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull -q /sdcard/u.xml work/u.xml >/dev/null; python3 -c "
 import re;print('   on screen:',[t for t in re.findall(r'text=\"([^\"]+)\"',open('work/u.xml').read())][:24])"; }
-adb root; sleep 3; adb wait-for-device
+adb root; sleep 5; adb wait-for-device; sleep 45
+for i in $(seq 30); do sh pm path android >/dev/null 2>&1 && sh service check activity | grep -q ': found' && break; sleep 5; done
 sh getprop ro.build.version.release
 adb install -g work/garasu.apk; adb install -g work/host.apk
 sh am start -W -n $P/eu.kanade.tachiyomi.ui.main.MainActivity; sleep 12; shot 00_first
