@@ -1,5 +1,13 @@
 ### What's new
 
+- **Fixed: Continue reading sometimes didn't open:** when Android had cleared Garasu from memory, a tap could open the
+  reader before your extensions were loaded; it said "Source not installed" and closed again. The same could happen
+  with chapters opened from a notification.
+- **Fixed: New chapters and the app icon after Continue reading:** with a chapter opened from the widget, both only led
+  back to that chapter. New chapters now opens the title, and going back from the chapter leads to your library instead
+  of out of the app.
+- **Continue reading keeps up:** the widget is brought up to date as you leave Garasu, also when you close the app right
+  after reading.
 - **Widgets without a background:** in a widget's settings, turn Background off and only the covers and the text stay,
   right on your wallpaper, as with Samsung's Calendar widget. The text is white with a soft shadow, or dark on a bright
   wallpaper. The settings page now looks like Samsung's too: Background, Opacity in three steps, and Colors (light,

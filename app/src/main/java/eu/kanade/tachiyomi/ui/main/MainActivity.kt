@@ -545,6 +545,20 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    // KMK -->
+    private var takesNewIntents = false
+    private var earlyIntent: Intent? = null
+
+    /**
+     * What's asked (by a widget or a notification) right as this screen is made, or made again after Android cleared
+     * the app from memory, comes before [HandleOnNewIntent] listens, and got lost. It's kept until then.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!takesNewIntents) earlyIntent = intent
+    }
+    // KMK <--
+
     @Composable
     private fun HandleOnNewIntent(context: Context, navigator: Navigator) {
         LaunchedEffect(Unit) {
@@ -552,6 +566,11 @@ class MainActivity : BaseActivity() {
                 val componentActivity = context as ComponentActivity
                 val consumer = Consumer<Intent> { trySend(it) }
                 componentActivity.addOnNewIntentListener(consumer)
+                // KMK -->
+                takesNewIntents = true
+                earlyIntent?.let { trySend(it) }
+                earlyIntent = null
+                // KMK <--
                 awaitClose { componentActivity.removeOnNewIntentListener(consumer) }
             }
                 .collectLatest { handleIntentAction(it, navigator) }
