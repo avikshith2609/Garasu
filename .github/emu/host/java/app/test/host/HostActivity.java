@@ -22,7 +22,7 @@ public class HostActivity extends Activity {
     float d = getResources().getDisplayMetrics().density;
     String c = "tachiyomi.presentation.widget.garasu.ContinueReadingWidgetReceiver", n5 = "tachiyomi.presentation.widget.UpdatesGridGlanceReceiver";
     String[] names = {c, c, n5};
-    int[] heights = {330, 90, 300};
+    int[] heights = {380, 90, 280};
     for (int i = 0; i < 3; i++) {
       String n = names[i];
       int id = p.getInt("w" + i, 0);
