@@ -45,7 +45,7 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/emu/run.sh
+          script: timeout 900 bash .github/emu/run.sh || true
       - name: Keep the pictures
         if: always()
         run: |

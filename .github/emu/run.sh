@@ -17,7 +17,8 @@ import re;print('   on screen:',[t for t in re.findall(r'text=\"([^\"]+)\"',open
 adb root; sleep 5; adb wait-for-device; sleep 45
 for i in $(seq 30); do sh pm path android >/dev/null 2>&1 && sh service check activity | grep -q ': found' && break; sleep 5; done
 sh getprop ro.build.version.release
-(cd work && python3 -m http.server 8000 >/dev/null 2>&1) &
+(cd work && exec python3 -m http.server 8000) >/dev/null 2>&1 </dev/null &
+SERVER=$!
 for a in garasu ext host; do for i in 1 2 3 4 5 6; do adb install --no-incremental -g work/$a.apk 2>&1 | tail -1; sleep 3; case $a in garasu) q=$P;; ext) q=eu.kanade.tachiyomi.extension.en.fake;; *) q=app.test.host;; esac; sh pm path $q | grep -q package: && break; adb wait-for-device; sleep 20; done; done
 sh am start -W -n $P/eu.kanade.tachiyomi.ui.main.MainActivity; sleep 12; shot 00_first
 sh am force-stop $P; sleep 1
@@ -71,4 +72,5 @@ for i in 1 2 3; do sh input tap 1000 1200; sleep 1; done; shot J1_read; home; sl
 echo "### K everything closed"; sh am force-stop app.test.host; fresh; sh dumpsys activity recents | grep -c $P; home; tap "Reading 3"; sleep 9; shot K1_tap3
 echo "### L new chapters while the reader is alone"; home; tap "New 5"; sleep 5; shot L1_new; texts
 adb logcat -d > work/log; grep -E "FATAL|E AndroidRuntime|ActivityTaskManager.*(START|Abort|block|Background)|Background activity|HOST|not installed|IllegalState|Extension" work/log | cut -c1-420 | tail -80 | tee $O/log.txt
+kill $SERVER; pkill -f http.server
 exit 0
