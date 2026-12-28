@@ -239,18 +239,28 @@ class WidgetViews(
 
     /** The chapter in the reader, or the title's page. */
     private fun open(entry: WidgetEntry): PendingIntent {
-        val intent = if (entry.chapterId != null) {
-            Intent(ACTION_READ)
-                .setClassName(context, Constants.READER_ACTIVITY)
-                .putExtra("manga", entry.mangaId)
-                .putExtra("chapter", entry.chapterId)
-        } else {
-            Intent(Constants.SHORTCUT_MANGA)
-                .setClassName(context, Constants.MAIN_ACTIVITY)
-                .putExtra(Constants.MANGA_EXTRA, entry.mangaId)
-        }
         // (extras don't tell two intents apart, categories do)
-        return activity(intent.addCategory(entry.mangaId.toString()))
+        val category = entry.mangaId.toString()
+        if (entry.chapterId == null) {
+            return activity(
+                Intent(Constants.SHORTCUT_MANGA)
+                    .setClassName(context, Constants.MAIN_ACTIVITY)
+                    .putExtra(Constants.MANGA_EXTRA, entry.mangaId)
+                    .addCategory(category),
+            )
+        }
+        // The reader over the app's own screens: going back leads there, and not out of the app
+        val app = Intent()
+            .setClassName(context, Constants.MAIN_ACTIVITY)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        val reader = Intent(ACTION_READ)
+            .setClassName(context, Constants.READER_ACTIVITY)
+            .putExtra("manga", entry.mangaId)
+            .putExtra("chapter", entry.chapterId)
+            .addCategory(category)
+        return PendingIntent.getActivities(context, 0, arrayOf(app, reader), FLAGS)
     }
 
     private fun openApp(): PendingIntent {
@@ -265,17 +275,18 @@ class WidgetViews(
         context,
         0,
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        FLAGS,
     )
 
     private fun refresh(): PendingIntent = PendingIntent.getBroadcast(
         context,
         0,
         Intent().setClassName(context, Constants.WIDGET_REFRESH_RECEIVER),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        FLAGS,
     )
 
     private companion object {
         const val ACTION_READ = "app.garasu.widget.READ"
+        const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     }
 }

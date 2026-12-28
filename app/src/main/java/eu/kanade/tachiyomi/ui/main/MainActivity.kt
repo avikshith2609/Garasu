@@ -216,7 +216,11 @@ class MainActivity : BaseActivity() {
         // KMK <--
 
         // Do not let the launcher create a new activity http://stackoverflow.com/questions/16283079
-        if (!isTaskRoot) {
+        // KMK -->
+        // (only the launcher: a widget or a notification asks for something, and over a reader that was opened on its
+        // own it got nothing)
+        // KMK <--
+        if (!isTaskRoot /* KMK --> */ && intent.action == Intent.ACTION_MAIN /* KMK <-- */) {
             finish()
             return
         }

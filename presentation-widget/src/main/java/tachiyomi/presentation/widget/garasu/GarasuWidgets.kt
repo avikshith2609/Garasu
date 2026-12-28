@@ -3,6 +3,7 @@ package tachiyomi.presentation.widget.garasu
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.util.SizeF
@@ -29,6 +30,22 @@ object GarasuWidgets {
         }
         val ids = AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, receiver)) ?: return
         update(context, kind, ids)
+    }
+
+    /**
+     * Has the Continue reading widgets drawn again while the app goes to the background. As a broadcast, because
+     * Android lets the app finish that; work of its own can be frozen halfway, and the widget would stay behind.
+     */
+    fun requestUpdate(context: Context) {
+        val receiver = ComponentName(context, ContinueReadingWidgetReceiver::class.java)
+        val ids = AppWidgetManager.getInstance(context)?.getAppWidgetIds(receiver) ?: return
+        if (ids.isEmpty()) return
+        context.sendBroadcast(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(receiver)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+        )
     }
 
     suspend fun update(context: Context, kind: WidgetKind, widgetIds: IntArray) {

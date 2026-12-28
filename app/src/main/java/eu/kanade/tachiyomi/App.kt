@@ -76,7 +76,6 @@ import exh.log.EnhancedFilePrinter
 import exh.log.XLogLogcatLogger
 import exh.log.xLogD
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -97,7 +96,6 @@ import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.widget.WidgetManager
 import tachiyomi.presentation.widget.garasu.GarasuWidgets
-import tachiyomi.presentation.widget.garasu.WidgetKind
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -106,7 +104,6 @@ import java.io.File
 import java.security.Security
 import java.text.SimpleDateFormat
 import java.util.Locale
-import kotlin.time.Duration.Companion.seconds
 
 class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory {
 
@@ -337,11 +334,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         SecureActivityDelegate.onApplicationStopped()
 
         // KMK -->
-        // Garasu's Continue reading widget shows what was just read (once the reader has saved it)
-        owner.lifecycleScope.launchIO {
-            delay(1.seconds)
-            GarasuWidgets.refresh(this@App, WidgetKind.ContinueReading)
-        }
+        // Garasu's Continue reading widget shows what was just read
+        owner.lifecycleScope.launchIO { GarasuWidgets.requestUpdate(this@App) }
         // KMK <--
 
         // AM (DISCORD) -->

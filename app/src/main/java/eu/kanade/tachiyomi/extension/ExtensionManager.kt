@@ -80,6 +80,18 @@ class ExtensionManager(
     private val iconMap = mutableMapOf<String, Drawable>()
 
     private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
+
+    // KMK -->
+    private val untrustedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Untrusted>())
+
+    init {
+        // Before the lists made from them below, whose first value is what's in them by then. It was empty, and that
+        // was enough for AndroidSourceManager to call itself initialized: a chapter opened right as the app starts
+        // (from a widget or a notification) could find its source "not installed", and the reader closed again.
+        initExtensions()
+    }
+    // KMK <--
+
     val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
 
     private val availableExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Available>())
@@ -89,11 +101,9 @@ class ExtensionManager(
         .stateIn(scope, SharingStarted.Lazily, availableExtensionMapFlow.value.values.toList())
     // SY <--
 
-    private val untrustedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Untrusted>())
     val untrustedExtensionsFlow = untrustedExtensionMapFlow.mapExtensions(scope)
 
     init {
-        initExtensions()
         ExtensionInstallReceiver(InstallationListener()).register(context)
     }
 
