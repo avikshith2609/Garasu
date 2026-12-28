@@ -49,7 +49,7 @@ main() { sh am start -W -a android.intent.action.MAIN -c android.intent.category
 fresh() { sh am kill $P; sh am stack list 2>/dev/null | grep -B0 $P | grep -oE 'taskId=[0-9]+' | cut -d= -f2 | sort -u | while read t; do adb shell -n am task remove $t 2>/dev/null; adb shell -n am stack remove $t 2>/dev/null; done; sleep 1; }
 echo "### M online titles, app cleared from memory each time"
 ok=0; bad=0
-for n in $(seq 24); do
+for n in $(seq 30); do
   t="Online $((6 + n % 2))"; home; sh am kill $P; sleep 1.5; [ -n "$(sh pidof $P)" ] && echo "still running"
   tap "$t"; sleep 5.5; r=$(top)
   case "$r" in *ReaderActivity*) ok=$((ok+1));; *) bad=$((bad+1)); shot M_bad$n; sh logcat -d -t 400 | grep -iE "not installed|IllegalStateException" | tail -2;; esac
@@ -64,9 +64,11 @@ echo "### A main screen open in the background"; main 8; shot A0_main; home; tap
 echo "### D new chapters while the reader is open over main"; home; tap "New 5"; sleep 5; shot D1_new; texts
 echo "### E continue while a title page is open"; home; tap "Reading 3"; sleep 6; shot E1_tap3; texts
 echo "### F back"; sh input keyevent BACK; sleep 3; shot F1_back; texts
-echo "### J read on to page 4, then home: does the widget follow?"
-for i in 1 2 3; do sh input tap 1000 1200; sleep 1; done; shot J1_read; home; sleep 6; shot J2_home; texts
-echo "### J3 swiped away right after reading (process killed 3 s after leaving)"; tap "Reading 2"; sleep 7; for i in 1 2 3 4; do sh input tap 1000 1200; sleep 1; done; sh am start -n app.test.host/.HostActivity >/dev/null; sleep 3; sh am kill $P; sleep 2; texts
+echo "### J read on to page 4, then home: does the widget follow?"; home; tap "Reading 4"; sleep 7
+for i in 1 2 3; do sh input tap 80 1200; sleep 1.2; done; shot J1_read; home; sleep 6; shot J2_home; texts
+echo "### J3 finish the chapter, leave, process killed 3 s later"; tap "Reading 4"; sleep 6; for i in 1 2 3 4; do sh input tap 80 1200; sleep 1.2; done; shot J3_end; sh am start -n app.test.host/.HostActivity >/dev/null; sleep 3; sh am kill $P; sleep 3; texts
+echo "### G main open, process killed by Android, new chapters"; fresh; main 8; home; sh am kill $P; sleep 2; echo "pid: $(sh pidof $P)"; tap "New 5"; sleep 9; shot G1_new; texts
+echo "### G2 same, continue"; home; sh am kill $P; sleep 2; tap "Reading 3"; sleep 9; shot G2_cont; texts
 echo "### P after a chapter from the widget, the app icon"; fresh; home; tap "Reading 3"; sleep 8; home; main 4; shot P1_icon; sh input keyevent BACK; sleep 4; shot P2_icon_back; texts
 echo "### K everything closed"; sh am force-stop app.test.host; fresh; sh dumpsys activity recents | grep -c $P; home; tap "Reading 3"; sleep 9; shot K1_tap3
 echo "### L new chapters while the reader is alone"; home; tap "New 5"; sleep 5; shot L1_new; texts
