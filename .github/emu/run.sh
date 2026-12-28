@@ -69,6 +69,8 @@ echo "### H reader open, process killed by Android, other title"; home; sh am ki
 echo "### I reader open, process killed by Android, same title"; home; sh am kill $P; sleep 2; tap "Reading 1"; sleep 9; shot I1_same; texts
 echo "### J read on to page 4, then home: does the widget follow?"
 for i in 1 2 3; do sh input tap 1000 1200; sleep 1; done; shot J1_read; home; sleep 6; shot J2_home; texts
+echo "### J3 swiped away right after reading (process killed 3 s after leaving)"; tap "Reading 2"; sleep 7; for i in 1 2 3 4; do sh input tap 1000 1200; sleep 1; done; sh am start -n app.test.host/.HostActivity >/dev/null; sleep 3; sh am kill $P; sleep 2; texts
+echo "### P after a chapter from the widget, the app icon"; fresh; home; tap "Reading 3"; sleep 8; home; main 4; shot P1_icon; sh input keyevent BACK; sleep 4; shot P2_icon_back; texts
 echo "### K everything closed"; sh am force-stop app.test.host; fresh; sh dumpsys activity recents | grep -c $P; home; tap "Reading 3"; sleep 9; shot K1_tap3
 echo "### L new chapters while the reader is alone"; home; tap "New 5"; sleep 5; shot L1_new; texts
 adb logcat -d > work/log; grep -E "FATAL|E AndroidRuntime|ActivityTaskManager.*(START|Abort|block|Background)|Background activity|HOST|not installed|IllegalState|Extension" work/log | cut -c1-420 | tail -80 | tee $O/log.txt

@@ -1,7 +1,8 @@
 set -e
 mkdir -p out work
-if [ -f .github/emu/apk_url ]; then curl -sSfL -o work/garasu.apk "$(cat .github/emu/apk_url)"; else
-gh release download "$(cat .github/emu/tag)" -R "$GITHUB_REPOSITORY" -p '*universal.apk' -O work/garasu.apk; fi
+if [ "$APK" = new ]; then gh run download "$(cat .github/emu/run_id)" -R "$GITHUB_REPOSITORY" -D work/art; cp "$(find work/art -name '*universal*.apk' | head -1)" work/garasu.apk
+else gh release download "$(cat .github/emu/tag)" -R "$GITHUB_REPOSITORY" -p '*universal.apk' -O work/garasu.apk; fi
+ls -la work/garasu.apk
 B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); P=$(ls -d $ANDROID_HOME/platforms/android-3[56]* | sort -V | tail -1)/android.jar
 echo "$B $P"
 H=.github/emu/host

@@ -7,7 +7,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import okhttp3.Response
 
 class FakeFactory : SourceFactory {
-    override fun createSources(): List<Source> = List(40) { Fake(it) }
+    override fun createSources(): List<Source> = List(600) { Fake(it) }
 }
 
 class Fake(number: Int) : HttpSource() {
