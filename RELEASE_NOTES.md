@@ -1,13 +1,16 @@
 ### What's new
 
-- **Everything from Komikku 1.14.3:** 40 changes, nearly all fixes. Garasu's library database is updated with it, so make
-  a backup before you install this one: an older version can't open the library anymore.
-  - **Sources behind Cloudflare:** they pass its check more reliably, and no longer hang or fail right after passing it.
-  - **In the background:** Android no longer closes the app because of its open log file, which could stop downloads.
-  - **Files:** a file that's replaced by a shorter one no longer keeps the end of the old one (covers and chapter info
-    of local titles, exports, saved images).
-  - **Built-in browser:** a page that was closed can't crash and close another screen anymore.
-  - Also fixes for sync, backups, incognito with merged titles, Discord, and new translations.
+- **Everything from Komikku 1.14.3:** 40 changes, nearly all fixes; the ones you may notice are below. The library
+  database changes with this version, so going back to an older one means reinstalling it and restoring a backup.
+- **Sources behind Cloudflare:** they pass its check more reliably, also on networks with both IPv4 and IPv6, and no
+  longer hang when a check fails.
+- **Garasu closing in the background:** the log file it kept open in your Garasu folder could make Android close the
+  app. It's now only open while something is written to it.
+- **Built-in browser:** a page you already closed can't close another screen anymore.
+- **Files:** replacing an exported library, a saved image or a local title's cover with a smaller file no longer leaves
+  the end of the old one in it.
+- **Incognito, sync, backups and Discord:** merged titles follow the incognito setting of their sources, a restore keeps
+  the date a title was added, and many Discord fixes.
 - **Fixed: titles missing from Continue reading:** the widget left out every title you were caught up on, so what you
   had just read could be missing while older titles stayed. It now shows the same titles as History, in the same order.
   One without a next chapter says Up to date, and a tap opens its page.
