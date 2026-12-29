@@ -15,8 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: '36', apk: old}
-          - {api: '36', apk: new}
+          - {api: '36', apk: old, rep: 1}
+          - {api: '36', apk: new, rep: 1}
+          - {api: '36', apk: old, rep: 2}
+          - {api: '36', apk: new, rep: 2}
     timeout-minutes: 40
     env:
       APK: ${{ matrix.apk }}
@@ -51,11 +53,11 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: timeout 1700 bash .github/emu/update.sh || true
+          script: timeout 1700 bash .github/emu/loop.sh || true
       - name: Keep the pictures
         if: always()
         run: |
           ls -la out || exit 0
           s=$(mktemp -d); cp out/* $s/; cd $s; git init -q -b shots; git add .
           git -c user.name=ci -c user.email=ci@localhost commit -qm "Emulator pictures"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:shots/emulator-${{ matrix.api }}-${{ matrix.apk }}
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:shots/emulator-${{ matrix.api }}-${{ matrix.apk }}-loop
