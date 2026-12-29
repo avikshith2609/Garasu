@@ -36,7 +36,6 @@ import eu.kanade.tachiyomi.ui.updates.UpdatesScreenModel.Event
 import kotlinx.coroutines.flow.collectLatest
 import mihon.feature.upcoming.UpcomingScreen
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -171,7 +170,9 @@ data object UpdatesTab : Tab {
 
                 // AM (DISCORD) -->
                 with(DiscordRPCService) {
-                    discordScope.launchIO { setScreen(context, DiscordScreen.UPDATES) }
+                    // KMK -->
+                    requestScreen(context, DiscordScreen.UPDATES)
+                    // KMK <--
                 }
                 // <-- AM (DISCORD)
             }

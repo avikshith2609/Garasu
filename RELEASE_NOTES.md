@@ -1,5 +1,13 @@
 ### What's new
 
+- **Everything from Komikku 1.14.3:** 40 changes, nearly all fixes. Garasu's library database is updated with it, so make
+  a backup before you install this one: an older version can't open the library anymore.
+  - **Sources behind Cloudflare:** they pass its check more reliably, and no longer hang or fail right after passing it.
+  - **In the background:** Android no longer closes the app because of its open log file, which could stop downloads.
+  - **Files:** a file that's replaced by a shorter one no longer keeps the end of the old one (covers and chapter info
+    of local titles, exports, saved images).
+  - **Built-in browser:** a page that was closed can't crash and close another screen anymore.
+  - Also fixes for sync, backups, incognito with merged titles, Discord, and new translations.
 - **Fixed: titles missing from Continue reading:** the widget left out every title you were caught up on, so what you
   had just read could be missing while older titles stayed. It now shows the same titles as History, in the same order.
   One without a next chapter says Up to date, and a tap opens its page.
