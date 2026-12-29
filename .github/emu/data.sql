@@ -9,3 +9,7 @@ INSERT INTO chapters(_id,manga_id,url,name,read,bookmark,last_page_read,chapter_
  (51,5,'New 5/ch1.cbz','Chapter 1',0,0,0,1,0,strftime('%s','now')*1000,strftime('%s','now')*1000);
 INSERT INTO history(chapter_id,last_read,time_read) VALUES
  (11,strftime('%s','now')*1000-1000,5),(22,strftime('%s','now')*1000-2000,5),(31,strftime('%s','now')*1000-3000,5),(42,strftime('%s','now')*1000-4000,5);
+
+-- 1 to 3 have only their latest chapter left, 4 is a while back with chapters left, as are the online ones
+UPDATE chapters SET read=1 WHERE manga_id IN (1,2,3) AND chapter_number<3;
+UPDATE history SET last_read=last_read-86400000;

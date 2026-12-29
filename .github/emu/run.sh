@@ -47,31 +47,17 @@ sh appwidget grantbind --package app.test.host --user 0
 home; sleep 12; shot 01_home; texts
 main() { sh am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n $P/eu.kanade.tachiyomi.ui.main.MainActivity >/dev/null; sleep ${1:-4}; }
 fresh() { sh am kill $P; sh am stack list 2>/dev/null | grep -B0 $P | grep -oE 'taskId=[0-9]+' | cut -d= -f2 | sort -u | while read t; do adb shell -n am task remove $t 2>/dev/null; adb shell -n am stack remove $t 2>/dev/null; done; sleep 1; }
-echo "### M online titles, app cleared from memory each time"
-ok=0; bad=0
-for n in $(seq 30); do
-  t="Online $((6 + n % 2))"; home; sh am kill $P; sleep 1.5; [ -n "$(sh pidof $P)" ] && echo "still running"
-  tap "$t"; sleep 5.5; r=$(top)
-  case "$r" in *ReaderActivity*) ok=$((ok+1));; *) bad=$((bad+1)); shot M_bad$n; sh logcat -d -t 400 | grep -iE "not installed|IllegalStateException" | tail -2;; esac
-  [ $n -le 2 ] && shot M_after$n
+db() { for f in tachiyomi.db tachiyomi.db-wal tachiyomi.db-shm; do rm -f work/x-$f; adb pull -q $D/databases/$f work/x-$f 2>/dev/null; mv work/x-$f work/y-$f 2>/dev/null; done; mkdir -p work/q; rm -f work/q/*; for f in tachiyomi.db tachiyomi.db-wal tachiyomi.db-shm; do [ -f work/y-$f ] && cp work/y-$f work/q/$f; done
+  echo "   database: $(sqlite3 work/q/tachiyomi.db "select title||' (read '||readCount||'/'||totalCount||')' from historyView where chapterId=maxReadAtChapterId and readAt>0 order by readAt desc;" | tr '\n' ';')"; }
+echo "### 1 at the start"; db
+for t in "Reading 1" "Reading 2" "Reading 3"; do
+  echo "### 2 read the latest chapter of $t to its end, then leave"; tap "$t"; sleep 8
+  for i in 1 2 3 4 5; do sh input tap 80 1200; sleep 1.3; done; shot "2_end_${t#Reading }"; home; sleep 6; texts; db
 done
-echo "== online, from scratch: opened $ok, closed again $bad"
-echo "### N online titles, app running"
-ok=0; bad=0
-for n in 1 2 3 4; do home; tap "Online $((6 + n % 2))"; sleep 5; case "$(top)" in *ReaderActivity*) ok=$((ok+1));; *) bad=$((bad+1));; esac; done
-echo "== online, app running: opened $ok, closed again $bad"; shot N1
-echo "### A main screen open in the background"; main 8; shot A0_main; home; tap "Reading 2"; sleep 7; shot A1_tap2; texts
-echo "### D new chapters while the reader is open over main"; home; tap "New 5"; sleep 5; shot D1_new; texts
-echo "### E continue while a title page is open"; home; tap "Reading 3"; sleep 6; shot E1_tap3; texts
-echo "### F back"; sh input keyevent BACK; sleep 3; shot F1_back; texts
-echo "### J read on to page 4, then home: does the widget follow?"; home; tap "Reading 4"; sleep 7
-for i in 1 2 3; do sh input tap 80 1200; sleep 1.2; done; shot J1_read; home; sleep 6; shot J2_home; texts
-echo "### J3 finish the chapter, leave, process killed 3 s later"; tap "Reading 4"; sleep 6; for i in 1 2 3 4; do sh input tap 80 1200; sleep 1.2; done; shot J3_end; sh am start -n app.test.host/.HostActivity >/dev/null; sleep 3; sh am kill $P; sleep 3; texts
-echo "### G main open, process killed by Android, new chapters"; fresh; main 8; home; sh am kill $P; sleep 2; echo "pid: $(sh pidof $P)"; tap "New 5"; sleep 9; shot G1_new; texts
-echo "### G2 same, continue"; home; sh am kill $P; sleep 2; tap "Reading 3"; sleep 9; shot G2_cont; texts
-echo "### P after a chapter from the widget, the app icon"; fresh; home; tap "Reading 3"; sleep 8; home; main 4; shot P1_icon; sh input keyevent BACK; sleep 4; shot P2_icon_back; texts
-echo "### K everything closed"; sh am force-stop app.test.host; fresh; sh dumpsys activity recents | grep -c $P; home; tap "Reading 3"; sleep 9; shot K1_tap3
-echo "### L new chapters while the reader is alone"; home; tap "New 5"; sleep 5; shot L1_new; texts
+shot 3_widget_after
+echo "### 4 the History tab"; sh am start -W -a eu.kanade.tachiyomi.SHOW_RECENTLY_READ -n $P/eu.kanade.tachiyomi.ui.main.MainActivity >/dev/null; sleep 6; shot 4_history; texts
+echo "### 5 tap a title that's up to date"; home; sleep 2; tap "Reading 2"; sleep 6; shot 5_tap_done; texts
+echo "### 6 tap one with chapters left"; home; tap "Reading 4"; sleep 7; shot 6_tap_unread; texts; home; sleep 5; texts; shot 7_last
 adb logcat -d > work/log; grep -E "FATAL|E AndroidRuntime|ActivityTaskManager.*(START|Abort|block|Background)|Background activity|HOST|not installed|IllegalState|Extension" work/log | cut -c1-420 | tail -80 | tee $O/log.txt
 kill $SERVER; pkill -f http.server
 exit 0
