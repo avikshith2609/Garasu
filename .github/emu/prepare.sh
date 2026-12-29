@@ -1,5 +1,6 @@
 set -e
 mkdir -p out work
+gh release download "$(cat .github/emu/tag)" -R "$GITHUB_REPOSITORY" -p '*universal.apk' -O work/old.apk; ls -la work/old.apk
 if [ "$APK" = new ]; then gh run download "$(cat .github/emu/run_id)" -R "$GITHUB_REPOSITORY" -D work/art; cp "$(find work/art -name '*universal*.apk' | head -1)" work/garasu.apk
 else gh release download "$(cat .github/emu/tag)" -R "$GITHUB_REPOSITORY" -p '*universal.apk' -O work/garasu.apk; fi
 ls -la work/garasu.apk
