@@ -5,8 +5,10 @@ import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import kotlinx.coroutines.flow.first
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
+import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.i18n.MR
@@ -59,39 +61,34 @@ internal class WidgetContentLoader(
         )
     }
 
-    /** The titles read last that still have chapters to read, each with the chapter that History would open. */
+    /**
+     * The titles read last, the same ones and in the same order as in History, each with the chapter that History would
+     * open. One without a next chapter stays in its place too: it was just read, and it's missed when it isn't there.
+     */
     private suspend fun continueReading(count: Int): List<WidgetEntry> {
         val history = getHistory.subscribe(
             query = "",
-            unfinishedManga = true,
+            unfinishedManga = null,
             unfinishedChapter = null,
             nonLibraryEntries = null,
         ).first()
 
-        val entries = mutableListOf<WidgetEntry>()
-        for (item in history) {
-            if (entries.size == count) break
-            val chapter = getNextChapters.await(item.mangaId, item.chapterId, onlyUnread = false).firstOrNull()
-                ?: continue
-            val name = if (chapter.isRecognizedNumber) {
-                context.stringResource(MR.strings.display_mode_chapter, chapterNumber.format(chapter.chapterNumber))
-            } else {
-                chapter.name
-            }
-            entries += WidgetEntry(
-                mangaId = chapter.mangaId,
-                chapterId = chapter.id,
+        return history.take(count).map { item ->
+            val next = getNextChapters.await(item.mangaId, item.chapterId, onlyUnread = false).firstOrNull()
+            WidgetEntry(
+                mangaId = next?.mangaId ?: item.mangaId,
+                chapterId = next?.id,
                 title = item.title,
-                line = if (chapter.lastPageRead > 0) {
-                    context.stringResource(
+                line = when {
+                    next == null -> upToDate(item)
+                    next.lastPageRead > 0 -> context.stringResource(
                         KMR.strings.garasu_widget_chapter_page,
-                        name,
-                        (chapter.lastPageRead + 1).toString(),
+                        next.shownName(),
+                        (next.lastPageRead + 1).toString(),
                     )
-                } else {
-                    name
+                    else -> next.shownName()
                 },
-                shortLine = name,
+                shortLine = next?.shownName() ?: context.stringResource(KMR.strings.garasu_widget_up_to_date),
                 detail = context.stringResource(
                     KMR.strings.garasu_widget_read_of,
                     item.readCountCalculated.toString(),
@@ -102,8 +99,18 @@ internal class WidgetContentLoader(
                 cover = item.coverData,
             )
         }
-        return entries
     }
+
+    /** For a title without a next chapter: the last one read, and that there's nothing after it. */
+    private fun upToDate(item: HistoryWithRelations): String {
+        if (item.chapterNumber < 0) return context.stringResource(KMR.strings.garasu_widget_up_to_date)
+        return context.stringResource(KMR.strings.garasu_widget_chapter_up_to_date, numbered(item.chapterNumber))
+    }
+
+    private fun Chapter.shownName(): String = if (isRecognizedNumber) numbered(chapterNumber) else name
+
+    private fun numbered(number: Double): String =
+        context.stringResource(MR.strings.display_mode_chapter, numberFormat.format(number))
 
     private suspend fun newChapters(count: Int): List<WidgetEntry> {
         return getUpdates.await(read = false, after = BaseUpdatesGridGlanceWidget.DateLimit.toEpochMilli())
@@ -138,6 +145,6 @@ internal class WidgetContentLoader(
     }
 
     private companion object {
-        val chapterNumber = DecimalFormat("#.###", DecimalFormatSymbols().apply { decimalSeparator = '.' })
+        val numberFormat = DecimalFormat("#.###", DecimalFormatSymbols().apply { decimalSeparator = '.' })
     }
 }

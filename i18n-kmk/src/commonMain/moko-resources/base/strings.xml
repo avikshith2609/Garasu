@@ -444,6 +444,10 @@
     <string name="garasu_widget_locked">Hidden while app lock is on</string>
     <!-- The chapter (or its name), then the page to go on from -->
     <string name="garasu_widget_chapter_page">%1$s · page %2$s</string>
+    <!-- A title without a next chapter -->
+    <string name="garasu_widget_up_to_date">Up to date</string>
+    <!-- The chapter read last, of a title without a next chapter -->
+    <string name="garasu_widget_chapter_up_to_date">%1$s · up to date</string>
     <!-- How many of a title's chapters are read -->
     <string name="garasu_widget_read_of">%1$s of %2$s read</string>
     <string name="garasu_widget_settings">Widget settings</string>

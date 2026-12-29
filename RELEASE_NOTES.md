@@ -1,5 +1,8 @@
 ### What's new
 
+- **Fixed: titles missing from Continue reading:** the widget left out every title you were caught up on, so what you
+  had just read could be missing while older titles stayed. It now shows the same titles as History, in the same order.
+  One without a next chapter says Up to date, and a tap opens its page.
 - **Fixed: Continue reading sometimes didn't open:** when Android had cleared Garasu from memory, a tap could open the
   reader before your extensions were loaded; it said "Source not installed" and closed again. The same could happen
   with chapters opened from a notification.
