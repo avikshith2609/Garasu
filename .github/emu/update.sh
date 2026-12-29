@@ -85,7 +85,7 @@ sh chown -R $U:$U $D/databases $D/shared_prefs; sh restorecon -R $D
 sh appwidget grantbind --package app.test.host --user 0
 echo "### 2 r175: library, a download, reading"
 main 8; shot 04_library_old; all
-title 6; shot 05_title_old; all 60; hit Download last; sleep 12; shot 06_downloaded_old; all 60; files
+title 6; shot 05_title_old; all 60; hit Download; sleep 12; shot 06_downloaded_old; all 60; files
 reader 4 42; for i in 1 2; do sh input tap 80 1200; sleep 1.3; done; shot 07_reader_old
 home; sleep 10; shot 08_home_old; texts
 crashes old
@@ -94,7 +94,7 @@ main 5; home; sleep 5
 echo "### 3 the new version over it"
 ins garasu $P; ver; sleep 4
 home; sleep 8; shot 10_home_after_update; texts
-main 12; shot 11_library_new; all
+main 12; shot 11_library_new; hit 'Got it'; sleep 3; shot 11b_library; all
 sh am force-stop $P; sleep 2; snap after; adb pull -q $D/shared_prefs/${P}_preferences.xml work/prefs_after.xml
 echo "--- differences in the library (none but the version expected)"; diff work/before.txt work/after.txt
 echo "--- differences in the settings"; diff <(sort work/prefs_before.xml) <(sort work/prefs_after.xml) | cut -c1-200
@@ -107,14 +107,18 @@ for c in $C; do reader 6 $c 9; sh input tap 540 1200; sleep 2; shot 13_offline_$
 (cd work && exec python3 -m http.server 8000) >/dev/null 2>&1 </dev/null &
 SERVER=$!; sleep 2
 echo "### 5 new: another download, a local chapter, the extension's titles online"
-title 7; all 60; hit Download last; sleep 14; shot 14_download_new; all 60; files
-reader 7 72 10; shot 15_online_new; for i in 1 2 3 4 5 6; do sh input tap 80 1200; sleep 1.3; done; shot 16_online_end; home; sleep 8; shot 17_home; texts
+title 7; all 60; hit Download; sleep 14; shot 14_download_new; all 60; files
+sh dumpsys gfxinfo $P reset >/dev/null
+reader 7 72 10; shot 15_online_new; for i in 1 2 3 4 5; do sh input tap 80 1200; sleep 1.5; done; shot 16_last_page
+sh input tap 80 1200; sleep 4; shot 16b_past_the_end; sh input tap 80 1200; sleep 4; shot 16c_once_more
+t0=$(date +%s%N); home; echo "leaving took $(( ($(date +%s%N)-t0)/1000000-2000 )) ms"; sleep 6; shot 17_home; texts
+adb logcat -d | grep -E "Skipped [0-9]+ frames|Davey|ANR in" | tail -8 | cut -c1-200
 reader 4 43 8; sh input tap 540 1200; sleep 2; shot 18_resumes_page; all 20; home; sleep 6; texts
 echo "### 6 new: the browser inside the app, a plain page and a secure one"
 S=$(sqlite3 work/s_after/tachiyomi.db "select source from mangas where _id=6")
 for a in http://10.0.2.2:8000/ https://example.com/; do sh am start -W -n $P/eu.kanade.tachiyomi.ui.webview.WebViewActivity --es url_key $a --es title_key Test --el source_key $S >/dev/null; sleep 14; shot 19_web_$(echo $a | cut -d: -f1); all 20; sh input keyevent 4; sleep 3; done
 echo "### 7 new: the tabs"
-main 4; for t in Updates History Downloads More Browse Library; do hit $t last; sleep 3; shot 20_$t; all 30; done
+sh am force-stop $P; sleep 1; main 6; for t in Updates History Downloads More Browse Library; do hit $t last; sleep 4; shot 20_$t; all 40; done
 echo "### 8 new: in the background for a while, then again from scratch"
 home; sleep 20; sh ls -l /proc/$(sh pidof $P)/fd 2>/dev/null | grep -c Garasu
 sh am kill $P; sleep 2; home; tap "Reading 1"; sleep 8; shot 21_widget_tap; all 10
