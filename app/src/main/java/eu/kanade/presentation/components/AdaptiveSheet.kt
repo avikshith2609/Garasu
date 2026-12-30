@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
@@ -15,11 +16,10 @@ import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.Navigator
 import eu.kanade.presentation.util.ScreenTransition
 import eu.kanade.presentation.util.isTabletUi
-import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
 import tachiyomi.presentation.core.components.AdaptiveSheetMaxWidth
-import androidx.compose.runtime.CompositionLocalProvider
 import tachiyomi.presentation.core.glass.LocalWindowBlurBehind
 import tachiyomi.presentation.core.glass.rememberDialogWindowBlur
+import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
 
 @OptIn(InternalVoyagerApi::class)
 @Composable

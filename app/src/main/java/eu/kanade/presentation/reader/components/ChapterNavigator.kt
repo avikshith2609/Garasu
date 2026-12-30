@@ -45,11 +45,11 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.glass.GlassDefaults
 import tachiyomi.presentation.core.glass.GlassIconButton
 import tachiyomi.presentation.core.glass.GlassSliderDefaults
 import tachiyomi.presentation.core.glass.glass
-import tachiyomi.presentation.core.components.material.Slider
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable

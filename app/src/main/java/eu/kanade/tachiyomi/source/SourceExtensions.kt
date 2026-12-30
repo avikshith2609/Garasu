@@ -130,15 +130,20 @@ suspend fun Source?.isNsfw(mangaId: Long? = null): Boolean {
 /**
  * The source's filters, or none when the extension fails to build them, which would otherwise crash browsing the
  * source. Throwable, not Exception, so an Error (TODO(), a class missing from the app) is caught too.
- *
- * Garasu's own filters are at the end, see [SourceSearch].
  */
 fun Source.getFilterListOrEmpty(): FilterList = try {
-    getFilterList().let { if (isEhBasedSource()) it else it.withGarasu() }
+    getFilterList()
 } catch (e: Throwable) {
     xLogE("Failed to get the filters of $name ($lang, $id)", e)
     FilterList()
 }
+
+/**
+ * The source's filters with Garasu's own at the end, which only a [SourceSearch] understands. E-Hentai's are left as
+ * they are: its genres are categories, and it has a search of its own.
+ */
+fun Source.getGarasuFilterList(): FilterList =
+    getFilterListOrEmpty().let { if (isEhBasedSource()) it else it.withGarasu() }
 
 /**
  * The source's [HttpSource.baseUrl], or null when the extension fails to give it, which would otherwise crash the
