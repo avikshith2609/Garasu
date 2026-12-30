@@ -60,7 +60,7 @@ all() { ui; python3 -c "
 import re;s=open('work/u.xml').read();print('   on screen:',[t for t in re.findall(r' (?:text|content-desc)=\"([^\"]+)\"',s)][:${1:-40}])"; }
 
 rm -f work/verdict
-open_site() { sh am force-stop $P; sleep 1; sh am start -W -a eu.kanade.tachiyomi.SHOW_CATALOGUES -n $P/eu.kanade.tachiyomi.ui.main.MainActivity | grep TotalTime; sleep ${2:-7}; hit "Got it"; hit Sources; sleep 2; hit "$1"; sleep ${2:-7}; }
+open_site() { sh am force-stop $P; sleep 1; sh am start -W -a eu.kanade.tachiyomi.SHOW_CATALOGUES -n $P/eu.kanade.tachiyomi.ui.main.MainActivity | grep TotalTime; sleep ${2:-7}; hit "Got it"; hit Sources; sleep 2; hit "$1 (Fake)"; sleep ${2:-7}; }
 right() { # label all any none: do the titles on screen fit
   ui; python3 - "$@" <<'PY'
 import re,sys
@@ -79,7 +79,7 @@ combo() { # site shot
   pick Action Isekai; hit "Any (OR)"; sleep 1; pick Magic System; hit "None (NOT)"; sleep 1; pick Harem; sleep 1; shot $2_c_picked; all 60 | tail -1 | cut -c1-700
   adb logcat -c; hit Filter last; sleep 9; shot $2_d_results; right "$1 (Action AND Isekai AND (Magic OR System) NOT Harem)" Action,Isekai Magic,System Harem; asked; }
 echo "### tablet"
-sh wm size 1848x2960; sh wm density 280; sleep 6
+sh cmd uimode night yes; sh wm size 1848x2960; sh wm density 280; sleep 6
 open_site "Thunder Test" 9; shot t0_source; sh input swipe 900 2300 900 500 400; sleep 3; sh input swipe 900 2300 900 500 400; sleep 4; shot t0_source_scrolled; right "Browse grid after scrolling" "" "" ""
 combo "Thunder Test" t1
 sh input swipe 900 2300 900 500 400; sleep 5; right "Thunder Test further down" Action,Isekai Magic,System Harem
