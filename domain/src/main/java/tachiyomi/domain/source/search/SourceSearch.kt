@@ -277,7 +277,7 @@ class SourceSearch(
                 request(number, picked, excluded, any)
             } catch (e: HttpException) {
                 // Many sites answer so when nothing is found
-                if (e.code != 404 || number == 1 && picked.size + excluded.size < 2) throw e
+                if (e.code != 404 || (number == 1 && picked.size + excluded.size < 2)) throw e
                 return Chunk.NOTHING
             }
             val metadata = (page as? MetadataMangasPage)?.mangasMetadata
@@ -459,7 +459,7 @@ class SourceSearch(
             val onlyOther = both.urls.any { it in other.urls && it !in one.urls }
             val isInEither = both.urls.all { it in one.urls || it in other.urls }
             // A title that has both, but isn't there, or one that surely doesn't have one of them, but is
-            val isNotAll = !both.hasNext && one.urls.any { it in other.urls && it !in both.urls } ||
+            val isNotAll = (!both.hasNext && one.urls.any { it in other.urls && it !in both.urls }) ||
                 listOf(one, other).any { single -> !single.hasNext && both.urls.any { it !in single.urls } }
             return when {
                 // The same as for one of them alone: all of those have the other too, or it was ignored

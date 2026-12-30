@@ -617,8 +617,9 @@ private fun Toggles(filters: List<Filter<*>>, startExpanded: Boolean, onUpdate: 
             filters
         } else {
             filters.filterIndexed { index, filter ->
-                index < MANY_GENRES || filter is Filter.CheckBox && filter.state ||
-                    filter is Filter.TriState && !filter.isIgnored()
+                index < MANY_GENRES ||
+                    (filter is Filter.CheckBox && filter.state) ||
+                    (filter is Filter.TriState && !filter.isIgnored())
             }
         }
         shown.forEach { filter ->
