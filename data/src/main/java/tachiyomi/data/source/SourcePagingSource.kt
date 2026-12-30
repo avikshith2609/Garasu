@@ -13,6 +13,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourcePagingSource
+import tachiyomi.domain.source.search.SourceSearch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -21,8 +22,14 @@ class SourceSearchPagingSource(
     private val query: String,
     private val filters: FilterList,
 ) : BaseSourcePagingSource(source) {
+    // KMK -->
+    private val search by lazy { SourceSearch(source, query.sanitize(), filters) }
+    // KMK <--
+
     override suspend fun requestNextPage(currentPage: Int): MangasPage {
-        return source.getSearchManga(currentPage, query.sanitize(), filters)
+        // KMK -->
+        return search.page(currentPage)
+        // KMK <--
     }
 }
 

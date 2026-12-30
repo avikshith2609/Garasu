@@ -37,6 +37,7 @@ import tachiyomi.core.common.util.QuerySanitizer.sanitize
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.source.interactor.CountFeedSavedSearchGlobal
@@ -48,6 +49,10 @@ import tachiyomi.domain.source.interactor.InsertFeedSavedSearch
 import tachiyomi.domain.source.interactor.ReorderFeed
 import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.SavedSearch
+import tachiyomi.domain.source.search.GarasuFilters
+import tachiyomi.domain.source.search.SourceSearch
+import tachiyomi.domain.source.search.garasu
+import tachiyomi.domain.source.search.withGarasu
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -70,6 +75,7 @@ open class FeedScreenModel(
     private val deleteFeedSavedSearchById: DeleteFeedSavedSearchById = Injekt.get(),
     // KMK -->
     private val reorderFeed: ReorderFeed = Injekt.get(),
+    private val getHistory: GetHistory = Injekt.get(),
     // KMK <--
 ) : StateScreenModel<FeedScreenState>(FeedScreenState()) {
 
@@ -276,6 +282,9 @@ open class FeedScreenModel(
         screenModelScope.launch {
             feedSavedSearch.map { itemUI ->
                 async {
+                    // KMK -->
+                    var garasuFilters: GarasuFilters.Data? = null
+                    // KMK <--
                     val page = try {
                         if (itemUI.source != null) {
                             withContext(coroutineDispatcher) {
@@ -290,11 +299,15 @@ open class FeedScreenModel(
                                     }
                                     // KMK <--
                                 } else {
-                                    itemUI.source.getSearchManga(
-                                        1,
-                                        itemUI.savedSearch.query?.sanitize().orEmpty(),
-                                        getFilterList(itemUI.savedSearch, itemUI.source),
-                                    )
+                                    // KMK -->
+                                    val filters = getFilterList(itemUI.savedSearch, itemUI.source)
+                                    garasuFilters = filters.garasu?.data
+                                    SourceSearch(
+                                        source = itemUI.source,
+                                        query = itemUI.savedSearch.query?.sanitize().orEmpty(),
+                                        filters = filters,
+                                    ).page(1)
+                                    // KMK <--
                                 }
                             }.mangas
                         } else {
@@ -321,7 +334,8 @@ open class FeedScreenModel(
                                 .distinctBy { it.url }
                                 .let { networkToLocalManga(it) }
                                 // KMK -->
-                                .filter { !hideInLibraryFeedItems.get() || !it.favorite },
+                                .filter { !hideInLibraryFeedItems.get() || !it.favorite }
+                                .filter { garasuFilters?.shows(it, getHistory) != false },
                             // KMK <--
                         )
                     }
@@ -344,7 +358,7 @@ open class FeedScreenModel(
     private fun getFilterList(savedSearch: SavedSearch, source: Source): FilterList {
         val filters = savedSearch.filtersJson ?: return FilterList()
         return runCatching {
-            val originalFilters = source.getFilterList()
+            val originalFilters = source.getFilterList()/* KMK --> */.withGarasu()/* KMK <-- */
             filterSerializer.deserialize(
                 filters = originalFilters,
                 json = Json.decodeFromString(filters),

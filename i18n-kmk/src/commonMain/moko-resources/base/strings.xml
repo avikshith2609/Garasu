@@ -472,4 +472,25 @@
     <string name="garasu_widget_sample_chapter">Chapter 24</string>
     <string name="garasu_widget_sample_new">3 new chapters</string>
     <string name="garasu_widget_sample_new_short">3 new</string>
+
+    <string name="garasu_filter_genres">Genres</string>
+    <string name="garasu_filter_all_of">All (AND)</string>
+    <string name="garasu_filter_any_of">Any (OR)</string>
+    <string name="garasu_filter_none_of">None (NOT)</string>
+    <string name="garasu_filter_all_of_hint">Titles need every genre you tap.</string>
+    <string name="garasu_filter_any_of_hint">Titles need at least one of the genres you tap.</string>
+    <string name="garasu_filter_none_of_hint">Titles with a genre you tap are left out.</string>
+    <string name="garasu_filter_and">AND</string>
+    <string name="garasu_filter_or">OR</string>
+    <string name="garasu_filter_not">NOT</string>
+    <string name="garasu_filter_find_genre">Find a genre</string>
+    <string name="garasu_filter_no_genre">No genre with that name</string>
+    <string name="garasu_filter_clear">Clear</string>
+    <string name="garasu_filter_show_all">Show all %1$d</string>
+    <string name="garasu_filter_results">Results</string>
+    <string name="garasu_filter_hide_library">Hide titles in my library</string>
+    <string name="garasu_filter_hide_opened">Hide titles I've started</string>
+    <string name="garasu_filter_without_words">Leave out titles with these words</string>
+    <string name="garasu_filter_without_words_hint">novel, raw</string>
+    <string name="garasu_browse_more_failed">Couldn't load more</string>
 </resources>

@@ -10,6 +10,8 @@ import exh.source.EH_PACKAGE
 import exh.source.LOCAL_SOURCE_PACKAGE
 import exh.source.isEhBasedSource
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.search.SourceSearch
+import tachiyomi.domain.source.search.withGarasu
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.presentation.core.icons.FlagEmoji
 import tachiyomi.source.local.isLocal
@@ -128,9 +130,11 @@ suspend fun Source?.isNsfw(mangaId: Long? = null): Boolean {
 /**
  * The source's filters, or none when the extension fails to build them, which would otherwise crash browsing the
  * source. Throwable, not Exception, so an Error (TODO(), a class missing from the app) is caught too.
+ *
+ * Garasu's own filters are at the end, see [SourceSearch].
  */
 fun Source.getFilterListOrEmpty(): FilterList = try {
-    getFilterList()
+    getFilterList().let { if (isEhBasedSource()) it else it.withGarasu() }
 } catch (e: Throwable) {
     xLogE("Failed to get the filters of $name ($lang, $id)", e)
     FilterList()

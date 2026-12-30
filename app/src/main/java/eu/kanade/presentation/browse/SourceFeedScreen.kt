@@ -1,20 +1,36 @@
 package eu.kanade.presentation.browse
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastAny
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.presentation.browse.components.BrowseSourceComfortableGridItem
+import eu.kanade.presentation.browse.components.BrowseSourceLoadingItem
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
 import eu.kanade.presentation.browse.components.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
@@ -25,8 +41,10 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
 import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.components.SearchToolbar
-import eu.kanade.presentation.util.animateItemFastScroll
+import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteScreenModel
+import eu.kanade.tachiyomi.ui.browse.source.feed.BrowseMore
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.domain.manga.model.Manga
@@ -35,7 +53,6 @@ import tachiyomi.domain.source.model.SavedSearch
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
-import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.topSmallPaddingValues
 import tachiyomi.presentation.core.glass.GlassExtendedFab
@@ -114,6 +131,9 @@ fun SourceFeedScreen(
     onSortFeedClick: (() -> Unit)?,
     onLongClickManga: (Manga) -> Unit,
     bulkFavoriteScreenModel: BulkFavoriteScreenModel,
+    columns: GridCells,
+    browseMore: BrowseMore,
+    onLoadMore: () -> Unit,
     // KMK <--
 ) {
     // KMK -->
@@ -200,6 +220,9 @@ fun SourceFeedScreen(
                         // KMK -->
                         onLongClickManga = onLongClickManga,
                         selection = bulkFavoriteState.selection,
+                        columns = columns,
+                        browseMore = browseMore,
+                        onLoadMore = onLoadMore,
                         // KMK <--
                     )
                 }
@@ -224,58 +247,117 @@ fun SourceFeedList(
     // KMK -->
     onLongClickManga: (Manga) -> Unit,
     selection: List<Manga>,
+    columns: GridCells,
+    browseMore: BrowseMore,
+    onLoadMore: () -> Unit,
     // KMK <--
 ) {
-    ScrollbarLazyColumn(
-        contentPadding = paddingValues + topSmallPaddingValues,
+    // KMK -->
+    // Garasu: the source's titles are a grid down to the end of the screen and on (was one row of them)
+    val rows = items.filter { it !is SourceFeedUI.Browse }
+    val browse = items.firstOrNull { it is SourceFeedUI.Browse }
+    val gridState = rememberLazyGridState()
+    val isNearEnd by remember {
+        derivedStateOf {
+            val layout = gridState.layoutInfo
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: 0) >= layout.totalItemsCount - LoadMoreBefore
+        }
+    }
+    LaunchedEffect(isNearEnd, browseMore) {
+        if (isNearEnd && browseMore == BrowseMore.READY) onLoadMore()
+    }
+    LazyVerticalGrid(
+        columns = columns,
+        state = gridState,
+        contentPadding = paddingValues + topSmallPaddingValues + PaddingValues(horizontal = GridPadding),
+        verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
+        horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
     ) {
-        // KMK -->
-        items(
-            items,
-            key = { "source-feed-${it.id}" },
-        ) { item ->
-            // KMK <--
-            GlobalSearchResultItem(
-                modifier = Modifier.animateItemFastScroll(),
-                title =
-                // KMK -->
-                if (item !is SourceFeedUI.SourceSavedSearch) {
-                    stringResource(item.title as StringResource)
-                } else {
-                    // KMK <--
-                    item.title
-                },
-                subtitle = null,
-                onLongClick = if (item is SourceFeedUI.SourceSavedSearch) {
-                    {
-                        // KMK -->
-                        onLongClickFeed(item)
-                        // KMK <--
-                    }
-                } else {
-                    null
-                },
-                onClick = when (item) {
-                    is SourceFeedUI.Browse -> onClickBrowse
-                    is SourceFeedUI.Latest -> onClickLatest
-                    is SourceFeedUI.SourceSavedSearch -> {
-                        { onClickSavedSearch(item.savedSearch) }
-                    }
-                },
+        (rows + listOfNotNull(browse)).forEach { item ->
+            item(
+                key = "source-feed-${item.id}",
+                span = { GridItemSpan(maxLineSpan) },
             ) {
-                SourceFeedItem(
-                    item = item,
-                    getMangaState = { getMangaState(it) },
-                    onClickManga = onClickManga,
-                    // KMK -->
-                    onLongClickManga = onLongClickManga,
-                    selection = selection,
-                    // KMK <--
-                )
+                GlobalSearchResultItem(
+                    modifier = Modifier
+                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                        .outOfGridPadding(),
+                    title = if (item !is SourceFeedUI.SourceSavedSearch) {
+                        stringResource(item.title as StringResource)
+                    } else {
+                        item.title
+                    },
+                    subtitle = null,
+                    onLongClick = if (item is SourceFeedUI.SourceSavedSearch) {
+                        { onLongClickFeed(item) }
+                    } else {
+                        null
+                    },
+                    onClick = when (item) {
+                        is SourceFeedUI.Browse -> onClickBrowse
+                        is SourceFeedUI.Latest -> onClickLatest
+                        is SourceFeedUI.SourceSavedSearch -> {
+                            { onClickSavedSearch(item.savedSearch) }
+                        }
+                    },
+                ) {
+                    if (item !is SourceFeedUI.Browse || item.results.isNullOrEmpty()) {
+                        SourceFeedItem(
+                            item = item,
+                            getMangaState = { getMangaState(it) },
+                            onClickManga = onClickManga,
+                            onLongClickManga = onLongClickManga,
+                            selection = selection,
+                        )
+                    }
+                }
+            }
+        }
+        items(
+            items = browse?.results.orEmpty(),
+            key = { "source-title-${it.id}" },
+        ) {
+            val manga by getMangaState(it)
+            BrowseSourceComfortableGridItem(
+                manga = manga,
+                metadata = null,
+                onClick = { onClickManga(manga) },
+                onLongClick = { onLongClickManga(manga) },
+                isSelected = selection.fastAny { selected -> selected.id == manga.id },
+                usePanoramaCover = false,
+            )
+        }
+        if (browseMore == BrowseMore.LOADING) {
+            item(key = "source-more", span = { GridItemSpan(maxLineSpan) }) { BrowseSourceLoadingItem() }
+        } else if (browseMore == BrowseMore.FAILED) {
+            item(key = "source-more-failed", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = stringResource(KMR.strings.garasu_browse_more_failed))
+                    TextButton(onClick = onLoadMore) { Text(text = stringResource(MR.strings.action_retry)) }
+                }
             }
         }
     }
+    // KMK <--
 }
+
+// KMK -->
+private val GridPadding = 8.dp
+
+/** How many titles before the end the next ones are loaded. */
+private const val LoadMoreBefore = 24
+
+/** For what scrolls sideways in a grid: from edge to edge, not only within the grid's padding. */
+private fun Modifier.outOfGridPadding() = layout { measurable, constraints ->
+    val padding = GridPadding.roundToPx()
+    val width = constraints.maxWidth + 2 * padding
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-padding, 0) }
+}
+// KMK <--
 
 @Composable
 fun SourceFeedItem(
@@ -303,6 +385,8 @@ fun SourceFeedItem(
                 // KMK -->
                 onLongClick = onLongClickManga,
                 selection = selection,
+                // About as wide as in the grid below
+                coverWidth = if (isTabletUi()) 128.dp else 96.dp,
                 // KMK <--
             )
         }

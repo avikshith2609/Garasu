@@ -3,7 +3,9 @@ package xyz.nulldev.ts.api.http.serializer
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -71,7 +73,13 @@ class FilterSerializer {
     }
 
     fun deserialize(filters: FilterList, json: JsonArray) {
-        filters.filterIsInstance<Filter<Any?>>().zip(json).forEach { (filter, obj) ->
+        // KMK -->
+        // Garasu's own come after the source's, and that can have more or fewer filters by now
+        fun JsonElement.isGarasu() = (jsonObject["name"] as? JsonPrimitive)?.content == GARASU_FILTERS
+        val (own, others) = filters.filterIsInstance<Filter<Any?>>().partition { it.name == GARASU_FILTERS }
+        val (ownJson, othersJson) = json.partition { it.isGarasu() }
+        (others.zip(othersJson) + own.zip(ownJson)).forEach { (filter, obj) ->
+            // KMK <--
             // KMK -->
             try {
                 // KMK <--
@@ -118,5 +126,10 @@ class FilterSerializer {
     companion object {
         const val TYPE = "_type"
         const val CLASS_MAPPINGS = "_cmaps"
+
+        // KMK -->
+        /** The name of the filter that Garasu adds to those of a source. */
+        const val GARASU_FILTERS = "app.garasu.filters"
+        // KMK <--
     }
 }

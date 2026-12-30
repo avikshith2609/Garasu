@@ -13,6 +13,7 @@ import tachiyomi.domain.source.model.SourceWithCount
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.SourcePagingSource
 import tachiyomi.domain.source.repository.SourceRepository
+import tachiyomi.domain.source.search.withoutGarasu
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -80,7 +81,7 @@ class SourceRepositoryImpl(
         val source = sourceManager.getOrStub(sourceId)
         // SY -->
         if (source.isEhBasedSource()) {
-            return EHentaiSearchPagingSource(source, query, filterList)
+            return EHentaiSearchPagingSource(source, query, filterList/* KMK --> */.withoutGarasu()/* KMK <-- */)
         }
         // SY <--
         return SourceSearchPagingSource(source, query, filterList)

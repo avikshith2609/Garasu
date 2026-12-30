@@ -2,10 +2,12 @@ package eu.kanade.tachiyomi.ui.browse.source.browse
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -45,6 +48,7 @@ import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
 import eu.kanade.presentation.browse.components.RemoveMangaDialog
 import eu.kanade.presentation.browse.components.SavedSearchCreateDialog
 import eu.kanade.presentation.browse.components.SavedSearchDeleteDialog
+import eu.kanade.presentation.browse.genreExpression
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.BulkSelectionToolbar
 import eu.kanade.presentation.manga.DuplicateMangaDialog
@@ -77,6 +81,8 @@ import mihon.presentation.core.util.collectAsLazyPagingItems
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.search.GenreFilters
+import tachiyomi.domain.source.search.garasu
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -347,6 +353,28 @@ data class BrowseSourceScreen(
                         }
                         // KMK <--
                     }
+
+                    // KMK -->
+                    // What's being looked for, as it was when the search began
+                    val picks = remember(state.listing) {
+                        (state.listing as? Listing.Search)?.filters
+                            ?.takeIf { it.garasu?.data?.picks.orEmpty().isNotEmpty() }
+                            ?.let { GenreFilters.of(it).picks(it) }
+                            .orEmpty()
+                    }
+                    if (picks.isNotEmpty()) {
+                        Text(
+                            text = genreExpression(picks),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = screenModel::openFilterSheet)
+                                .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                        )
+                    }
+                    // KMK <--
 
                     HorizontalDivider()
                 }

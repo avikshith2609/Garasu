@@ -1,12 +1,14 @@
 package eu.kanade.tachiyomi.ui.browse.source.feed
 
 import android.app.Application
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import dev.icerock.moko.resources.StringResource
@@ -22,6 +24,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.getFilterListOrEmpty
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.MangaDex
 import eu.kanade.tachiyomi.ui.browse.feed.MaxFeedItems
 import eu.kanade.tachiyomi.util.system.toast
@@ -35,6 +38,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
@@ -51,6 +55,8 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
+import tachiyomi.domain.history.interactor.GetHistory
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.source.interactor.CountFeedSavedSearchBySourceId
@@ -63,6 +69,10 @@ import tachiyomi.domain.source.model.EXHSavedSearch
 import tachiyomi.domain.source.model.FeedSavedSearch
 import tachiyomi.domain.source.model.SavedSearch
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.search.GarasuFilters
+import tachiyomi.domain.source.search.SourceSearch
+import tachiyomi.domain.source.search.garasu
+import tachiyomi.domain.source.search.withGarasu
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -90,6 +100,8 @@ open class SourceFeedScreenModel(
     private val toggleIncognito: ToggleIncognito = Injekt.get(),
     private val extensionManager: ExtensionManager = Injekt.get(),
     sourcePreferences: SourcePreferences = Injekt.get(),
+    private val libraryPreferences: LibraryPreferences = Injekt.get(),
+    private val getHistory: GetHistory = Injekt.get(),
     // KMK <--
 ) : StateScreenModel<SourceFeedState>(SourceFeedState()) {
 
@@ -214,27 +226,95 @@ open class SourceFeedScreenModel(
 
     // KMK -->
     private val hideInLibraryFeedItems = sourcePreferences.hideInLibraryFeedItems.get()
+
+    /** The last page of the source's titles that was loaded, and what loads the next. */
+    private var browsePage = 1
+    private var browseJob: Job? = null
+
+    /** The columns of the titles, as many as when browsing. */
+    fun getColumns(isLandscape: Boolean): GridCells {
+        val columns = if (isLandscape) libraryPreferences.landscapeColumns else libraryPreferences.portraitColumns
+        return columns.get().let { if (it == 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(it) }
+    }
+
+    /** Loads the next page of the source's titles, which are a grid that goes on for as long as the source does. */
+    fun loadMoreBrowse() {
+        if (state.value.browseMore != BrowseMore.READY && state.value.browseMore != BrowseMore.FAILED) return
+        mutableState.update { it.copy(browseMore = BrowseMore.LOADING) }
+        browseJob = screenModelScope.launch {
+            val page = try {
+                withContext(coroutineDispatcher) { source.getPopularManga(browsePage + 1) }
+                // Throwable, not Exception, like the feed's
+            } catch (e: Throwable) {
+                ensureActive()
+                this@SourceFeedScreenModel.xLogE("Failed to load more of ${source.name} (${source.id})", e)
+                mutableState.update { it.copy(browseMore = BrowseMore.FAILED) }
+                return@launch
+            }
+            val titles = page.mangas.toTitles()
+            browsePage++
+            mutableState.update { state ->
+                state.copy(
+                    items = state.items.map { item ->
+                        if (item is SourceFeedUI.Browse) {
+                            item.withResults((item.results.orEmpty() + titles).distinctBy { it.id })
+                        } else {
+                            item
+                        }
+                    }.toImmutableList(),
+                    browseMore = if (page.hasNextPage && page.mangas.isNotEmpty()) BrowseMore.READY else BrowseMore.END,
+                )
+            }
+        }
+    }
+
+    private suspend fun List<SManga>.toTitles(filters: GarasuFilters.Data? = null): List<DomainManga> = withIOContext {
+        map { it.toDomainManga(source.id) }
+            .distinctBy { it.url }
+            .let { networkToLocalManga(it) }
+            .filter { !hideInLibraryFeedItems || !it.favorite }
+            .filter { filters?.shows(it, getHistory) != false }
+    }
     // KMK <--
 
     /**
      * Initiates get manga per feed.
      */
     private fun getFeed(feedSavedSearch: List<SourceFeedUI>) {
+        // KMK -->
+        browseJob?.cancel()
+        browsePage = 1
+        mutableState.update { it.copy(browseMore = BrowseMore.END) }
+        // KMK <--
         screenModelScope.launch {
             feedSavedSearch.map { sourceFeed ->
                 async {
+                    // KMK -->
+                    var garasuFilters: GarasuFilters.Data? = null
+                    var hasMore = false
+                    // KMK <--
                     val page = try {
                         withContext(coroutineDispatcher) {
                             when (sourceFeed) {
                                 is SourceFeedUI.Browse -> source.getPopularManga(1)
                                 is SourceFeedUI.Latest -> source.getLatestUpdates(1)
-                                is SourceFeedUI.SourceSavedSearch -> source.getSearchManga(
-                                    page = 1,
-                                    query = sourceFeed.savedSearch.query?.sanitize().orEmpty(),
-                                    filters = getFilterList(sourceFeed.savedSearch, source),
-                                )
+                                // KMK -->
+                                is SourceFeedUI.SourceSavedSearch -> {
+                                    val filters = getFilterList(sourceFeed.savedSearch, source)
+                                    garasuFilters = filters.garasu?.data
+                                    SourceSearch(
+                                        source = source,
+                                        query = sourceFeed.savedSearch.query?.sanitize().orEmpty(),
+                                        filters = filters,
+                                    ).page(1)
+                                }
+                                // KMK <--
                             }
-                        }.mangas
+                        }
+                            // KMK -->
+                            .also { hasMore = it.hasNextPage }
+                            // KMK <--
+                            .mangas
                         // KMK -->
                         // Throwable, not Exception: an Error from an extension (TODO(), a class missing from the app)
                         // would crash the app. The feed only shows empty, so log the Error's stack trace.
@@ -249,20 +329,22 @@ open class SourceFeedScreenModel(
                         emptyList()
                     }
 
-                    val titles = withIOContext {
-                        page.map { it.toDomainManga(source.id) }
-                            .distinctBy { it.url }
-                            .let { networkToLocalManga(it) }
-                            // KMK -->
-                            .filter { !hideInLibraryFeedItems || !it.favorite }
-                        // KMK <--
-                    }
+                    // KMK -->
+                    val titles = page.toTitles(garasuFilters)
+                    // KMK <--
 
                     mutableState.update { state ->
                         state.copy(
                             items = state.items.map { item ->
                                 if (item.id == sourceFeed.id) sourceFeed.withResults(titles) else item
                             }.toImmutableList(),
+                            // KMK -->
+                            browseMore = when {
+                                sourceFeed !is SourceFeedUI.Browse -> state.browseMore
+                                hasMore -> BrowseMore.READY
+                                else -> BrowseMore.END
+                            },
+                            // KMK <--
                         )
                     }
                 }
@@ -275,7 +357,7 @@ open class SourceFeedScreenModel(
     private fun getFilterList(savedSearch: SavedSearch, source: Source): FilterList {
         val filters = savedSearch.filtersJson ?: return FilterList()
         return runCatching {
-            val originalFilters = source.getFilterList()
+            val originalFilters = source.getFilterList()/* KMK --> */.withGarasu()/* KMK <-- */
             filterSerializer.deserialize(
                 filters = originalFilters,
                 json = Json.decodeFromString(filters),
@@ -460,7 +542,15 @@ data class SourceFeedState(
     val filters: FilterList = FilterList(),
     val savedSearches: ImmutableList<EXHSavedSearch> = persistentListOf(),
     val dialog: SourceFeedScreenModel.Dialog? = null,
+    // KMK -->
+    val browseMore: BrowseMore = BrowseMore.END,
+    // KMK <--
 ) {
     val isLoading
         get() = items.isEmpty()
 }
+
+// KMK -->
+/** What there is after the titles of the source that are shown. */
+enum class BrowseMore { READY, LOADING, FAILED, END }
+// KMK <--

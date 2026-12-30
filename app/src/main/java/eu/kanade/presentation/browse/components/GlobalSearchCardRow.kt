@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastAny
 import eu.kanade.domain.ui.UiPreferences
@@ -39,6 +40,7 @@ fun GlobalSearchCardRow(
     onLongClick: (Manga) -> Unit,
     // KMK -->
     selection: List<Manga>,
+    coverWidth: Dp = 96.dp,
     // KMK <--
 ) {
     if (titles.isEmpty()) {
@@ -60,6 +62,7 @@ fun GlobalSearchCardRow(
                 onLongClick = { onLongClick(title) },
                 // KMK -->
                 isSelected = selection.fastAny { selected -> selected.id == title.id },
+                coverWidth = coverWidth,
                 // KMK <--
             )
         }
@@ -76,6 +79,7 @@ internal fun MangaItem(
     // KMK -->
     isSelected: Boolean = false,
     usePanoramaCover: Boolean? = null,
+    coverWidth: Dp = 96.dp,
     // KMK <--
 ) {
     // KMK -->
@@ -85,7 +89,7 @@ internal fun MangaItem(
     Box(
         modifier = Modifier.width(
             // KMK -->
-            if (panoramaCover && coverRatio.floatValue <= RatioSwitchToPanorama) 205.dp else 96.dp,
+            if (panoramaCover && coverRatio.floatValue <= RatioSwitchToPanorama) coverWidth * 2.13f else coverWidth,
             // KMK <--
         ),
     ) {

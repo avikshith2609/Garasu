@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.browse.source.feed
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.Composable
@@ -8,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -176,6 +178,11 @@ class SourceFeedScreen(val sourceId: Long) : Screen() {
                         }
                     },
                     bulkFavoriteScreenModel = bulkFavoriteScreenModel,
+                    columns = screenModel.getColumns(
+                        isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                    ),
+                    browseMore = state.browseMore,
+                    onLoadMore = screenModel::loadMoreBrowse,
                     // KMK <--
                 )
             }

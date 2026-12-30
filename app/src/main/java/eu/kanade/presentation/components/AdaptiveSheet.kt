@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
@@ -15,6 +16,7 @@ import cafe.adriel.voyager.navigator.Navigator
 import eu.kanade.presentation.util.ScreenTransition
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
+import tachiyomi.presentation.core.components.AdaptiveSheetMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import tachiyomi.presentation.core.glass.LocalWindowBlurBehind
 import tachiyomi.presentation.core.glass.rememberDialogWindowBlur
@@ -60,13 +62,16 @@ fun NavigatorAdaptiveSheet(
  * Sheet with adaptive position aligned to bottom on small screen, otherwise aligned to center
  * and will not be able to dismissed with swipe gesture.
  *
- * Max width of the content is set to 460 dp.
+ * Max width of the content is set to 460 dp, unless [maxWidth] says otherwise.
  */
 @Composable
 fun AdaptiveSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     enableSwipeDismiss: Boolean = true,
+    // KMK -->
+    maxWidth: Dp = AdaptiveSheetMaxWidth,
+    // KMK <--
     content: @Composable () -> Unit,
 ) {
     val isTabletUi = isTabletUi()
@@ -85,6 +90,9 @@ fun AdaptiveSheet(
                 enableSwipeDismiss = enableSwipeDismiss,
                 onDismissRequest = onDismissRequest,
                 modifier = modifier,
+                // KMK -->
+                maxWidth = maxWidth,
+                // KMK <--
             ) {
                 content()
             }

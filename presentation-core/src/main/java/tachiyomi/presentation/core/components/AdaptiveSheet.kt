@@ -40,6 +40,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,9 @@ fun AdaptiveSheet(
     enableSwipeDismiss: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    // KMK -->
+    maxWidth: Dp = AdaptiveSheetMaxWidth,
+    // KMK <--
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -96,7 +100,16 @@ fun AdaptiveSheet(
         ) {
             Surface(
                 modifier = Modifier
-                    .requiredWidthIn(max = 460.dp)
+                    // KMK -->
+                    .then(
+                        if (maxWidth == AdaptiveSheetMaxWidth) {
+                            Modifier.requiredWidthIn(max = maxWidth)
+                        } else {
+                            // A wide one keeps some distance from the edges
+                            Modifier.padding(horizontal = 24.dp).widthIn(max = maxWidth)
+                        },
+                    )
+                    // KMK <--
                     .clickable(
                         interactionSource = null,
                         indication = null,
@@ -156,7 +169,7 @@ fun AdaptiveSheet(
         ) {
             Surface(
                 modifier = Modifier
-                    .widthIn(max = 460.dp)
+                    .widthIn(max = /* KMK --> */ maxWidth /* KMK <-- */)
                     .clickable(
                         interactionSource = null,
                         indication = null,
@@ -272,5 +285,9 @@ private fun <T> AnchoredDraggableState<T>.preUpPostDownNestedScrollConnection(
     @JvmName("offsetToFloat")
     private fun Offset.toFloat(): Float = this.y
 }
+
+// KMK -->
+val AdaptiveSheetMaxWidth = 460.dp
+// KMK <--
 
 private val sheetAnimationSpec = tween<Float>(durationMillis = 350)
