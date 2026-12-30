@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -180,7 +180,7 @@ fun GarasuFilterSheet(
                                 )
                             }
                         }
-                        itemsIndexed(rows) { _, row -> FilterRow(row, startExpanded) { onUpdate(filters) } }
+                        items(rows) { row -> FilterRow(row, startExpanded) { onUpdate(filters) } }
                         if (own != null) {
                             item(key = "results") {
                                 ResultFilters(own.data) {
@@ -189,6 +189,17 @@ fun GarasuFilterSheet(
                                 }
                             }
                         }
+                    }
+                    val controls = @Composable {
+                        GenreControls(
+                            picks = picks,
+                            onPicks = setPicks,
+                            operator = operator,
+                            onOperator = { operator = it },
+                            find = find,
+                            onFind = { find = it },
+                            note = note,
+                        )
                     }
                     if (twoPanes) {
                         Row {
@@ -205,7 +216,7 @@ fun GarasuFilterSheet(
                                     .weight(0.58f)
                                     .fillMaxHeight(),
                             ) {
-                                GenreControls(picks, setPicks, operator, { operator = it }, find, { find = it }, note)
+                                controls()
                                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                                     genreChips(sections, picks, setPicks, operator, find, MANY_GENRES_WIDE)
                                 }
@@ -215,9 +226,7 @@ fun GarasuFilterSheet(
                         LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
                             others()
                             if (sections.isNotEmpty()) {
-                                item(key = "genres") {
-                                    GenreControls(picks, setPicks, operator, { operator = it }, find, { find = it }, note)
-                                }
+                                item(key = "genres") { controls() }
                                 genreChips(
                                     sections,
                                     picks,

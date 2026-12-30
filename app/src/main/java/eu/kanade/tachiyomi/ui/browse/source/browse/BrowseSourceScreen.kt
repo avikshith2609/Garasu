@@ -371,7 +371,10 @@ data class BrowseSourceScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = screenModel::openFilterSheet)
-                                .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                                .padding(
+                                    horizontal = MaterialTheme.padding.medium,
+                                    vertical = MaterialTheme.padding.small,
+                                ),
                         )
                     }
                     // KMK <--
