@@ -1,7 +1,7 @@
 name: Unit tests (one-off, not for merging)
 on:
   push:
-    branches: ['test/units-merge']
+    branches: ['test/units-filters']
 permissions:
   contents: read
 jobs:
