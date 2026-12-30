@@ -28,7 +28,7 @@ import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.presentation.util.ioCoroutineScope
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.extension.ExtensionManager
-import eu.kanade.tachiyomi.source.getFilterListOrEmpty
+import eu.kanade.tachiyomi.source.getGarasuFilterList
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.source.online.all.MangaDex
@@ -159,12 +159,12 @@ open class BrowseSourceScreenModel(
 
             if (listing is Listing.Search) {
                 query = listing.query
-                listing = Listing.Search(query, /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
+                listing = Listing.Search(query, /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */)
             }
 
             it.copy(
                 listing = listing,
-                filters = /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */,
+                filters = /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */,
                 toolbarQuery = query,
             )
         }
@@ -192,7 +192,7 @@ open class BrowseSourceScreenModel(
             }
         }
 
-        getExhSavedSearch.subscribe(source.id, /* KMK --> */ source::getFilterListOrEmpty /* KMK <-- */)
+        getExhSavedSearch.subscribe(source.id, /* KMK --> */ source::getGarasuFilterList /* KMK <-- */)
             .map { it.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, EXHSavedSearch::name)) }
             .onEach { savedSearches ->
                 mutableState.update { it.copy(savedSearches = savedSearches.toImmutableList()) }
@@ -284,7 +284,7 @@ open class BrowseSourceScreenModel(
 
     fun resetFilters() {
         // KMK -->
-        setFilters(source.getFilterListOrEmpty())
+        setFilters(source.getGarasuFilterList())
         reloadSavedSearches()
         // KMK <--
     }
@@ -316,7 +316,7 @@ open class BrowseSourceScreenModel(
         }
         // SY <--
         val input = state.value.listing as? Listing.Search
-            ?: Listing.Search(query = null, filters = /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
+            ?: Listing.Search(query = null, filters = /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */)
 
         mutableState.update {
             it.copy(
@@ -333,7 +333,7 @@ open class BrowseSourceScreenModel(
     }
 
     fun searchGenre(genreName: String) {
-        val defaultFilters = /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+        val defaultFilters = /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
         var genreExists = false
 
         filter@ for (sourceFilter in defaultFilters) {
@@ -555,7 +555,7 @@ open class BrowseSourceScreenModel(
     // KMK -->
     private fun reloadSavedSearches() {
         screenModelScope.launchIO {
-            getExhSavedSearch.await(source.id, source::getFilterListOrEmpty)
+            getExhSavedSearch.await(source.id, source::getGarasuFilterList)
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, EXHSavedSearch::name))
                 .let { savedSearches ->
                     mutableState.update { it.copy(savedSearches = savedSearches.toImmutableList()) }
@@ -585,7 +585,7 @@ open class BrowseSourceScreenModel(
         // KMK <--
         screenModelScope.launchIO {
             // KMK -->
-            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterListOrEmpty) ?: loadedSearch
+            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getGarasuFilterList) ?: loadedSearch
             // KMK <--
 
             if (search.filterList == null && state.value.filters.isNotEmpty()) {
@@ -596,12 +596,12 @@ open class BrowseSourceScreenModel(
             }
 
             val allDefault = search.filterList != null &&
-                search.filterList == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+                search.filterList == /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
             setDialog(null)
 
             val filters = search.filterList
                 ?.takeUnless { allDefault }
-                ?: /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+                ?: /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
 
             mutableState.update {
                 it.copy(
@@ -633,7 +633,7 @@ open class BrowseSourceScreenModel(
                 it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
             }?.trim()
             val filterList = state.value.filters.ifEmpty {
-                /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+                /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
             }
             insertSavedSearch.await(
                 SavedSearch(

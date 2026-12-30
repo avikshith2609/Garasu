@@ -22,7 +22,7 @@ import eu.kanade.presentation.browse.SourceFeedUI
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.getFilterListOrEmpty
+import eu.kanade.tachiyomi.source.getGarasuFilterList
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.all.MangaDex
@@ -125,7 +125,7 @@ open class SourceFeedScreenModel(
     // KMK <--
 
     init {
-        setFilters(/* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */)
+        setFilters(/* KMK --> */ source.getGarasuFilterList() /* KMK <-- */)
 
         // KMK -->
         reloadSavedSearches()
@@ -165,7 +165,7 @@ open class SourceFeedScreenModel(
     }
 
     fun resetFilters() {
-        setFilters(source.getFilterListOrEmpty())
+        setFilters(source.getGarasuFilterList())
         reloadSavedSearches()
     }
     // KMK <--
@@ -387,13 +387,13 @@ open class SourceFeedScreenModel(
     // KMK <--
 
     private suspend fun loadSearches() =
-        getExhSavedSearch.await(source.id, /* KMK --> */ source::getFilterListOrEmpty /* KMK <-- */)
+        getExhSavedSearch.await(source.id, /* KMK --> */ source::getGarasuFilterList /* KMK <-- */)
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, EXHSavedSearch::name))
             .toImmutableList()
 
     fun onFilter(onBrowseClick: (query: String?, filters: String?) -> Unit) {
         screenModelScope.launchIO {
-            val allDefault = state.value.filters == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+            val allDefault = state.value.filters == /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
             dismissDialog()
             if (allDefault) {
                 onBrowseClick(
@@ -419,7 +419,7 @@ open class SourceFeedScreenModel(
     ) {
         screenModelScope.launchIO {
             // KMK -->
-            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getFilterListOrEmpty) ?: loadedSearch
+            val search = getExhSavedSearch.awaitOne(loadedSearch.id, source::getGarasuFilterList) ?: loadedSearch
             // KMK <--
 
             if (search.filterList == null && state.value.filters.isNotEmpty()) {
@@ -430,7 +430,7 @@ open class SourceFeedScreenModel(
             }
 
             val allDefault = search.filterList != null &&
-                search.filterList == /* KMK --> */ source.getFilterListOrEmpty() /* KMK <-- */
+                search.filterList == /* KMK --> */ source.getGarasuFilterList() /* KMK <-- */
             dismissDialog()
 
             if (!allDefault) {

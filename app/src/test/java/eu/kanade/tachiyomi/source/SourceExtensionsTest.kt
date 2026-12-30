@@ -16,6 +16,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.source.search.garasu
 
 class SourceExtensionsTest {
 
@@ -40,6 +41,19 @@ class SourceExtensionsTest {
         // FilterList.equals() is always false
         source.getFilterListOrEmpty() shouldBeSameInstanceAs filters
     }
+
+    // KMK -->
+    @Test
+    fun `Garasu's filters come after the source's, if it has any`() {
+        val filters = FilterList(Filter.Header("header"))
+        val source = mockk<Source> { every { getFilterList() } returnsMany listOf(filters, FilterList()) }
+
+        val withGarasu = source.getGarasuFilterList()
+        withGarasu.first() shouldBeSameInstanceAs filters.first()
+        withGarasu.garasu shouldBeSameInstanceAs withGarasu.last()
+        source.getGarasuFilterList().shouldBeEmpty()
+    }
+    // KMK <--
 
     @Test
     fun `an extension that throws an Error building its filters gets none and is logged`() {

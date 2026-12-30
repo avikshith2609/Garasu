@@ -98,7 +98,12 @@ class SourceSearchTest {
             }
             val here = found.drop((page - 1) * pageSize).take(pageSize)
             return MangasPage(
-                here.map { (title, _) -> SManga.create().also { it.url = "/$title"; it.title = title } },
+                here.map { (title, _) ->
+                    SManga.create().also {
+                        it.url = "/$title"
+                        it.title = title
+                    }
+                },
                 hasNextPage = found.size > page * pageSize,
             )
         }
