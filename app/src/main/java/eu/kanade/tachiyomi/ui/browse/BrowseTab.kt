@@ -18,10 +18,12 @@ import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.TabbedScreen
+import eu.kanade.presentation.util.OnScreenEffect
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
+import eu.kanade.tachiyomi.extension.api.ExtensionUpdateNotifier
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreenModel
 import eu.kanade.tachiyomi.ui.browse.extension.extensionsTab
 import eu.kanade.tachiyomi.ui.browse.feed.FeedScreenModel
@@ -138,6 +140,14 @@ data object BrowseTab : Tab {
             switchToExtensionTabChannel.receiveAsFlow()
                 .collectLatest { state.scrollToPage(/* SY --> */2/* SY <-- */) }
         }
+
+        // KMK -->
+        // Garasu: the extensions page shows what this notification is about
+        if (tabs[state.settledPage.coerceIn(tabs.indices)].titleRes == MR.strings.label_extensions) {
+            val dismiss = { ExtensionUpdateNotifier(context).dismiss() }
+            OnScreenEffect(onHidden = dismiss, onShown = dismiss)
+        }
+        // KMK <--
 
         LaunchedEffect(Unit) {
             (context as? MainActivity)?.ready = true

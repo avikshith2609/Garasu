@@ -8,9 +8,12 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.libraryUpdateError.LibraryUpdateErrorScreen
+import eu.kanade.presentation.util.OnScreenEffect
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.toast
 import mihon.feature.migration.config.MigrationConfigScreen
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -52,6 +55,9 @@ class LibraryUpdateErrorScreen : Screen() {
                 }
             }
         }
+        // Garasu: this page shows what the notification is about
+        val dismiss = { context.cancelNotification(Notifications.ID_LIBRARY_ERROR) }
+        OnScreenEffect(onHidden = dismiss, onShown = dismiss)
         // KMK <--
 
         LibraryUpdateErrorScreen(

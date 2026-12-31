@@ -22,10 +22,14 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.updates.UpdateScreen
 import eu.kanade.presentation.updates.UpdatesDeleteConfirmationDialog
 import eu.kanade.presentation.updates.UpdatesFilterDialog
+import eu.kanade.presentation.util.OnScreenEffect
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
+import eu.kanade.tachiyomi.data.notification.NewChapterNotifications
+import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.extension.api.ExtensionUpdateNotifier
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
@@ -33,6 +37,7 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.updates.UpdatesScreenModel.Event
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import kotlinx.coroutines.flow.collectLatest
 import mihon.feature.upcoming.UpcomingScreen
 import tachiyomi.core.common.i18n.stringResource
@@ -184,5 +189,24 @@ data object UpdatesTab : Tab {
                 screenModel.resetNewUpdatesCount()
             }
         }
+        // KMK -->
+        // Garasu: also when the app comes back to this page. The titles that failed are named at its top, and the tab
+        // bar has the number of extension updates, so that nothing is left to keep the number on the app's icon.
+        val dismissNotifications = {
+            NewChapterNotifications.dismiss(context)
+            context.cancelNotification(Notifications.ID_LIBRARY_ERROR)
+            ExtensionUpdateNotifier(context).dismiss()
+        }
+        OnScreenEffect(
+            onHidden = {
+                dismissNotifications()
+                NewChapterNotifications.onUpdatesHidden()
+            },
+            onShown = {
+                NewChapterNotifications.onUpdatesShown(dismissNotifications)
+                screenModel.resetNewUpdatesCount()
+            },
+        )
+        // KMK <--
     }
 }
