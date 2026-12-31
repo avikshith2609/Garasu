@@ -82,7 +82,7 @@ internal class ExtensionApi {
             if (hasUpdate) {
                 extensionsWithUpdate.add(installedExt)
                 // KMK -->
-                updates += "${availableExt.pkgName}:${availableExt.versionCode}"
+                updates += "${availableExt.pkgName}:${availableExt.versionCode}:${availableExt.libVersion}"
                 // KMK <--
             }
         }
@@ -94,7 +94,7 @@ internal class ExtensionApi {
         if ((updates - announced).isEmpty()) return
         val installed = installedExtensions.map { it.pkgName }.toSet()
         sourcePreferences.garasuAnnouncedExtensionUpdates.set(
-            announced.filter { it.substringBeforeLast(':') in installed }.toSet() + updates,
+            announced.filter { it.substringBefore(':') in installed }.toSet() + updates,
         )
         ExtensionUpdateNotifier(context).promptUpdates(extensionsWithUpdate.map { it.name })
         // KMK <--

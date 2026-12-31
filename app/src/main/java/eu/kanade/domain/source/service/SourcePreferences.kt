@@ -66,7 +66,7 @@ class SourcePreferences(
     val extensionUpdatesCount: Preference<Int> = preferenceStore.getInt("ext_updates_count", 0)
 
     // KMK -->
-    /** Garasu: extension updates there has been a notification about, as "package:version". */
+    /** Garasu: extension updates there has been a notification about, as "package:version:lib version". */
     val garasuAnnouncedExtensionUpdates: Preference<Set<String>> = preferenceStore.getStringSet(
         Preference.appStateKey("garasu_announced_extension_updates"),
         emptySet(),
