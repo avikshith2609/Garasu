@@ -88,12 +88,18 @@ combo() { # site shot
   open_site "$1"; shot $2_a_source; hit Filter; sleep 4; shot $2_b_filter; all 90
   pick Action Isekai; hit "Any (OR)"; sleep 1; pick Magic System; hit "None (NOT)"; sleep 1; pick Harem; sleep 1; shot $2_c_picked; all 60 | tail -1 | cut -c1-700
   adb logcat -c; hit Filter last; sleep 9; shot $2_d_results; right "$1 (Action AND Isekai AND (Magic OR System) NOT Harem)" Action,Isekai Magic,System Harem; asked; }
-notes() { # what's in the notification bar from the app
-  l=$(sh cmd notification list | tr -d '\r' | grep "|$P|" | cut -d'|' -f3 | sort -n | tr '\n' ' '); n=$(echo $l | wc -w)
+notes() { # what's in the notification bar from the app; Android's own group headers are left out
+  raw=$(sh cmd notification list | tr -d '\r' | grep "|$P|" | cut -d'|' -f3,4); l=$(echo "$raw" | grep -v "Aggregate\|ranker_group" | cut -d'|' -f1 | sort -n | tr '\n' ' ')
   c=0; for i in $l; do case $i in -301) c=$((c+1));; -*) ;; *) c=$((c+1));; esac; done
-  echo "RESULT $APK $1: new chapters $c, failed updates $(echo " $l" | grep -c -- ' -102 '), extensions $(echo " $l" | grep -c -- ' -401 ')   [$l]"; }
+  echo "RESULT $APK $1: new chapters $c, failed updates $(echo " $l" | grep -c -- ' -102 '), extensions $(echo " $l" | grep -c -- ' -401 ')   [$(echo $raw)]"; }
 add() { for t in 1 2 3; do adb push -q "work/store/local/Reading $t/ch3.cbz" "$D/files/store/local/Reading $t/ch$1.cbz" >/dev/null; done; sh chown -R $U:$U $D/files; sh restorecon -R $D/files; }
-xy() { hit "$1" ${2:-first} | sed 's/.* at //'; }
+xy() { ui; python3 - "$1" <<'PY'
+import sys,re
+for n in re.findall(r'<node [^>]*>',open('work/u.xml').read()):
+    if sys.argv[1] in re.findall(r' (?:text|content-desc)="([^"]*)"',n):
+        a=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
+PY
+}
 main() { sh am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n $P/eu.kanade.tachiyomi.ui.main.MainActivity | grep TotalTime; sleep ${1:-6}; }
 drawer() { sh input keyevent 3; sleep 3; sh input swipe 540 2000 540 500 300; sleep 4; shot $1_drawer; sh input keyevent 3; sleep 1; sh cmd statusbar expand-notifications; sleep 4; shot $1_bar; sh cmd statusbar collapse; sleep 2; }
 db() { rm -rf work/q; mkdir work/q; for f in tachiyomi.db tachiyomi.db-wal tachiyomi.db-shm; do adb pull -q $D/databases/$f work/q/$f 2>/dev/null; done; echo "   chapters of Reading 1-3: $(sqlite3 work/q/tachiyomi.db "select group_concat(n) from (select count(*) n from chapters where manga_id in (1,2,3) group by manga_id)")"; }
@@ -106,16 +112,18 @@ add 4; UP=$(xy "Update library"); echo "update button at $UP"
 sh "input tap $UP; sleep 0.4; input keyevent 3"; sleep 45; db; notes "found while away"; drawer 2
 main; shot 3_back; notes "back on Updates"; drawer 3
 echo "### update from another page of the app"
-main; add 5; LIB=$(xy Library); UP=$(xy "Update library"); sh "input tap $UP; sleep 0.4; input tap $LIB"; sleep 45; db; notes "found while on Library"; shot 4_library; hit Updates; sleep 5; notes "Updates opened"; shot 4_updates
+main; hit Updates; sleep 3; add 5; LIB=$(xy Library); UP=$(xy "Update library"); sh "input tap $UP; sleep 0.4; input tap $LIB"; sleep 45; db; notes "found while on Library"; shot 4_library; hit Updates; sleep 5; notes "Updates opened"; shot 4_updates
 echo "### update while looking at Updates"
 add 6; hit "Update library"; for i in 1 2 3 4 5 6; do sleep 6; notes "Updates stays open"; done; db; shot 5_updates; hit Library; sleep 4; notes "left Updates"
 echo "### the page of failed updates"
+add 7; LIB=$(xy Library); hit Updates; sleep 4; UP=$(xy "Update library"); sh "input tap $UP; sleep 0.4; input tap $LIB"; sleep 40; notes "found while on Library"
 sh am start -W -a eu.kanade.tachiyomi.SHOW_LIBRARY_UPDATE_ERRORS -n $P/eu.kanade.tachiyomi.ui.main.MainActivity >/dev/null; sleep 8; shot 6_errors; notes "failed updates opened"; sh input keyevent 4; sleep 3
 echo "### extensions"
-hit Browse; sleep 5; hit "Got it"; notes "Browse opened"; hit Extensions; sleep 6; shot 7_extensions; notes "Extensions opened"
-hit Library; sleep 2; sh am force-stop $P; sleep 2; main 25; notes "started again"; shot 8_again
+hit Library; sleep 2; sh am force-stop $P; sleep 2; main 25; notes "started again"
 sed -i 's/"code":5,"version":"1.4.5"/"code":6,"version":"1.4.6"/' work/repo/index.min.json; touch -d '+1 minute' work/repo/index.min.json
 sh am force-stop $P; sh "rm -rf $D/cache/network_cache*"; sleep 2; main 25; notes "a newer version is out"
+hit Browse; sleep 5; notes "Browse opened"; hit Extensions; sleep 6; shot 7_extensions; notes "Extensions opened"
+hit Library; sleep 2; sh am force-stop $P; sleep 2; main 25; notes "started again"; drawer 8
 adb logcat -d > work/log; echo "crashes: $(grep -c 'FATAL EXCEPTION' work/log)"; grep -iE "extension store|ExtensionApi" work/log | cut -c1-260 | head
 kill $SERVER; pkill -f http.server
 exit 0
