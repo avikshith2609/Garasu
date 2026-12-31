@@ -111,9 +111,9 @@ n=4; next() { n=$((n+1)); add $n; }
 main 25; hit "Got it"; hit Updates; sleep 5; hit "Got it"; notes "Updates opened"; adb logcat -c
 for round in 1 2 3; do
   echo "### $round. pulled down on Library, Updates was open before"
-  LIB=$(xy Library); sh input tap $LIB; sleep 4; notes "on Library"; next; stamp; sh input swipe 540 900 540 1900 500; sleep 1; shot a_$round; watch_notes "found while on Library (pull)"
-  hit Updates; sleep 5; notes "Updates opened"
-  for gap in 0.4 1.5 4; do
+  LIB=$(xy Library)
+  :
+  for gap in 0.4 1.5 2 2.5; do
     echo "### $round. started on Updates, Library $gap s later"
     LIB=$(xy Library); UP=$(xy "Update library"); next; stamp; sh "input tap $UP; sleep $gap; input tap $LIB"; stamp; watch_notes "found, left Updates after $gap s"
     sh input tap $(xy Updates); sleep 5; notes "Updates opened"
