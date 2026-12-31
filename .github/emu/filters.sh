@@ -45,7 +45,7 @@ sh settings put global hide_error_dialogs 1
 sh settings put secure immersive_mode_confirmations confirmed
 sh appwidget grantbind --package app.test.host --user 0
 # finds by text or description, any case; the last match with $2=last
-ui() { sh uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull -q /sdcard/u.xml work/u.xml >/dev/null; }
+ui() { rm -f work/u.xml; for k in 1 2 3 4 5 6; do sh rm -f /sdcard/u.xml; sh uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull -q /sdcard/u.xml work/u.xml >/dev/null 2>&1; [ -s work/u.xml ] && return; sleep 2; done; echo "(no copy of the screen)"; echo '<x/>' > work/u.xml; }
 hit() { ui; xy=$(python3 - "$1" "${2:-first}" <<'PY'
 import sys,re
 s=open('work/u.xml').read(); want=sys.argv[1].lower(); found=[]
@@ -80,9 +80,9 @@ combo() { # site shot
   adb logcat -c; hit Filter last; sleep 9; shot $2_d_results; right "$1 (Action AND Isekai AND (Magic OR System) NOT Harem)" Action,Isekai Magic,System Harem; asked; }
 echo "### tablet"
 sh cmd uimode night yes; sh wm size 1848x2960; sh wm density 280; sleep 6
-open_site "Thunder Test" 9; shot t0_source; sh input swipe 900 2300 900 500 400; sleep 3; sh input swipe 900 2300 900 500 400; sleep 4; shot t0_source_scrolled; right "Browse grid after scrolling" "" "" ""
+open_site "Thunder Test" 9; shot t0_source; sh input swipe 900 2300 900 700 900; sleep 3; sh input swipe 900 2300 900 700 900; sleep 4; shot t0_source_scrolled; right "Browse grid after scrolling" "" "" ""
 combo "Thunder Test" t1
-sh input swipe 900 2300 900 500 400; sleep 5; right "Thunder Test further down" Action,Isekai Magic,System Harem
+sh input swipe 900 2300 900 700 900; sleep 5; right "Thunder Test further down" Action,Isekai Magic,System Harem
 combo "Dex Test" t2; combo "All Test" t3; combo "One Test" t4; combo "Check Test" t5
 echo "### save it as a search, open it again"
 hit Filter; sleep 3; hit Save; sleep 3; all; sh input text Mix; sleep 1; hit OK; hit Save; hit Add; sleep 3; shot t6_saved; all 40
