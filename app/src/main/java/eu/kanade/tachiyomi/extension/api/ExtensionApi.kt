@@ -90,6 +90,7 @@ internal class ExtensionApi {
         // KMK -->
         // Garasu: once for each update, as this runs whenever the app starts. The notification, and the number it puts
         // on the app's icon, were back every time; Browse keeps showing how many updates there are.
+        if (updates.isEmpty()) return
         val announced = sourcePreferences.garasuAnnouncedExtensionUpdates.get()
         if ((updates - announced).isEmpty()) return
         val installed = installedExtensions.map { it.pkgName }.toSet()
