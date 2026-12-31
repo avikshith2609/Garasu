@@ -83,7 +83,10 @@ class Site(override val name: String) : HttpSource() {
         )
     }
 
-    override suspend fun getPopularManga(page: Int) = page(titles, page)
+    override suspend fun getPopularManga(page: Int): MangasPage {
+        android.util.Log.i("SITE", "$name popular page $page")
+        return page(titles, page)
+    }
     override suspend fun getLatestUpdates(page: Int) = page(titles.reversed(), page)
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
         val include = mutableListOf<String>()
