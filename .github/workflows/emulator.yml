@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: '36', apk: new, rep: 1}
+          - {api: '36', apk: old, rep: 2}
           - {api: '36', apk: new, rep: 2}
     timeout-minutes: 40
     env:

@@ -104,20 +104,16 @@ main() { sh am start -W -a android.intent.action.MAIN -c android.intent.category
 drawer() { sh input keyevent 3; sleep 3; sh input swipe 540 2000 540 500 300; sleep 4; shot $1_drawer; sh input keyevent 3; sleep 1; sh cmd statusbar expand-notifications; sleep 4; shot $1_bar; sh cmd statusbar collapse; sleep 2; }
 db() { rm -rf work/q; mkdir work/q; for f in tachiyomi.db tachiyomi.db-wal tachiyomi.db-shm; do adb pull -q $D/databases/$f work/q/$f 2>/dev/null; done; echo "   chapters of Reading 1-3: $(sqlite3 work/q/tachiyomi.db "select group_concat(n) from (select count(*) n from chapters where manga_id in (1,2,3) group by manga_id)")"; }
 sh cmd uimode night yes
-stamp() { sh "date +%H:%M:%S.%N" | cut -c1-12; }
-watch_notes() { # after an update: when it finished, and what was posted
-  sleep 25; db; notes "$1"; adb logcat -d -v time | grep -E "WM-WorkerWrapper|LibraryUpdateJob|NotificationService.*$P" | grep -vi "progress" | cut -c1-170 | tail -4; adb logcat -c; }
-n=4; next() { n=$((n+1)); add $n; }
-main 25; hit "Got it"; hit Updates; sleep 5; hit "Got it"; notes "Updates opened"; adb logcat -c
-for round in 1 2 3; do
-  echo "### $round. pulled down on Library, Updates was open before"
-  LIB=$(xy Library)
-  :
-  for gap in 0.4 1.5 2 2.5; do
-    echo "### $round. started on Updates, Library $gap s later"
-    LIB=$(xy Library); UP=$(xy "Update library"); next; stamp; sh "input tap $UP; sleep $gap; input tap $LIB"; stamp; watch_notes "found, left Updates after $gap s"
-    sh input tap $(xy Updates); sleep 5; notes "Updates opened"
-  done
+events() { adb logcat -b events -d -v time | grep -E "notification_(enqueue|cancel|cancel_all)|LIBRARY" | grep $P | sed -E 's/Notification\(.*//' | cut -c7-150 | tail -${1:-14}; adb logcat -b events -c; }
+fetched() { echo "   newest: $(sqlite3 work/q/tachiyomi.db "select m.title||' '||c.name||' '||strftime('%H:%M:%f',c.date_fetch/1000.0,'unixepoch') from chapters c join mangas m on m._id=c.manga_id where m._id<4 order by c._id desc limit 3" | tr '\n' ';')"; }
+main 25; hit "Got it"; hit Updates; sleep 5; hit "Got it"; sh date; hit Library; sleep 4
+for n in 4 5 6 7 8 9; do
+  echo "### $n: added while on Library, Updates opened, updated, back to Library at once"
+  add $n; LIB=$(xy Library); hit Updates; sleep 4; UP=$(xy "Update library"); adb logcat -b events -c; sh "date +%H:%M:%S.%N; input tap $UP; sleep 0.4; input tap $LIB; date +%H:%M:%S.%N"; sleep 25; db; fetched; notes "found while on Library"; events
+done
+for n in 10 11 12; do
+  echo "### $n: updated, left for the home screen at once"
+  add $n; hit Updates; sleep 4; UP=$(xy "Update library"); adb logcat -b events -c; sh "date +%H:%M:%S.%N; input tap $UP; sleep 0.4; input keyevent 3; date +%H:%M:%S.%N"; sleep 25; db; fetched; notes "found while away"; events; main; hit Library; sleep 3
 done
 adb logcat -d > work/log; echo "crashes: $(grep -c 'FATAL EXCEPTION' work/log)"
 kill $SERVER; pkill -f http.server
