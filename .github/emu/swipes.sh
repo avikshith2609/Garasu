@@ -85,18 +85,19 @@ s=open('work/u.xml').read(); n=[int(x) for x in re.findall(r' text="(\d+) [^"]*/
 print(f"RESULT {sys.argv[1]}: titles {min(low) if low else '-'}..{max(low) if low else '-'}", 'DIALOG/TITLE PAGE OPENED' if re.search('Are you sure|Unknown author|Move to|category',s) else '')
 PY
 }
-swipes() { # name
-  sh dumpsys gfxinfo $P reset >/dev/null; seen "$1 before"
-  for i in 1 2 3 4 5 6; do sh input swipe 924 2300 924 1200 700; sleep 5; seen "$1 swipe $i"; grep -q "Are you sure" work/u.xml && { hit Cancel; sleep 2; }; done; shot "s_$(echo $1 | tr ' ' _)"
-  sh dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|90th" | tr '\n' ' '; echo; adb logcat -d -s SITE | grep -o "popular page.*" | tr '\n' ';'; echo; adb logcat -c
-  echo "   in the library by accident: $(for f in tachiyomi.db tachiyomi.db-wal tachiyomi.db-shm; do adb pull -q $D/databases/$f work/z-$f 2>/dev/null; mv work/z-$f work/zz.db${f#tachiyomi.db} 2>/dev/null; done; sqlite3 work/zz.db "select count(*) from mangas where favorite=1 and url like '/t%'")"; }
-sh cmd uimode night yes; sh wm size 1848x2960; sh wm density 280; sleep 6
-for round in 1 2; do
-  open_site "Plain Test" 9; sleep 15; swipes "source page $round"
-  open_site "Plain Test" 9; sleep 8; hit Browse last; ui; sh input tap 1790 $(python3 -c "
-import re
-s=open('work/u.xml').read(); m=re.search(r'text=\"Browse\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',s); print((int(m[2])+int(m[4]))//2 if m else 880)"); sleep 20; shot r_open_$round; swipes "results page $round"
-done
+swipes() { # name, count, x, from, to, ms
+  sh dumpsys gfxinfo $P reset >/dev/null; adb logcat -c; seen "$1 before"
+  for i in $(seq 1 $2); do sh input swipe $3 $4 $3 $5 $6; sleep 4; seen "$1 swipe $i"; grep -q "Are you sure" work/u.xml && { hit Cancel; sleep 2; }; done; shot "s_$(echo $1 | tr ' ' _)"
+  sh dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th percentile|90th percentile" | tr '\n' ' '; echo; echo "   asked for: $(adb logcat -d -s SITE | grep -o "popular page.*" | tr '\n' ';')"; }
+sh cmd uimode night yes
+echo "### small picture, same layout"
+sh wm size 924x1480; sh wm density 140; sleep 8
+open_site "Plain Test" 9; sleep 10; swipes "source small" 14 462 1150 450 900
+open_site "Plain Test" 9; sleep 8; hit Browse last; sleep 12; shot r_open_small; swipes "results small" 14 462 1150 450 900
+echo "### full size, slow swipes"
+sh wm size 1848x2960; sh wm density 280; sleep 8
+open_site "Plain Test" 9; sleep 15; swipes "source full" 5 924 2300 900 4000
+open_site "Plain Test" 9; sleep 8; hit Browse last; sleep 20; shot r_open_full; swipes "results full" 5 924 2300 900 4000
 adb logcat -d > work/log; echo "crashes: $(grep -c 'FATAL EXCEPTION' work/log)"
 kill $SERVER; pkill -f http.server
 exit 0
