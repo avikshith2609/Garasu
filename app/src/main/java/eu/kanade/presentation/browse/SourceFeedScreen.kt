@@ -260,7 +260,7 @@ fun SourceFeedList(
     val isNearEnd by remember {
         derivedStateOf {
             val layout = gridState.layoutInfo
-            (layout.visibleItemsInfo.lastOrNull()?.index ?: 0) >= layout.totalItemsCount - LoadMoreBefore
+            (layout.visibleItemsInfo.lastOrNull()?.index ?: 0) >= layout.totalItemsCount - LOAD_MORE_BEFORE
         }
     }
     LaunchedEffect(isNearEnd, browseMore) {
@@ -348,7 +348,7 @@ fun SourceFeedList(
 private val GridPadding = 8.dp
 
 /** How many titles before the end the next ones are loaded. */
-private const val LoadMoreBefore = 24
+private const val LOAD_MORE_BEFORE = 24
 
 /** For what scrolls sideways in a grid: from edge to edge, not only within the grid's padding. */
 private fun Modifier.outOfGridPadding() = layout { measurable, constraints ->
