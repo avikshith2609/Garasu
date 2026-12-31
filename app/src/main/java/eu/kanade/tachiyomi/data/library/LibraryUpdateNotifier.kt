@@ -221,7 +221,8 @@ class LibraryUpdateNotifier(
             setAutoCancel(true)
         }.build()
         // KMK -->
-        NewChapterNotifications.post(now) { context.notify(Notifications.ID_NEW_CHAPTERS, summary) }
+        val unseen = NewChapterNotifications.post(now) { context.notify(Notifications.ID_NEW_CHAPTERS, summary) }
+        if (!unseen) return
         // KMK <--
 
         // Per-manga notification
