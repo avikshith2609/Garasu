@@ -22,10 +22,12 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.updates.UpdateScreen
 import eu.kanade.presentation.updates.UpdatesDeleteConfirmationDialog
 import eu.kanade.presentation.updates.UpdatesFilterDialog
+import eu.kanade.presentation.util.OnScreenEffect
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
+import eu.kanade.tachiyomi.data.notification.NewChapterNotifications
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
@@ -184,5 +186,12 @@ data object UpdatesTab : Tab {
                 screenModel.resetNewUpdatesCount()
             }
         }
+        // KMK -->
+        // Garasu: also when the app comes back to this page
+        OnScreenEffect(onHidden = NewChapterNotifications::onUpdatesHidden) {
+            NewChapterNotifications.onUpdatesShown { NewChapterNotifications.dismiss(context) }
+            screenModel.resetNewUpdatesCount()
+        }
+        // KMK <--
     }
 }

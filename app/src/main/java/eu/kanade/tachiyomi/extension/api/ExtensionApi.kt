@@ -70,6 +70,9 @@ internal class ExtensionApi {
         // SY <--
 
         val extensionsWithUpdate = mutableListOf<Extension.Installed>()
+        // KMK -->
+        val updates = mutableSetOf<String>()
+        // KMK <--
         for (installedExt in installedExtensions) {
             // KMK -->
             // Match on package name and signing key: other stores can publish the same package name
@@ -78,12 +81,23 @@ internal class ExtensionApi {
             // KMK <--
             if (hasUpdate) {
                 extensionsWithUpdate.add(installedExt)
+                // KMK -->
+                updates += "${availableExt.pkgName}:${availableExt.versionCode}"
+                // KMK <--
             }
         }
 
-        if (extensionsWithUpdate.isNotEmpty()) {
-            ExtensionUpdateNotifier(context).promptUpdates(extensionsWithUpdate.map { it.name })
-        }
+        // KMK -->
+        // Garasu: once for each update, as this runs whenever the app starts. The notification, and the number it puts
+        // on the app's icon, were back every time; Browse keeps showing how many updates there are.
+        val announced = sourcePreferences.garasuAnnouncedExtensionUpdates.get()
+        if ((updates - announced).isEmpty()) return
+        val installed = installedExtensions.map { it.pkgName }.toSet()
+        sourcePreferences.garasuAnnouncedExtensionUpdates.set(
+            announced.filter { it.substringBeforeLast(':') in installed }.toSet() + updates,
+        )
+        ExtensionUpdateNotifier(context).promptUpdates(extensionsWithUpdate.map { it.name })
+        // KMK <--
     }
 
     // SY -->

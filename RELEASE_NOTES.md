@@ -1,5 +1,8 @@
 ### What's new
 
+- **Notifications go away once you've looked:** opening Updates removes the new-chapter notifications, and with them the
+  number on Garasu's icon. None are posted while Updates is open. The ones about failed updates and extension updates
+  go away when you open their pages, and an extension update is announced once instead of every time Garasu starts.
 - **Genres with AND, OR and NOT, on every source with genres:** in a source's filters, pick an operator and tap genres,
   for example Action AND Isekai AND (Magic OR System) NOT Harem. Sites treat several genres differently, and most have
   no such choice, so Garasu finds out what a site does and puts the lists together itself where the site can't. That

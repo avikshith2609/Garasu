@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.LibraryUpdateStatus
 import eu.kanade.tachiyomi.data.download.Downloader
+import eu.kanade.tachiyomi.data.notification.NewChapterNotifications
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
@@ -177,11 +178,13 @@ class LibraryUpdateNotifier(
      * @param updates a list of manga with new updates.
      */
     fun showUpdateNotifications(updates: List<Pair<Manga, Array<Chapter>>>) {
+        // KMK -->
+        // Garasu: not for chapters that Updates already shows
+        val now = NewChapterNotifications.now()
+        // KMK <--
+
         // Parent group notification
-        context.notify(
-            Notifications.ID_NEW_CHAPTERS,
-            Notifications.CHANNEL_NEW_CHAPTERS,
-        ) {
+        val summary = context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
             setContentTitle(context.stringResource(MR.strings.notification_new_chapters))
             if (updates.size == 1 && !securityPreferences.hideNotificationContent.get()) {
                 setContentText(updates.first().first.title.chop(NOTIF_TITLE_MAX_LEN))
@@ -216,19 +219,24 @@ class LibraryUpdateNotifier(
 
             setContentIntent(getNotificationIntent())
             setAutoCancel(true)
-        }
+        }.build()
+        // KMK -->
+        NewChapterNotifications.post(now) { context.notify(Notifications.ID_NEW_CHAPTERS, summary) }
+        // KMK <--
 
         // Per-manga notification
         if (!securityPreferences.hideNotificationContent.get()) {
             launchUI {
-                context.notify(
-                    updates.map { (manga, chapters) ->
-                        NotificationManagerCompat.NotificationWithIdAndTag(
-                            manga.id.hashCode(),
-                            createNewChaptersNotification(manga, chapters),
-                        )
-                    },
-                )
+                val notifications = updates.map { (manga, chapters) ->
+                    NotificationManagerCompat.NotificationWithIdAndTag(
+                        manga.id.hashCode(),
+                        createNewChaptersNotification(manga, chapters),
+                    )
+                }
+                // KMK -->
+                // Loading the covers takes a while, Updates may have been opened by now
+                NewChapterNotifications.post(now) { context.notify(notifications) }
+                // KMK <--
             }
         }
     }
