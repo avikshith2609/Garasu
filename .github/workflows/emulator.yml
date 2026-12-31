@@ -16,6 +16,7 @@ jobs:
       matrix:
         include:
           - {api: '36', apk: new, rep: 1}
+          - {api: '36', apk: old, rep: 1}
     timeout-minutes: 40
     env:
       APK: ${{ matrix.apk }}
@@ -50,7 +51,7 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: timeout 1700 bash .github/emu/swipes.sh || true
+          script: timeout 1700 bash .github/emu/notes.sh || true
       - name: Keep the pictures
         if: always()
         run: |
