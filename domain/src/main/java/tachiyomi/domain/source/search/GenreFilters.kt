@@ -58,10 +58,6 @@ class GenreFilters private constructor(
     /** Whether the filter at [index] of the list holds genres. */
     fun isSection(index: Int): Boolean = sections.any { it.index == index }
 
-    /** Whether this is the source's own choice between all and any, which [GenrePick] replaces. */
-    fun isSwitch(index: Int, item: Int? = null): Boolean =
-        switch != null && switch.index == index && switch.item == item
-
     /** The genres picked in [filters]: with Garasu's operators, or else the ones that the source's own filters have. */
     fun picks(filters: FilterList): Map<Genre, GenrePick> {
         val own = filters.garasu?.data?.picks.orEmpty()
@@ -129,7 +125,8 @@ class GenreFilters private constructor(
         else -> filter
     }
 
-    private fun switch(filters: FilterList): Filter.Select<*>? {
+    /** The source's own choice between all and any of the genres, which [GenrePick] replaces. */
+    fun switch(filters: FilterList): Filter.Select<*>? {
         val filter = filters.list.getOrNull(switch?.index ?: return null)
         return (if (switch.item == null) filter else (filter as? Filter.Group<*>)?.state?.getOrNull(switch.item))
             as? Filter.Select<*>

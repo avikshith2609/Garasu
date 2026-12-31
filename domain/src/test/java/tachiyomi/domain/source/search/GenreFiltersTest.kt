@@ -53,17 +53,15 @@ class GenreFiltersTest {
 
     @Test
     fun `finds the source's own choice between all and any`() {
-        fun switches(vararg filters: Filter<*>) = GenreFilters.of(FilterList(TriGroup("Genres"), *filters))
-        switches(Choice("Genre Inclusion Mode", "OR", "AND")).isSwitch(1) shouldBe true
-        switches(Choice("Genre condition", "OR (having one of them)", "AND (having all)")).isSwitch(1) shouldBe true
-        switches(Choice("Match mode", "All (AND)", "Any (OR)")).isSwitch(1) shouldBe true
-        switches(Choice("Genre Exclusion Mode", "OR", "AND")).isSwitch(1) shouldBe false
-        switches(Choice("Status", "All", "Ongoing")).isSwitch(1) shouldBe false
-        val modes = switches(
-            Modes(Choice("Included tags mode", "And", "Or"), Choice("Excluded tags mode", "And", "Or")),
-        )
-        modes.isSwitch(1, 0) shouldBe true
-        modes.isSwitch(1, 1) shouldBe false
+        fun switch(vararg filters: Filter<*>) = FilterList(TriGroup("Genres"), *filters)
+            .let { GenreFilters.of(it).switch(it)?.name }
+        switch(Choice("Genre Inclusion Mode", "OR", "AND")) shouldBe "Genre Inclusion Mode"
+        switch(Choice("Genre condition", "OR (having one of them)", "AND (having all)")) shouldBe "Genre condition"
+        switch(Choice("Match mode", "All (AND)", "Any (OR)")) shouldBe "Match mode"
+        switch(Choice("Genre Exclusion Mode", "OR", "AND")) shouldBe null
+        switch(Choice("Status", "All", "Ongoing")) shouldBe null
+        switch(Modes(Choice("Excluded tags mode", "And", "Or"), Choice("Included tags mode", "And", "Or"))) shouldBe
+            "Included tags mode"
     }
 
     @Test

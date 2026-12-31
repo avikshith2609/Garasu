@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -38,17 +37,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -59,7 +62,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.source.model.Filter
@@ -114,6 +119,7 @@ fun GarasuFilterSheet(
         onUpdate(filters)
     }
     val rows = filterRows(filters, genres, hasOperators = own != null)
+    val replaced = if (own != null) genres.switch(filters) else null
     // What the source says right before its genres is about them. That some sites can't leave out genres isn't true
     // here: Garasu does it for them
     val note = (filters.list.getOrNull((sections.firstOrNull()?.index ?: 0) - 1) as? Filter.Header)?.name
@@ -125,10 +131,9 @@ fun GarasuFilterSheet(
     val isTabletUi = isTabletUi()
     AdaptiveSheet(
         onDismissRequest = onDismissRequest,
-        modifier = if (isTabletUi && sections.isNotEmpty()) Modifier.fillMaxHeight(0.9f) else Modifier,
-        maxWidth = if (isTabletUi && sections.isNotEmpty()) 1120.dp else 640.dp,
+        maxWidth = if (isTabletUi && sections.isNotEmpty()) 1400.dp else 640.dp,
     ) {
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (isTabletUi) 46.dp else 40.dp) {
             Column {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -180,7 +185,7 @@ fun GarasuFilterSheet(
                                 )
                             }
                         }
-                        items(rows) { row -> FilterRow(row, startExpanded) { onUpdate(filters) } }
+                        items(rows) { row -> FilterRow(row, replaced, startExpanded) { onUpdate(filters) } }
                         if (own != null) {
                             item(key = "results") {
                                 ResultFilters(own.data) {
@@ -202,20 +207,26 @@ fun GarasuFilterSheet(
                         )
                     }
                     if (twoPanes) {
-                        Row {
+                        // As tall as what's in it, but without shrinking again while a genre is looked for
+                        var tallest by remember(maxWidth) { mutableStateOf(0.dp) }
+                        val density = LocalDensity.current
+                        val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = tallest)
+                                .onSizeChanged { tallest = maxOf(tallest, with(density) { it.height.toDp() }) }
+                                .drawBehind {
+                                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                                    val x = size.width * if (isRtl) 1f - OTHERS_WIDTH else OTHERS_WIDTH
+                                    drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                                },
+                        ) {
                             LazyColumn(
-                                modifier = Modifier
-                                    .weight(0.42f)
-                                    .fillMaxHeight(),
+                                modifier = Modifier.weight(OTHERS_WIDTH),
                                 contentPadding = PaddingValues(vertical = 12.dp),
                                 content = others,
                             )
-                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Column(
-                                modifier = Modifier
-                                    .weight(0.58f)
-                                    .fillMaxHeight(),
-                            ) {
+                            Column(modifier = Modifier.weight(1f - OTHERS_WIDTH)) {
                                 controls()
                                 LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                                     genreChips(sections, picks, setPicks, operator, find, MANY_GENRES_WIDE)
@@ -463,11 +474,11 @@ private fun filterRows(filters: FilterList, genres: GenreFilters, hasOperators: 
         when {
             filter is GarasuFilters -> false
             !hasOperators -> true
-            genres.isSection(index) || genres.isSwitch(index) -> false
+            genres.isSection(index) || filter === genres.switch(filters) -> false
             // Shown with the genres
             filter is Filter.Header -> genres.sections.firstOrNull()?.index != index + 1
             // Only the choice between all and any is in there
-            filter is Filter.Group<*> -> !(filter.state.size == 1 && genres.isSwitch(index, 0))
+            filter is Filter.Group<*> -> filter.state.isEmpty() || filter.state.any { it !== genres.switch(filters) }
             else -> true
         }
     }
@@ -490,7 +501,7 @@ private fun filterRows(filters: FilterList, genres: GenreFilters, hasOperators: 
 private val Filter<*>.isToggle get() = this is Filter.CheckBox || this is Filter.TriState
 
 @Composable
-private fun FilterRow(row: FilterRow, startExpanded: Boolean, onUpdate: () -> Unit) {
+private fun FilterRow(row: FilterRow, replaced: Filter<*>?, startExpanded: Boolean, onUpdate: () -> Unit) {
     val first = row.filters.first()
     when {
         first is Filter.Separator -> HorizontalDivider(
@@ -514,12 +525,13 @@ private fun FilterRow(row: FilterRow, startExpanded: Boolean, onUpdate: () -> Un
                 }
             }
         }
-        else -> SourceFilter(first, startExpanded, onUpdate)
+        else -> SourceFilter(first, replaced, startExpanded, onUpdate)
     }
 }
 
+/** @param replaced the filter that isn't shown in a group, because the operators of the genres do its job. */
 @Composable
-private fun SourceFilter(filter: Filter<*>, startExpanded: Boolean, onUpdate: () -> Unit) {
+private fun SourceFilter(filter: Filter<*>, replaced: Filter<*>?, startExpanded: Boolean, onUpdate: () -> Unit) {
     val padding = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
     when (filter) {
         is Filter.Header -> if (filter.name.isNotBlank()) Note(filter.name, padding)
@@ -589,7 +601,7 @@ private fun SourceFilter(filter: Filter<*>, startExpanded: Boolean, onUpdate: ()
             }
         }
         is Filter.Group<*> -> {
-            val inner = filter.state.filterIsInstance<Filter<*>>()
+            val inner = filter.state.filterIsInstance<Filter<*>>().filter { it !== replaced }
             Column {
                 if (filter.name.isNotBlank()) {
                     Label(filter.name, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp))
@@ -597,7 +609,7 @@ private fun SourceFilter(filter: Filter<*>, startExpanded: Boolean, onUpdate: ()
                 if (inner.all { it.isToggle }) {
                     Toggles(inner, startExpanded, onUpdate, padding)
                 } else {
-                    inner.forEach { SourceFilter(it, startExpanded, onUpdate) }
+                    inner.forEach { SourceFilter(it, replaced, startExpanded, onUpdate) }
                 }
             }
         }
@@ -738,11 +750,15 @@ private fun FilterPill(label: String, mark: Mark, onClick: () -> Unit, icon: Ima
         Mark.NOT -> stringResource(KMR.strings.garasu_filter_not)
         Mark.OFF, Mark.ON -> null
     }
+    // With the space of a tablet, easier to hit
+    val isLarge = isTabletUi()
+    val textStyle = MaterialTheme.typography.labelLarge
+        .let { if (isLarge) it.copy(fontSize = 16.sp, lineHeight = 22.sp) else it }
     Surface(
         selected = mark != Mark.OFF,
         onClick = onClick,
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = if (isLarge) 42.dp else 36.dp)
             .semantics { if (operator != null) stateDescription = operator },
         shape = CircleShape,
         color = container,
@@ -754,7 +770,7 @@ private fun FilterPill(label: String, mark: Mark, onClick: () -> Unit, icon: Ima
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = if (isLarge) 18.dp else 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -774,13 +790,16 @@ private fun FilterPill(label: String, mark: Mark, onClick: () -> Unit, icon: Ima
             Text(
                 text = label,
                 modifier = Modifier.widthIn(max = 280.dp),
-                style = MaterialTheme.typography.labelLarge,
+                style = textStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
+
+/** How much of a tablet's window the filters other than the genres get. */
+private const val OTHERS_WIDTH = 0.4f
 
 /** From how many genres on they aren't all shown at once, on a phone and with more space. */
 private const val MANY_GENRES = 32
