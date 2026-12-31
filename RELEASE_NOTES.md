@@ -1,5 +1,14 @@
 ### What's new
 
+- **Genres with AND, OR and NOT, on every source with genres:** in a source's filters, pick an operator and tap genres,
+  for example Action AND Isekai AND (Magic OR System) NOT Harem. Sites treat several genres differently, and most have
+  no such choice, so Garasu finds out what a site does and puts the lists together itself where the site can't. That
+  can take a little longer. Saved searches keep the operators, and what you look for is shown above the results.
+- **More filters for every source with filters:** hide titles in your library, hide titles you've started, and leave
+  out titles with certain words.
+- **A filter window that uses the screen:** on a tablet, genres are next to everything else, options are buttons instead
+  of menus, and there's a search for genres.
+- **Source pages fill the screen:** Browse is a grid that goes on as you scroll, below Latest and your saved searches.
 - **Everything from Komikku 1.14.3:** 40 changes, nearly all fixes; the ones you may notice are below. The library
   database changes with this version, so going back to an older one means reinstalling it and restoring a backup.
 - **Sources behind Cloudflare:** they pass its check more reliably, also on networks with both IPv4 and IPv6, and no
