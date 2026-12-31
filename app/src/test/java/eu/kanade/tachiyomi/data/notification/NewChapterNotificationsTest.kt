@@ -18,7 +18,7 @@ class NewChapterNotificationsTest {
 
     @Test
     fun `new chapters are announced while Updates is not open`() {
-        post(NewChapterNotifications.now())
+        post(NewChapterNotifications.now()) shouldBe true
         posted shouldBe 1
     }
 
@@ -31,7 +31,7 @@ class NewChapterNotificationsTest {
     @Test
     fun `nothing is announced while Updates is open`() {
         open()
-        post(NewChapterNotifications.now())
+        post(NewChapterNotifications.now()) shouldBe false
         posted shouldBe 0
     }
 

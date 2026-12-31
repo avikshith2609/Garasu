@@ -26,9 +26,11 @@ object NewChapterNotifications {
     /** To hand to [post], taken once the new chapters are known. */
     fun now(): Int = synchronized(this) { timesShown }
 
-    /** Runs [post], unless Updates is on screen or has been since [since]. */
-    fun post(since: Int, post: () -> Unit) = synchronized(this) {
-        if (!onScreen && timesShown == since) post()
+    /** Runs [post], unless Updates is on screen or has been since [since]. Returns whether it did. */
+    fun post(since: Int, post: () -> Unit): Boolean = synchronized(this) {
+        val unseen = !onScreen && timesShown == since
+        if (unseen) post()
+        unseen
     }
 
     fun dismiss(context: Context) {
